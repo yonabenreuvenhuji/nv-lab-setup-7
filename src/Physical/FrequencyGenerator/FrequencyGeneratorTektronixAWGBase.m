@@ -42,7 +42,7 @@ classdef (Abstract) FrequencyGeneratorTektronixAWGBase < FrequencyGenerator
         OPC_TIMEOUT = 2                 % s. Wait for pending commands before arming
         LOAD_SETTLE_TIMEOUT = 600       % s. Wait for the instrument to digest an upload
         RUN_TIMEOUT = 120               % s. Wait for the run state after arming
-        STEP_QUERY_TIMEOUT = 2          % s. For SOURce:SCSTep?, which may not exist
+        STEP_QUERY_TIMEOUT = 2          % s. For SOURce:SCSTep?, which may not answer
         POLL_INTERVAL = 0.001           % s. Between status polls
         RSTATE_STOPPED = 0              % AWGControl:RSTate?: 0 stopped, 1 waiting for trigger, 2 running
     end
@@ -67,10 +67,10 @@ classdef (Abstract) FrequencyGeneratorTektronixAWGBase < FrequencyGenerator
     properties (SetAccess = private)
         loadedFingerprint = ''          % the stamp of what is on the instrument ('' = unknown)
         loadedCache = []                % whatever the experiment stored with the stamp
-        stepQuerySupported = []         % [] untested, true/false once SOURce:SCSTep? was tried
     end
 
     properties (Hidden)
+        stepQuerySupported = []         % [] untested, true/false once SOURce:SCSTep? was tried; [] re-tests
         commandCount = 0                % commands sent since resetCommandCount
         timing = FrequencyGeneratorTektronixAWGBase.emptyTiming()
         progressStyle = 'inplace'       % 'inplace' | 'milestone' | 'quiet'
@@ -489,19 +489,28 @@ classdef (Abstract) FrequencyGeneratorTektronixAWGBase < FrequencyGenerator
             state = str2double(obj.query('AWGControl:RSTate?'));
         end
 
-        function step = sequencerStep(obj, channel)
-            % The sequence step channel's sequencer is on (SOURce:SCSTep?), or NaN if the
-            % instrument does not answer that query. Tried once; remembered.
+        function [step, reply] = sequencerStep(obj, channel)
+            % The step channel's sequencer is PLAYING (SOURce:SCSTep?, manual p. 2-273): 0
+            % while stopped or waiting for a trigger, Inf at END, NaN if there is no usable
+            % answer. Because a parked walk is always waiting, this cannot tell which block
+            % it is parked on; it is for diagnostics. Tried once; remembered.
             if nargin < 2; channel = 1; end
-            step = NaN;
+            step = NaN; reply = '';
             if isequal(obj.stepQuerySupported, false); return; end
             try
-                step = str2double(obj.queryRaw(sprintf('SOURce%d:SCSTep?', channel), obj.STEP_QUERY_TIMEOUT));
+                reply = strtrim(obj.queryRaw(sprintf('SOURce%d:SCSTep?', channel), obj.STEP_QUERY_TIMEOUT));
+                r = strrep(reply, '"', '');
+                if strcmpi(r, 'END')
+                    step = Inf;
+                else
+                    parts = strsplit(r, ',');           % '<subsequence>,<step>' in a subsequence
+                    step = str2double(parts{end});
+                end
             catch
                 obj.ioFlush();
             end
             if isempty(obj.stepQuerySupported)
-                obj.stepQuerySupported = isfinite(step);
+                obj.stepQuerySupported = ~isnan(step);
                 if ~obj.stepQuerySupported
                     obj.drainErrors();      % the -113 the unknown query left behind
                 end

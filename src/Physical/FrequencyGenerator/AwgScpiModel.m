@@ -148,6 +148,9 @@ classdef AwgScpiModel < handle
                 s = obj.sequences(obj.assigned{ch});
                 nSteps = numel(s.wav);
                 k = obj.currentStep(ch);
+                if k == 0
+                    continue                    % forced to END: plays 0 V until stopped
+                end
                 p = empty;
                 p.startStep = k;
                 guard = 0;
@@ -251,7 +254,7 @@ classdef AwgScpiModel < handle
                     return
                 end
                 obj.sequences(name) = struct('wav', {repmat({''}, 1, n)}, 'rcount', ones(1, n), ...
-                    'trig', false(1, n), 'goto', zeros(1, n));
+                    'trig', false(1, n), 'goto', zeros(1, n), 'jtiming', 'END');
             elseif ~isempty(tok('^slist:seq(?:uence)?:step(\d+):tasset1?:wav(?:eform)?$'))
                 t = tok('^slist:seq(?:uence)?:step(\d+):tasset1?:wav(?:eform)?$');
                 obj.setStep(a{1}, str2double(t{1}), 'wav', a{2});
@@ -281,11 +284,20 @@ classdef AwgScpiModel < handle
             elseif ~isempty(regexp(h, '^awgc(ontrol)?:rst(ate)?\?$', 'once'))
                 obj.reply(num2str(obj.runState));
             elseif ~isempty(tok('^sour(?:ce)?(\d):scst(?:ep)?\?$'))
-                t = tok('^sour(?:ce)?(\d):scst(?:ep)?\?$');
-                obj.reply(num2str(obj.currentStep(str2double(t{1}))));
+                % Programmer manual p. 2-273: 0 while not playing OR waiting for a trigger.
+                % Playback here is instantaneous, so the sequencer is always waiting.
+                obj.reply('0');
             elseif ~isempty(tok('^sour(?:ce)?(\d):jump:force$'))
                 t = tok('^sour(?:ce)?(\d):jump:force$');
-                obj.currentStep(str2double(t{1})) = str2double(a{1});
+                obj.forceJump(str2double(t{1}), a{1});
+            elseif ~isempty(regexp(h, '^slist:seq(uence)?:even(t)?:jtim(ing)?$', 'once'))
+                obj.setJumpTiming(a{1}, a{2});
+            elseif ~isempty(regexp(h, '^slist:seq(uence)?:even(t)?:jtim(ing)?\?$', 'once'))
+                if obj.sequences.isKey(a{1})
+                    obj.reply(obj.sequences(a{1}).jtiming);
+                else
+                    obj.pushError(-224, sprintf('sequence "%s" does not exist', a{1}));
+                end
             elseif ~isempty(regexp(h, '^syst(em)?:err(or)?\??$', 'once'))
                 if isempty(obj.errorQueue)
                     obj.reply('0,"No error"');
@@ -341,6 +353,49 @@ classdef AwgScpiModel < handle
             obj.assignedKind{ch} = kind;
             obj.runState = 0;              % assigning an asset stops playback
             obj.currentStep(ch) = 1;
+        end
+
+        function forceJump(obj, ch, target)
+            % SOURce<ch>:JUMP:FORCe {FIRSt|CURRent|LAST|END|<NR1>} (manual p. 2-265). Every
+            % channel playing the same sequence jumps with it. The model jumps at once and the
+            % target step still waits for its trigger; that the instrument does the same while
+            % parked on a waiting step is what labDriverCheck measures.
+            if ~strcmp(obj.assignedKind{ch}, 'sequence')
+                obj.pushError(-221, sprintf('channel %d has no sequence to jump in', ch));
+                return
+            end
+            nSteps = numel(obj.sequences(obj.assigned{ch}).wav);
+            switch upper(target)
+                case {'FIRS', 'FIRST'};     k = 1;
+                case {'CURR', 'CURRENT'};   k = obj.currentStep(ch);
+                case 'LAST';                k = nSteps;
+                case 'END';                 k = 0;
+                otherwise
+                    k = str2double(target);
+                    if ~(k >= 1 && k <= nSteps && k == round(k))
+                        obj.pushError(-222, sprintf('jump target %s is outside 1..%d', target, nSteps));
+                        return
+                    end
+            end
+            same = strcmp(obj.assignedKind, 'sequence') & strcmp(obj.assigned, obj.assigned{ch});
+            obj.currentStep(same) = k;
+        end
+
+        function setJumpTiming(obj, seqName, timing)
+            if ~obj.sequences.isKey(seqName)
+                obj.pushError(-224, sprintf('sequence "%s" does not exist', seqName));
+                return
+            end
+            switch upper(timing)
+                case 'END';                     t = 'END';
+                case {'IMM', 'IMMEDIATE'};      t = 'IMM';
+                otherwise
+                    obj.pushError(-224, ['illegal jump timing ' timing]);
+                    return
+            end
+            s = obj.sequences(seqName);
+            s.jtiming = t;
+            obj.sequences(seqName) = s;
         end
 
         function run(obj)

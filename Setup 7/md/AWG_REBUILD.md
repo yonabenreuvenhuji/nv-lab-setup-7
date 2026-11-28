@@ -265,8 +265,9 @@ Three layers, each with one job.
   newly added item (removes the O(n^2) re-check: about 5 s per Ramsey load).
 - Uploads batched as now; the load cache invalidated automatically at the start of every upload
   and on sample-rate or mode changes; `LoadSequence` stops the AWG first.
-- Run control: `Run`, `Stop`, `runState`, `sequencerStep` (if `SOURce1:SCSTep?` works, to be
-  checked on the instrument), `assignSequence`, `assignWaveform`.
+- Run control: `Run`, `Stop`, `runState`, `sequencerStep` (diagnostic only: `SCSTep?` reads 0
+  while waiting for a trigger, see 11.1), `assignSequence`, `assignWaveform`; a forced jump to
+  step 1 if the lab confirms it (11.1).
 - FGEN mode kept (`setValue('mode', ...)`, raw commands) for the level-4 calibrations.
 - Instrumentation: command count and a small timing struct. No commDelay, jump knobs or legacy
   transport.
@@ -297,13 +298,17 @@ out of the class file.
 **Speed items folded in** (from the 2026-11-27 review): session kept open; O(n) validation; one
 digitizer budget (Rabi gets the 32000 the others already use); a load cache for every walk class
 (Ramsey re-uploads ~650 waveforms per run today); Echo zero-step merging (XY8 block 52 -> 38
-steps) together with the `round()` fix; resync only at the start of an average, after a failed
-pass, or when a cheap step check disagrees.
+steps) together with the `round()` fix; a cheaper resync before each pass. The step check
+first planned for this cannot work (`SCSTep?` reads 0 while waiting); the candidate is now
+`JUMP:FORCe FIRST` (one command, ~3 ms as the overhaul measured it) instead of stop + `Run` (100-450 ms measured), if
+`labDriverCheck` shows it works (11.1). Otherwise stop + `Run` stays before every pass.
 
 ## 8. Work plan
 
 1. Driver + dummy, with offline tests (uploads, cache, run state, sequencer model).
-   **Done offline 2026-11-28** (section 10); `labDriverCheck` on the lab PC pending.
+   **Done offline 2026-11-28** (section 10). `labDriverCheck` on the lab PC 2026-11-28: transport,
+   upload, arm and `EnsureRunning` pass; the step query did not work as assumed, so check 5 was
+   rewritten as a forced-jump test (11.1) and needs one more lab run.
 2. `ExperimentAWG` walk engine.
 3. Rabi on the engine first (simplest blocks). **Golden test**: for the same settings, the new
    class must upload the same waveform samples and sequence steps and build the same Pulse
@@ -340,6 +345,24 @@ Open questions:
    `laserInitializationDuration` from the json no longer decides how far the MW runs into the
    reference window. `esrRefDipScan` already sets it to 5 us to exclude the overhang.
 
+   *Asked: does it need a calibration like the pulsed one?* No. The pulsed value is physics (how
+   long the laser takes to repolarise the NVs, measured by `calibDetectionWindow`). The CW
+   padding is a timing margin. The MW switch sets when MW reaches the NVs: open exactly for the
+   signal window (`awgFgenBringUp` showed the switches gate: with them never driven the spectrum
+   is flat). The AWG burst only has to (a) still be playing when the switch closes, and (b) stop
+   before the reference window opens one gap later and before the next trigger. The burst starts
+   when the AWG's trigger latency has passed, so its end only moves later, and it is rounded to
+   whole looped segments of ~0.16-0.25 us. So anything from ~1 us up to (gap - 1 us) works. With
+   the 10 us gap, 5 us sits in the middle, and it is what `esrRefDipScan` already used.
+   The lab check is one ESR before and after: the signal trace should not change.
+
+   *History:* the burst length `detectionDuration + laserInitializationDuration` comes from an
+   older CW sequence, still commented out in the original (`ac2b08f`, `AWGExpESR` lines 149-153),
+   where the MW was on for `laserInitializationDuration` before the detection window. The active
+   sequence in the original already opens MW and detector together, but kept the burst formula,
+   so the field became padding there. It was harmless while it held 10 us (= the gap);
+   `loadJsonParams('all')` now copies the pulsed 46 us into it.
+
 ## 10. Change log (against the original code)
 
 ### Phase 1: driver, dummy, offline test bench (2026-11-28)
@@ -364,12 +387,18 @@ Open questions:
 | D5 | The VISA session stays open between runs; `disconnect` only switches outputs off (unless `keepOn`); a failed write reopens once and retries | the session used to be deleted at every run's end and rebuilt at the next | none |
 | D6 | Adding a waveform checks only the new one (O(n), was O(n^2): every stored waveform re-checked on every append) | ~5 s per Ramsey load -> 12 ms for 650 appends (measured offline) | none |
 | D7 | Load cache cleared by every upload, `ResetStoredData`, a sample-rate change and a mode change | the overhaul's cache could survive all of these (a stale hit plays the wrong sequence) | prevents wrong data |
-| D8 | New: `Stop`, `runState`, `sequencerStep` (`SOURce:SCSTep?`, probed once, remembered), `query` | for the walk engine's cheap position check (phase 2) | none |
+| D8 | New: `Stop`, `runState`, `sequencerStep` (`SOURce:SCSTep?`, probed once, remembered), `query` | planned for the walk engine's position check; after the first lab run, diagnostic only (D14) | none |
 | D9 | Trigger-wait steps must have repeat count 1: checked in `AddSequence` (was in the upload) | fail at build time, not mid-upload | none |
 | D10 | `waitForRunning` treats a non-numeric reply as not armed (was: armed) | correctness | none |
 | D11 | Error paths: no call to the non-existent `sendError`; the error message no longer uses an undefined variable; `range()` (Statistics Toolbox) no longer needed | the original driver could not even construct on a PC without that toolbox | none |
 | D12 | Removed, no callers (grep): `CheckMinTimeFotReapets`, `AddWaveformByDuration`, `AddWaveformByDurationPhaseModulationSpinLock`, `getWaveform`, `getSequence`, `setRunMode`, `TRIG_SOURCE`, `Vpp`; overhaul knobs `commDelayTime`, `useVisadev`, `skipRedundantDeletes`, `armWithoutChecking`, `jumpSettleTime`, `jumpToStep`, `getResource`/`setResource`, `printInstrumentation`, the long load report; `AddSequence`'s debug plot (argument still accepted) | clutter | none |
 | D13 | Kept as they were, deliberately: `minWaveformDuration` = `ceil((1/SR*2400)*SR)/SR`, which is 2400 or 2401 samples depending on floating-point rounding, and `ChangeSampleRate`'s 1 Hz downward search (which lands a few Hz above the exact rate) | an exact version changed Rabi and Echo uploads by 1-4 samples (Echo pulse areas by up to ~0.5%); phase 1 must not change uploads. To revisit in phase 3/5 with the experiments, where it can be judged | none |
+
+After the first lab run (2026-11-28), from the programmer manual (AWG70000, 077-1452-00):
+
+| # | Change | Why | Data impact |
+|---|---|---|---|
+| D14 | `sequencerStep` reads the reply as the manual defines it (a string: a step, `END`, or `<subsequence>,<step>`; quotes stripped) and returns it with the raw reply; `stepQuerySupported` can be reset. The model answers `SCSTep?` with 0, as the instrument does while waiting (p. 2-273), accepts `JUMP:FORCe FIRSt/CURRent/LAST/END/<n>` (p. 2-265; all channels on the same sequence jump), and stores `SLISt:SEQuence:EVENt:JTIMing` (p. 2-225) | the first lab run read `SCSTep?` as unanswered; the model had assumed it reports the waiting step | none |
 
 **Removed with the user's decision:** `AWGExpESR_gapAom`, `AWGExpHelmholtzAlignment`, and
 `Setup 7/functions/classes/` (`AWGExpESR_darkGap`, `AWGExpESR_shiftedMW`, `AWGExpESR_shiftedMW_new`).
@@ -414,5 +443,49 @@ How to run (fresh MATLAB each; this PC has R2026b without toolboxes, which is en
 |---|---|---|
 | Phase 1 driver: unit tests | 11/11 pass | - |
 | Phase 1 driver with today's classes: identical uploads, pulse-generator sequences and settings for all 12 golden configurations | 12/12 identical | - |
-| Real transport (`visadev` I/O methods) | cannot be tested here | **`labDriverCheck`** (about a minute, no microwave): session, upload, arm time, `EnsureRunning`, whether `SOURce1:SCSTep?` exists and follows the trigger, upload speed |
+| Real transport (`visadev` I/O methods) | cannot be tested here | **`labDriverCheck` 2026-11-28: pass** (driver class, upload arrives, empty error queue, arms to state 1, `EnsureRunning` does not re-arm). Numbers in 11.1 |
+| Forced jump back to step 1 (`labDriverCheck` check 5, rewritten) | runs end to end on the model (the model cannot time playback, so its checks fail offline by design) | **pending**: one more `labDriverCheck` run |
 | A real run on the new driver | - | the run script's cells, compared with earlier results |
+
+### 11.1 Lab results and the position question
+
+`labDriverCheck`, lab PC, 2026-11-28 (first run):
+
+| Measure | Value |
+|---|---|
+| Small upload (2 waveforms + 1 sequence of 4 steps) | 58 ms |
+| Arm (`Run` after `Stop`), 5 tries | 437, 227, 175, 97, 97 ms (median 175) |
+| `EnsureRunning` on an armed AWG | 6 ms (one `RSTate?`) |
+| 650 x 2400-sample upload (Ramsey-sized, 6 MB) | 0.86 s |
+| `SOURce1:SCSTep?` | answered in 13 ms, but not as a number (raw reply not recorded) |
+
+**Why the step query cannot place a walk.** The manual (p. 2-273): `SCSTep?` returns the step
+being played, and 0 while the sequence is not playing *or is waiting for a trigger*, as a
+string. Between passes a walk is always parked waiting on some block's first step, so the
+answer is 0 wherever it is parked. That rules out the planned cheap position check. (The reply
+format may also explain the "not answered": a quoted string reads as NaN; the driver now
+strips quotes and prints the raw reply.)
+
+**The candidate instead: `SOURce<n>:JUMP:FORCe FIRSt`** (p. 2-265), which sends the sequencer to
+step 1 without a trigger. Before each pass it would replace stop + `Run` (100-450 ms above)
+with one blocking command (~3 ms, measured by the overhaul).
+
+**Is this the jump mode that failed in the overhaul?** Same command, different use:
+- The overhaul's jump mode (`useSequenceJump` in cab337c ESR) jumped before *every sweep point*
+  to pick that point's frequency, with each block looping on itself. Which frequency was
+  measured depended on every jump landing on time. It gave frequency-scrambled data (correlation
+  +0.04 with the classic spectrum) at every settle time tried, and was dropped for walk mode.
+- Walk mode does not use jumps to choose what plays: the trigger count walks the blocks. The
+  jump would only replace the reset to block 1 that stop + `Run` does now, once per pass.
+- The overhaul never set the jump timing (`SLISt:SEQuence:EVENt:JTIMing`, p. 2-225: `END` waits
+  for the end of the current step, `IMMediate` does not). On a sequencer parked on a waiting
+  step, `END` may hold the jump until a trigger has played that step. That would explain a lag,
+  untested.
+- So the mechanism is tested directly, not through ESR data. Check 5 builds two blocks, each a
+  short trigger step and a ~0.3 s step, so `SCSTep?` 50 ms after a trigger names the block that
+  trigger started. A control first checks that triggers walk the blocks ([2 4 2]). Then, for
+  each jump timing: park on block 2, jump `FIRST`, check that the AWG waits (state 1, step 0)
+  rather than starting block 1 on its own, and that the next trigger plays block 1 (expected
+  [2 0 2]).
+- Phase 2 uses the jump only if it passes, and keeps stop + `Run` at the start of every average
+  and after any failed pass either way.
