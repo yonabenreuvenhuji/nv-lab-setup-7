@@ -34,13 +34,8 @@ function [jsonLocation, h, awg, P] = setup7Session(resultsFolder)
         error('setup7Session: no TektronixAWG found after main.');
     end
 
-    awg.useVisadev           = true;    % ~2 ms queries instead of ~1.2 s
-    awg.commDelayTime        = 0;       % no 5 ms busy-wait after every SCPI write
-    awg.skipRedundantDeletes = true;
-    awg.armWithoutChecking   = false;   % the check costs ~2 ms with visadev
-    awg.keepOn               = true;
+    awg.keepOn = true;
     awg.resetCommandCount;
 
-    fprintf('AWG session: visadev %d, commDelayTime %g s, skipRedundantDeletes %d, keepOn %d\n', ...
-            awg.useVisadev, awg.commDelayTime, awg.skipRedundantDeletes, awg.keepOn);
+    fprintf('AWG session: keepOn %d\n', awg.keepOn);
 end
