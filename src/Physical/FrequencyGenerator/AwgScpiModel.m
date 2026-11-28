@@ -44,6 +44,7 @@ classdef AwgScpiModel < handle
     properties
         logCommands = false         % keep every command in commandLog (debugging)
         commandLog = {}
+        dropTriggers = []           % TESTS: trigger numbers (triggerCount values) the AWG misses
     end
 
     properties (Access = private)
@@ -138,7 +139,7 @@ classdef AwgScpiModel < handle
             empty = struct('startStep', 0, 'steps', struct('wav', {}, 'rcount', {}), ...
                            'samples', 0, 'nonzero', 0, 'energy', 0, 'zeroCrossings', 0);
             played = repmat(empty, 1, obj.NUM_CHANNELS);
-            if obj.runState == 0 || ~strcmp(obj.mode, 'AWG')
+            if obj.runState == 0 || ~strcmp(obj.mode, 'AWG') || ismember(obj.triggerCount, obj.dropTriggers)
                 return
             end
             for ch = 1:obj.NUM_CHANNELS
@@ -369,8 +370,8 @@ classdef AwgScpiModel < handle
             % SOURce<ch>:JUMP:FORCe {FIRSt|CURRent|LAST|END|<NR1>} (manual p. 2-265). Every
             % channel playing the same sequence jumps with it. As measured on the lab's
             % instrument with the sequencer parked on a waiting step: with jump timing IMM the
-            % jump lands and the target step waits for its trigger; with END it never lands
-            % (it would wait for the parked step to end). The instrument takes ~0.6 s to finish
+            % jump lands and the target step waits for its trigger; with END set before Run it
+            % did not land (run 2; set while armed it did, run 3). The instrument takes ~0.6 s to land
             % a jump; the model is instantaneous.
             if ~strcmp(obj.assignedKind{ch}, 'sequence')
                 obj.pushError(-221, sprintf('channel %d has no sequence to jump in', ch));

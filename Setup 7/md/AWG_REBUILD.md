@@ -277,7 +277,8 @@ model: it validates uploads, tracks run state and sequencer step, and records wh
 each trigger. With a dummy detector that returns a signal depending on the block played, walk
 ordering, unscrambling, retries and the cache can be tested end to end here, without the lab.
 
-**`ExperimentAWG`: one shared walk engine.** Each experiment supplies only its physics:
+**`ExperimentAWG`: one shared walk engine** (built in phase 2 as `ExperimentAWGWalk`, a subclass
+of `ExperimentAWG`; why in section 10, phase 2, E1). Each experiment supplies only its physics:
 - its Pulse Streamer sequence for one repeat (with the gate fixed for walk);
 - its waveform pieces and, for each sweep point, its AWG block (steps, repeats, trigger flags),
   used by both walk and classic;
@@ -298,20 +299,22 @@ out of the class file.
 **Speed items folded in** (from the 2026-11-27 review): session kept open; O(n) validation; one
 digitizer budget (Rabi gets the 32000 the others already use); a load cache for every walk class
 (Ramsey re-uploads ~650 waveforms per run today); Echo zero-step merging (XY8 block 52 -> 38
-steps) together with the `round()` fix; a per-pass position check instead of a blind re-arm:
-after each `pg.run`, `SCSTep?` (13 ms) must read block 1's first step. If it does, the next
-pass starts without re-arming; if not, the pass is discarded, the AWG stopped and re-armed, and
-the pass redone. This replaces stop + `Run` before every pass (100-450 ms measured) and also
-checks that each pass got exactly its triggers (11.1).
+steps) together with the `round()` fix; a position check instead of a blind re-arm: after each
+`pg.run`, before its data are stored, `SCSTep?` (13 ms) must name step 1 on every output (polled
+up to 0.5 s, as the reading can trail `pg.run` by ~150 ms). If it does, the next run starts
+without re-arming. If not, that run's data are discarded, the AWG stopped and re-armed, and the
+run redone. This replaces stop + `Run` before every run (100-450 ms measured) and also checks that
+each run got exactly its triggers (11.1).
 
 ## 8. Work plan
 
 1. Driver + dummy, with offline tests (uploads, cache, run state, sequencer model).
-   **Done offline 2026-11-28** (section 10). `labDriverCheck` on the lab PC, two runs on
-   2026-11-28: transport, upload, arm and `EnsureRunning` pass. `SCSTep?` names the parked step,
-   and a forced jump works but takes ~0.6 s (11.1). A third run measures the step-query timeline
-   and the jump's landing time.
-2. `ExperimentAWG` walk engine.
+   **Done 2026-11-28**: offline (section 10) and on the lab PC (`labDriverCheck`, three runs):
+   transport, upload, arm and `EnsureRunning` pass; `SCSTep?` names the parked step; a forced
+   jump works but takes ~0.6 s, so it is not used (11.1).
+2. `ExperimentAWG` walk engine. **Done offline 2026-11-28** as `ExperimentAWGWalk` (section 10,
+   phase 2): 10 engine tests on a test experiment, the 12 goldens unchanged. Tested in the lab
+   with the first class on it (phase 3).
 3. Rabi on the engine first (simplest blocks). **Golden test**: for the same settings, the new
    class must upload the same waveform samples and sequence steps and build the same Pulse
    Streamer sequence as the current class, except where section 7 lists an intended change.
@@ -333,16 +336,22 @@ Decisions (user, 2026-11-28):
 - ESR forks `AWGExpESR_gapAom`, `AWGExpESR_darkGap`, `AWGExpESR_shiftedMW`,
   `AWGExpESR_shiftedMW_new`: **delete**.
 - Visit order: the requirement is **a new random order every average**; whichever implementation
-  is faster. Plan: measure both on the lab PC (re-upload + arm per average, against K orders
-  pre-loaded in one sequence) and keep the faster.
+  is faster. **Built: re-upload the sequence (not the waveforms) before every average.** It costs
+  one sequence upload plus the first arm after it, about 0.1-0.5 s per average from the lab numbers
+  (a 4-step sequence uploads in 5-8 ms, the first arm after an upload takes ~0.3 s). The
+  alternative, K orders in one sequence (a new order every pass at no cost per average), makes the
+  sequence K times longer: a longer first upload, closer to the 16384-step limit, and a position
+  check that must know which order comes next. Over a run of tens of averages the two cost about
+  the same, so the simpler one was built. The per-average summary prints the cost (`new order`), so
+  the lab can say whether it ever matters.
 - Diagnostics: **keep only those that still apply** to the new code.
 - A guide for writing new AWG experiment classes is wanted (`Setup 7/md/AWG_EXPERIMENT_GUIDE.md`):
   what a new class must contain to work on the walk engine, so a separate session can build one
   from the guide plus an experiment idea. Written once the engine exists (phase 3), with Rabi as
   the worked example.
-- Jump mode: the user is open to it again if rebuilt from scratch and done right. Assessment in
-  11.1: correct is possible, but at the measured ~0.6 s per jump it is far slower than walk.
-  Walk stays the only fast mode unless lab run 3 shows the jump itself is fast.
+- Jump mode: the user is open to it again if rebuilt from scratch and done right. Recommendation
+  after lab run 3: **not rebuilt**. It can be made correct, but a jump takes ~0.6 s to land (measured
+  by polling, not just `*OPC?`), so per point it is far slower than walk (11.1).
 - CW ESR padding (6.1 item 8), decided 2026-11-28 (user: "pick the setting you think is good"),
   to be built in phase 4:
   - A new ESR property `mwPadding`, in µs, **default 5**. The AWG burst becomes
@@ -421,7 +430,7 @@ After the first lab run (2026-11-28), from the programmer manual (AWG70000, 077-
 | # | Change | Why | Data impact |
 |---|---|---|---|
 | D14 | `sequencerStep` reads the reply as a string (a step, `END`, or `<subsequence>,<step>`; quotes stripped) and returns it with the raw reply; `stepQuerySupported` can be reset. The model accepts `JUMP:FORCe FIRSt/CURRent/LAST/END/<n>` (p. 2-265; all channels on the same sequence jump) and stores `SLISt:SEQuence:EVENt:JTIMing` (p. 2-225) | the first lab run read `SCSTep?` as unanswered (a quoted `"1"` reads as NaN) | none |
-| D15 | After the second lab run, the model does what the instrument did, not what the manual says: `SCSTep?` answers the parked step as a quoted string (`"1"`; `"0"` when stopped), a new sequence's jump timing is `IMM`, and a jump with timing `END` does not land while parked. `labDriverCheck` check 5 reads only parked steps and adds a step-query timeline and jump landing times | the model must match the instrument the engine will rely on | none |
+| D15 | After the second lab run, the model does what the instrument did, not what the manual says: `SCSTep?` answers the parked step as a quoted string (`"1"`; `"0"` when stopped), a new sequence's jump timing is `IMM`, and a jump with timing `END` (set before `Run`) does not land while parked. `labDriverCheck` check 5 reads only parked steps and adds a step-query timeline and jump landing times | the model must match the instrument the engine will rely on | none |
 
 **Removed with the user's decision:** `AWGExpESR_gapAom`, `AWGExpHelmholtzAlignment`, and
 `Setup 7/functions/classes/` (`AWGExpESR_darkGap`, `AWGExpESR_shiftedMW`, `AWGExpESR_shiftedMW_new`).
@@ -439,6 +448,35 @@ After the first lab run (2026-11-28), from the programmer manual (AWG70000, 077-
   fine Rabi the gate is 0.372 us and the longest pulse 0.374 us. The 0.05 us `lastDelay`, which
   keeps the MW switch open, covers it (6.1 item 5).
 
+### Phase 2: the shared walk engine (2026-11-28)
+
+**New:** `src/Experiment/ExperimentAWGWalk.m` (abstract, about 620 lines with comments). Nothing uses it yet;
+the classes move onto it in phases 3-5. A subclass implements five protected methods
+(`awgLoadParts`, `buildWaveforms`, `awgBlock`, `pulseSequence`, `sweepAxis`) plus
+`getTotalNumberOfParams`; optional hooks `applyPlan`, `classicPointSetup`, `publishSignal`,
+`alternateSignal`. `AWG_EXPERIMENT_GUIDE.md` has the contract.
+
+| # | Change | Why | Data impact |
+|---|---|---|---|
+| E1 | The engine is a subclass, `ExperimentAWGWalk < ExperimentAWG`, not code inside `ExperimentAWG` | Rabi, ESR, pulsed ESR, Ramsey and Echo each declare the walk properties under these names; MATLAB refuses a subclass that re-declares a superclass property, so putting them in `ExperimentAWG` breaks all five until migrated. As a subclass, each class moves over in its own phase, and the ~20 other AWG classes (dynamical decoupling, sensing, ...) are untouched | none |
+| E2 | `ensureAwgLoaded` on **every** prepare: outputs and amplitude set every time; the load cache checked (fingerprint of the class's upload settings plus class name, outputs, amplitude, channel phase, time delay, walk, warm-up) and confirmed against the instrument (`WLISt:SIZE?`, `SLISt:SIZE?`); a hit sends nothing else (walk: assign + arm); a miss builds and uploads | bugs 3, 4, 10 and R5: reruns, restarts and runs after another experiment played whatever was loaded, or had the outputs off | prevents wrong data |
+| E3 | The cache stamp accepts both fingerprints: the requested settings and the same settings after the load adjusted them (snapped sweep values). `applyPlan` restores the adjusted values on a hit | R9: Rabi's snapped taus made every second run (and every tracking re-prepare, once loads happen every prepare) miss the cache | none |
+| E4 | `changeFlag` is restored after the load or cache restore adjusts the sweep values | the adjustment is not a user change; otherwise a tracking re-prepare would raise the "parameters changed" dialog at the next resume | none |
+| E5 | The pulse sequence is built **after** the load | a class builds its MW gate from the sweep values as loaded: fixes R2 (Echo's gate built before the taus were rounded up) once Echo is on the engine | gate always covers the longest point |
+| E6 | Position check after every `pg.run` (`SCSTep?` must name step 1 on every output, polled up to 0.5 s) **before** the run's data are stored; a failed check or any error: data discarded, `spcm.stopExperimentCount`, stop + `Run`, run redone; 5 tries, then emergency stop. `resyncEveryPass` is gone. Without a step query the engine re-arms before every run instead | 11.1: verifies alignment instead of resetting blindly, for 13 ms instead of 100-450 ms | misaligned runs can no longer enter the data |
+| E7 | Every average starts on block 1: a new order (sequence re-upload + arm) when `newOrderEveryAverage`, else stop + `Run`; skipped right after a load, which just armed | a known starting point per average, also after a pause | none |
+| E8 | Passes per `pg.run` from one budget: at most `repeats`, `maxDigitizerSegments` windows (32000), `maxDigitizerSamples` per input (6.1e6, photodiode only), `maxRunSeconds` (30); then spread evenly over the same number of runs (e.g. 31 repeats in 2 runs of 16, not 30 + 30) | 6.2: the copies used 5000 / 32000 / 32000 scaled / 1; the last run used to play passes nobody used | Rabi: more passes per run (5000 -> 32000 windows), fewer re-arms |
+| E9 | `Experiment.prepareInternal` sizes the pulse generator and digitizer from a new protected method `pulseRepeatsPerRun` (default `repeats`; the engine returns a run of passes) | R13: walk classes committed the digitizer twice per prepare | none for every other experiment (same default) |
+| E10 | The block builder checks every block (first step waits for a trigger; every block waits for the same number of triggers; repeats whole and 1 on trigger steps), drops steps that repeat 0 times, merges a step into the previous one when both play the same waveform and neither waits for a trigger, and refuses more than 16384 steps; `prepare` refuses a pulse sequence whose triggers per repeat differ from the block's | R3 (Ramsey/Echo with `doubleMeasurement` off), R10 (no step check in Rabi/ESR), R14 (zero-repeat steps); the merge is the Echo zero-step merging (XY8 52 -> 38 steps) for every class | none (same playback in fewer steps) |
+| E11 | Classic mode: always `Run` after an assign; `classicPointSetup` for per-point pulse-generator changes; a point measured before a pause is not repeated | bug 11 (`EnsureRunning` could answer before the assign had stopped the AWG) | prevents wrong data |
+| E12 | One `publishSignal` (ratio per window pair to `signalParam` / `signalParam2`), one `walkReduceOptions`, one `channelPhaseRadians`, and `mwGateChannels` (the switch channels from the outputs in use, so a json `MWChannel` cell no longer matters) | 5 copies each in the old classes | none |
+| E13 | A one-line summary per average (runs x passes, time in `pg.run` + read, position checks, new order, retries, re-arms), kept in `walkStats` | phase 7's per-run time breakdown, and the lab measure of the position-check delay | none |
+| E14 | Driver: `ResetSequences` (keep the waveforms); `markLoaded` takes several fingerprints. Model: `dropTriggers` (tests make the AWG miss chosen triggers) | E3, E7, tests | none |
+
+**Not caught by the position check:** losing exactly a whole number of passes' worth of triggers
+(for example a dead trigger line) leaves the sequencer on step 1. The data then show no contrast,
+which the user sees; the check cannot.
+
 ### Offline test bench (`Setup 7/tests/awg/`)
 
 | File | What |
@@ -452,12 +490,15 @@ After the first lab run (2026-11-28), from the programmer manual (AWG70000, 077-
 | `captureGoldens.m` + `legacy/` | How the goldens were made: the cab337c driver with its transport replaced by `AwgScpiModel`, and a `range()` stand-in. Run once; kept until the rebuild is done. `legacy/` must never be on the path outside `captureGoldens` (it shadows the real dummy driver and `range`); `matlabUpgradeCheck` skips it. |
 | `compareGoldens.m`, `awgCompareRecords.m` | Run every configuration on the current code and list the differences from its golden. |
 | `testAwgDriver.m` | 11 unit tests of the driver on the dummy. |
+| `AwgTestSweep.m` | Test-only experiment on the engine: point i plays x(i) repeats of a short cosine, so every point reads differently on the simulated detector. Options switch on snapping, split blocks, extra triggers, long blocks. |
+| `testWalkEngine.m` | 10 engine tests against a classic run of the same experiment (each point measured on its own, so it cannot be misfiled): walk data per point, two outputs, a lost trigger caught and the run redone, repeated failures stop the run, cache hit with the outputs switched back on, snapped values hit the cache, split blocks upload the same steps, passes per run within budget, a trigger-count mismatch refused, the step limit refused. |
 | `labDriverCheck.m` | For the lab PC (see section 11). |
 
 How to run (fresh MATLAB each; this PC has R2026b without toolboxes, which is enough):
 
     cd 'Setup 7/tests/awg'
     matlab -batch "testAwgDriver"
+    matlab -batch "testWalkEngine"
     matlab -batch "compareGoldens"
 
 ## 11. Verification status
@@ -465,24 +506,26 @@ How to run (fresh MATLAB each; this PC has R2026b without toolboxes, which is en
 | What | Offline (this PC) | Lab PC |
 |---|---|---|
 | Phase 1 driver: unit tests | 11/11 pass | - |
-| Phase 1 driver with today's classes: identical uploads, pulse-generator sequences and settings for all 12 golden configurations | 12/12 identical | - |
-| Real transport (`visadev` I/O methods) | cannot be tested here | **`labDriverCheck` 2026-11-28: pass** (driver class, upload arrives, empty error queue, arms to state 1, `EnsureRunning` does not re-arm). Numbers in 11.1 |
-| Sequencer position and forced jumps (`labDriverCheck` check 5) | runs end to end on the model (the dummy pulse generator does not trigger the model, so its checks fail offline by design) | **run 2: `SCSTep?` names the parked step; the jump lands with timing IMM, not END, ~0.6 s to `*OPC?`** (11.1). Run 3 pending: step-query timeline, jump landing time |
+| Phase 1 driver with today's classes: identical uploads, pulse-generator sequences and settings for all 12 golden configurations | 12/12 identical (re-run after phase 2: still 12/12) | - |
+| Phase 2 engine (`testWalkEngine`) | 10/10 pass. The tests catch breakage: data unscrambled the wrong way round differ from the reference by 4e-3, and without the position check a lost trigger goes unnoticed and leaves 1.6e-3 in the data (threshold 1e-12) | with Rabi on it (phase 3) |
+| Real transport (`visadev` I/O methods) | cannot be tested here | **`labDriverCheck` 2026-11-28, three runs: pass** (driver class, upload arrives, empty error queue, arms to state 1, `EnsureRunning` does not re-arm). Numbers in 11.1 |
+| Sequencer position and forced jumps (`labDriverCheck` check 5) | runs end to end on the model (the dummy pulse generator does not trigger the model, so its checks fail offline by design) | **run 3: pass.** `SCSTep?` names the parked step ([1 3 1 3]); an IMM jump lands on step 1 and waits, but takes ~0.6 s (11.1) |
 | A real run on the new driver | - | the run script's cells, compared with earlier results |
 
 ### 11.1 Lab results: position, jumps, and why the overhaul's jump mode failed
 
-`labDriverCheck` on the lab PC, 2026-11-28, two runs:
+`labDriverCheck` on the lab PC, 2026-11-28, three runs (instrument: AWG70002A, firmware FV:8.0.0262.0):
 
-| Measure | Run 1 | Run 2 |
-|---|---|---|
-| Small upload (2 waveforms + 1 sequence of 4 steps) | 58 ms | 59 ms |
-| Arm (`Run` after `Stop`), 5 tries | 437, 227, 175, 97, 97 ms | 297, 98, 95, 107, 105 ms |
-| `EnsureRunning` on an armed AWG | 6 ms | 6 ms |
-| 650 x 2400-sample upload (Ramsey-sized, 6 MB) | 0.86 s | 0.94 s |
-| `SOURce1:SCSTep?` while armed | not a number (raw not printed) | `"1"`: a quoted step |
-| Jump timing of a new sequence | - | `IMM` |
-| `JUMP:FORCe FIRST` + `*OPC?` | - | 614 ms (IMM), 631 ms (END) |
+| Measure | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Small upload (2 waveforms + 1 sequence of 4 steps) | 58 ms | 59 ms | 58 ms |
+| Arm (`Run` after `Stop`), 5 tries | 437, 227, 175, 97, 97 ms | 297, 98, 95, 107, 105 ms | 293, 100, 113, 94, 99 ms |
+| `EnsureRunning` on an armed AWG | 6 ms | 6 ms | 6 ms |
+| 650 x 2400-sample upload (Ramsey-sized, 6 MB) | 0.86 s | 0.94 s | 1.01 s |
+| `SOURce1:SCSTep?` while armed | not a number (raw not printed) | `"1"`: a quoted step | `"1"` |
+| Jump timing of a new sequence | - | `IMM` | `IMM` |
+| `JUMP:FORCe FIRST` + `*OPC?` | - | 614 ms (IMM), 631 ms (END) | lands 617 ms, `*OPC?` 621 ms; short steps only: 618 / 625 ms |
+| `*OPC?` on an idle instrument | - | - | 3 ms |
 
 Run 2's step readings, taken 50 ms after each trigger on blocks of a short trigger step and a
 0.3 s step:
@@ -493,57 +536,71 @@ Run 2's step readings, taken 50 ms after each trigger on blocks of a short trigg
 | IMM: trigger, (park), jump, trigger | [1 1 1] | after the jump: on step 1, waiting (run state 1) |
 | END: trigger, (park), jump, trigger | [1 3 3] | after the jump: still on step 3; it never landed |
 
-**`SCSTep?` names the parked step.** The manual (p. 2-273) says it reads 0 while waiting for
-a trigger. This instrument instead answers with the step it is parked on, as a quoted string
-(`"1"`), which is why run 1's `str2double` read NaN. Fifty ms after a trigger it read the
-block's first step (1, 3), never the 0.3 s step being played (2, 4). Either it names the
-block's waiting step even while playing, or a trigger takes more than 50 ms to show. Run 3's
-timeline probe tells which. Read once the AWG is parked, it is unambiguous either way: armed
+Run 3's checks read the step only once the AWG is parked (0.45 s after a trigger), plus
+timelines:
+
+| | Read | Means |
+|---|---|---|
+| Control: parked step, trigger by trigger | [1 3 1 3] | **pass**: triggers walk the blocks, and `SCSTep?` names where it is parked |
+| `SCSTep?` sampled every ~13 ms for 0.6 s after a trigger (block 1 holds a 0.3 s step) | 1 from 5 to 450 ms, then 3 | never 2: while a block plays, it still names that block's waiting step |
+| IMM jump: parked on block 2, jump, then 0.45 s later; trigger, then 0.45 s later | 1, then 3 | **pass**: lands on step 1, waits for its trigger, and the trigger plays block 1 |
+| Jump time, polling `SCSTep?` | lands at 617 ms, `*OPC?` at 621 ms; short steps only: 618 / 625 ms | the jump itself takes ~0.6 s, whatever is playing. The instrument does not answer while it jumps |
+| END jump (timing set while armed) | 1 | landed, unlike run 2. Run 3 changed the timing after `Run`, run 2 before it; most likely the setting only applies from the next `Run`. Moot: no jumps are used |
+
+**`SCSTep?` names the step the sequencer last waited on.** The manual (p. 2-273) says it reads
+0 while waiting for a trigger. This instrument instead answers with the waiting step, as a
+quoted string (`"1"`), which is why run 1's `str2double` read NaN. It keeps naming that step
+while the block plays, and moves on when the block ends and the sequencer parks on the next
+waiting step. So once a pass has finished, it names exactly where the walk is parked: armed
 gives 1, parked on block 2 gives 3. That gives walk mode a per-pass position check for 13 ms.
 
-**`JUMP:FORCe FIRST` works with jump timing `IMMediate`, the default for a new sequence.** A
-parked sequencer goes to step 1 and waits for its trigger instead of starting block 1 by itself.
-With `END` it never lands while parked: it waits for the end of a step that has not started.
-But the jump takes about 0.6 s until `*OPC?` reports it done, against about 0.1 s for stop +
-`Run`. As a reset before each pass it loses to stop + `Run`.
+**When the reading moves.** In the timeline the reading moved to 3 at ~450 ms after `pg.run`
+returned, although block 1 plays for 0.3 s. About 150 ms is unaccounted for: either the trigger
+leaves the Pulse Streamer that long after `pg.run` returns, or `SCSTep?` lags the sequencer.
+For the per-pass check the cause does not matter, only that the parked step can take up to
+~150 ms to show after `pg.run`. In a real walk the digitizer readout and processing come
+between `pg.run` and the next pass and take about that long anyway. So the check runs just
+before the next pass, and polls for up to 0.5 s if the step is not there yet. The engine logs
+that wait per pass, which measures the delay on real runs without another dedicated probe.
 
-**Why the overhaul's jump mode gave scrambled spectra (very likely).** It jumped before every
-ESR point and then triggered after `jumpSettleTime`: 10 ms by default. `esrJumpValidate` swept
-0, 2, 5, 10, 20 and 50 ms, and all failed. The overhaul's measured "~3 ms" per jump timed only
-the write, not the jump. Its own notes say the earlier runs that looked fine had a ~1.2 s
-`RSTate?` query sitting after the jump, and that "every settle time would pass" with the
-per-point arm check on, which costs the same ~1.2 s. Everything fits a jump that needs about
-0.6 s. Every wait it tried was shorter, so most points were measured on the previous point's
-frequency. In a random order that scrambles the spectrum (correlation +0.04). Jump timing was
-not the cause: a new sequence jumps `IMMediate` by default. (The 0.6 s could be a slow `*OPC?`
-rather than a slow jump; run 3 polls `SCSTep?` to tell when the jump actually lands.)
+**Forced jumps work, but take ~0.6 s.** With jump timing `IMMediate`, the default for a new
+sequence, `JUMP:FORCe FIRST` sends a parked sequencer to step 1, where it waits for its
+trigger instead of starting block 1 by itself. The jump takes ~0.6 s whatever the steps hold,
+and the instrument does not answer queries meanwhile. Stop + `Run` takes ~0.1 s.
+
+**Why the overhaul's jump mode gave scrambled spectra.** It jumped before every ESR point and
+then triggered after `jumpSettleTime`: 10 ms by default. `esrJumpValidate` swept 0, 2, 5, 10,
+20 and 50 ms, and all failed. The overhaul's "~3 ms" per jump timed only the write, not the
+jump. Its own notes say the earlier runs that looked fine had a ~1.2 s `RSTate?` query sitting
+after the jump, and that "every settle time would pass" with the per-point arm check on, which
+costs the same ~1.2 s. All of it fits the measured ~0.6 s jump. Every wait it tried was
+shorter, so most points were measured on the previous point's frequency, which in a random
+order scrambles the spectrum (correlation +0.04). Jump timing was not the cause: a new sequence
+jumps `IMMediate` by default.
 
 **What walk mode takes from this (phase 2).**
-- After every pass (`pg.run`), read `SCSTep?`. Parked on block 1's first step means the pass
-  received exactly the triggers it should, so it is aligned, and the next pass needs no re-arm.
-  Anywhere else means a trigger was lost or extra: discard the pass, stop + `Run`, redo it. This
-  replaces today's blind stop + `Run` before every pass (100-450 ms) with a 13 ms check that
-  also verifies the data.
+- Before every pass after the first, check the position: `SCSTep?` must name block 1's first
+  step. Poll for up to 0.5 s, since the reading can trail `pg.run` by ~150 ms. If it does, the
+  previous pass received exactly the triggers it should, so its data are aligned, and the pass
+  starts without re-arming. If it does not, a trigger was lost or extra: discard the previous
+  pass, stop + `Run`, redo it. This replaces today's blind stop + `Run` before every pass
+  (100-450 ms) with a check that usually costs 13 ms and also verifies the data.
 - Stop + `Run` stays at the start of every average, where the new random order is uploaded
   anyway.
 - Jumps are not used.
 
-**Jump mode, if rebuilt.** The user is open to it if it is done properly (2026-11-28). Done right
-means: one sequence holding every point's block, with both channels as two tracks of the same
-sequence so they jump together (the overhaul jumped each channel separately). Each point then
-needs one `JUMP:FORCe <block>` with jump timing `IMMediate`, a wait until `SCSTep?` reads that
-block (a measured landing, not a guessed settle time), and then the point's `pg.run`, with
-`SCSTep?` read after it as above. That is correct by construction. Its cost per point is the jump
-(~0.6 s if run 3 confirms, against 0 in walk mode, where one `pg.run` covers every point) plus
-one `pg.run` per point. Its gain over walk is a free new order every average (no sequence
-re-upload, ~0.1-0.2 s per average). At ~0.6 s per jump it loses badly: a 50-point Rabi pays
-about 30 s per average against a fraction of a second. **Recommendation: walk stays the only
-fast mode.** Revisit only if run 3 shows the jump lands within a few ms and the slowness is
-`*OPC?`. Even then, a jump mode that runs one `pg.run` per point only beats walk where one pass
-cannot hold every point (the sequence-step or digitizer limit). Walk can split those into
-sub-passes too.
+**Jump mode: not rebuilt (recommendation, 2026-11-28).** The user is open to it if done
+properly. Done properly would mean:
+- one sequence holding every point's block, with both channels as two tracks of it, so they
+  jump together (the overhaul jumped each channel separately, paying twice);
+- jump timing `IMMediate`, set before `Run`;
+- per point: `JUMP:FORCe <block>`, wait until `SCSTep?` names that block (a measured landing,
+  not a guessed settle time), the point's `pg.run`, then the position check.
 
-**Run 3 (pending)** prints the instrument's firmware, the `SCSTep?` timeline after a trigger,
-when a jump lands against when `*OPC?` returns (on long and on short steps), and `*OPC?` on an
-idle instrument. Its control and jump checks read only parked steps (expected [1 3 1 3], and
-[1 3] after the jump).
+That is correct by construction, and it costs the measured ~0.6 s per point plus one `pg.run`
+per point. Walk costs nothing per point, because one `pg.run` covers every point. A 50-point
+Rabi would pay ~30 s per average more in jump mode. Its only gain is a new random order every
+average without re-uploading the sequence (~0.1-0.2 s per average in walk). Run 3 measured the
+landing itself, not just `*OPC?`, so the 0.6 s is the jump's real cost. Where one pass cannot
+hold every point (the sequence-step or digitizer limit), walk splits the sweep into sub-passes,
+which is still faster.

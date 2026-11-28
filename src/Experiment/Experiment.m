@@ -1585,6 +1585,13 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
     end
     
     methods (Access = protected)
+        function n = pulseRepeatsPerRun(obj)
+            % Pulse-generator repeats in one pg.run; prepareInternal sizes the digitizer as
+            % detectionPeriodsPerRepeat times this. One point's repeats by default. The AWG
+            % walk engine (ExperimentAWGWalk) returns a whole run of passes over the sweep.
+            n = obj.repeats;
+        end
+
         function [signal, sterr] = processData(obj, rawData)
             kc = 1e3;     % kilocounts
             musec = 1e-6;   % microseconds
@@ -1980,7 +1987,8 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                 end
                 rethrow(err);
             end
-            pg.repeats = obj.repeats;
+            pulseRepeats = obj.pulseRepeatsPerRun();    % obj.repeats unless a subclass walks
+            pg.repeats = pulseRepeats;
             pg.fixDelays = obj.fixDelays;
 
             % change pulses to trigger if neccesary
@@ -2085,7 +2093,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             %     end
             % end
             spcm.setSPCMEnable(true);
-            numScans = obj.detectionPeriodsPerRepeat*obj.repeats;
+            numScans = obj.detectionPeriodsPerRepeat*pulseRepeats;
             
             if isa(spcm, 'SpcmTimeTaggerControlledNiDaqEnabled')   %just checking. added by rotem 29.1.21
                  numScans = obj.detectionPeriodsPerRepeat*obj.repeats*obj.getTotalNumberOfParams*obj.runsPerPerform; %obj.runsPerPerform added by yachel 29.6.21
@@ -2094,7 +2102,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             end
             
             seqTime = pg.sequenceDuration() * 1e-6; % Multiplication in 1e-6 is for converting usecs to secs.
-            timeout = 2 * seqTime * obj.repeats;  % some multiple of the actual duration
+            timeout = 2 * seqTime * pulseRepeats;  % some multiple of the actual duration
             spcm.prepareExperimentCount(numScans, timeout, obj.getTotalNumberOfParams*obj.runsPerPerform); % obj.getTotalNumberOfParams added by rotem 18.4.21 %obj.runsPerPerform added by yachel 29.6.21
             if isempty(obj.averagesTimeStamp)
                 obj.averagesTimeStamp = zeros(obj.averages, 6);

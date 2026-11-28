@@ -363,6 +363,11 @@ classdef (Abstract) FrequencyGeneratorTektronixAWGBase < FrequencyGenerator
             % Forget the stored waveforms and sequences (and the load cache with them).
             obj.invalidateLoaded();
             obj.wfStore = {};
+            obj.ResetSequences();
+        end
+
+        function ResetSequences(obj)
+            % Forget the stored sequences only; the waveforms stay (a new walk order).
             obj.seqStore = struct('waveforms', {{}}, 'repeats', {{}}, 'trigger', {{}}, 'goto', {{}});
         end
 
@@ -534,8 +539,10 @@ classdef (Abstract) FrequencyGeneratorTektronixAWGBase < FrequencyGenerator
     %% Load cache
     methods
         function tf = isAlreadyLoaded(obj, fingerprint)
+            % True when the instrument holds what fingerprint describes. A stamp may name
+            % several fingerprints that all describe the same upload (markLoaded).
             tf = ~isempty(obj.loadedFingerprint) && ~isempty(fingerprint) && ...
-                 strcmp(obj.loadedFingerprint, fingerprint);
+                 any(strcmp(cellstr(obj.loadedFingerprint), fingerprint));
         end
 
         function cache = getLoadedCache(obj)
@@ -543,6 +550,8 @@ classdef (Abstract) FrequencyGeneratorTektronixAWGBase < FrequencyGenerator
         end
 
         function markLoaded(obj, fingerprint, cache)
+            % fingerprint: a char, or a cellstr of fingerprints that all describe this upload
+            % (e.g. the requested settings and the same settings after the load snapped them).
             if nargin < 3; cache = []; end
             obj.loadedFingerprint = fingerprint;
             obj.loadedCache = cache;
