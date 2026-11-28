@@ -4,10 +4,10 @@ For a session building a new AWG experiment (an Echo variant, a new pulse train,
 guide plus an experiment idea. Background and the reasons behind each rule: `AWG_REBUILD.md`.
 
 **Status (2026-11-28).** The engine (`src/Experiment/ExperimentAWGWalk.m`) and its contract below
-exist and are tested offline. The worked example is `Setup 7/tests/awg/AwgTestSweep.m`, a minimal
-test experiment. A real experiment (`AWGExpRabi`, phase 3) will be added as the full example.
-**Do not copy walk code from the current `AWGExpRabi`, `AWGExpESR`, `AWGExpRamsey` or `AWGExpEcho`:**
-they predate the engine and are being moved onto it.
+exist and are tested offline. Worked examples: `AWGExpRabi` (section 8, the one to copy from) and
+`Setup 7/tests/awg/AwgTestSweep.m` (minimal, test-only). **Do not copy walk code from
+`AWGExpESR`, `AWGExpESRPulsed`, `AWGExpRamsey` or `AWGExpEcho`:** they still predate the engine and
+are being moved onto it.
 
 ## 1. What the engine does for you
 
@@ -178,3 +178,33 @@ In the lab:
 - [ ] Repeat counts use `round`; snapping is idempotent and restored by `applyPlan`.
 - [ ] Walk equals classic offline; walk equals classic in the lab within errors.
 - [ ] No copied walk, cache, upload or `Run` code in the class.
+
+## 8. Worked example: `AWGExpRabi`
+
+`src/Experiment/Experiments/AWGExpRabi.m`, about 200 lines. Read it next to this section.
+
+- **Sweep value and setter.** `tau` (us); `set.tau` validates and sets `changeFlag`;
+  `getTotalNumberOfParams` is `length(obj.tau)`.
+- **`awgLoadParts`**: `tau`, `frequency` and the base step. Nothing else decides the waveforms
+  (amplitude, outputs, channel phase and time delay are added by the engine).
+- **`buildWaveforms`**:
+  1. `ChangeSampleRate(base)`, where `base` is 0.2 us rounded to whole MW periods, so a cosine
+     `base` long repeats seamlessly.
+  2. Per output: a zero pad (`channelsDifference` gives the whole-sample part of `timeDelay` and the
+     remainder as a phase) and one cosine step `base` long.
+  3. Per tau: `floor(tau/base)` repeats of the cosine plus a residue waveform for `mod(tau, base)`.
+     A residue within 1% of one already built is reused, and that tau is snapped to it. Taus that
+     become equal are dropped.
+  4. Sets `obj.tau` to the snapped list and returns it in the plan with the waveform indices.
+     `applyPlan` restores `obj.tau` from the plan on a cache hit.
+- **`awgBlock`**: `[zero pad, cosine x nBase, residue]` with repeats `[1, nBase, 1]` and triggers
+  `[1 0 0]`. When `nBase` is 0 the engine drops that step.
+- **`pulseSequence`**: two windows per repeat; trigger, the MW gate for `max(tau)` rounded up to whole
+  ns, `lastDelay` with the gate still open, detection, initialisation, and the reference
+  (balanced: after a dark copy of trigger, gate and `lastDelay`).
+- **`classicPointSetup`**: classic mode only; shortens the gate to `tau(i)` and, with `constantTime`,
+  lengthens `lastDelay` to keep the repeat length.
+- **A subclass that only changes the waveforms**: `Setup 7/functions/AWGExpMwQuadrature.m` (a level-4
+  calibration). It keeps Rabi's pulse sequence and block, and overrides `buildWaveforms` (one pulse
+  pair per configuration, in the `residue` slot with `nBase = 0`), `awgLoadParts` (Rabi's parts plus
+  its own) and `sweepAxis` (the configuration index).

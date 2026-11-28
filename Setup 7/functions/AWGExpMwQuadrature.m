@@ -220,39 +220,32 @@ classdef AWGExpMwQuadrature < AWGExpRabi
         function prepare(obj)
             obj.rebuildConfigs();
             prepare@AWGExpRabi(obj);
-            % The x axis is the configuration index; every "tau" is the same gate length.
-            obj.mCurrentXAxisParam.value = 1:numel(obj.configs);
         end
 
-        function [fp, parts] = awgLoadFingerprint(obj)
+        function x = sweepAxis(obj)
+            x = 1:numel(obj.configs);           % the configuration index; every "tau" is the same gate
+        end
+
+        function parts = awgLoadParts(obj)
             % The Rabi's parts plus what makes these waveforms different from a Rabi's with
-            % the same (constant) tau list -- without them a Rabi load could be taken for
-            % this one, or one offset list for another.
-            [~, parts] = awgLoadFingerprint@AWGExpRabi(obj);
-            parts.className     = class(obj);
+            % the same (constant) tau list.
+            parts = awgLoadParts@AWGExpRabi(obj);
             parts.quadT1        = obj.quadT1;
             parts.quadT2        = obj.quadT2;
             parts.quadOffsetsDb = obj.quadOffsetsDb;
             parts.configNames   = strjoin({obj.configs.name}, ',');
-            fp = DataHash(parts);
         end
 
-        function LoadAWG(obj)
-            [hit, fpAtEntry] = obj.tryLoadFromCache();
-            if hit; return; end
-            obj.walkParts = [];
-
-            % ---- waveforms: same set-up steps as the Rabi's LoadAWG ----------
-            baseWFtime = obj.RoundDurationByFrequencies(0.2, obj.frequency);
-            obj.AWG.ResetStoredData;
-            obj.AWG.workChannels = obj.activeChannels;
-            obj.AWG.setAmplitude(obj.amplitude);
-            obj.AWG.ChangeSampleRate(baseWFtime);
-            minWaveformTime = obj.AWG.minWaveformDuration;
+        function plan = buildWaveforms(obj)
+            % One [zero pad, pulse] block per configuration and channel: the Rabi's block for
+            % a tau shorter than its base step, so the Rabi's awgBlock plays it unchanged.
             if obj.nChannels ~= 2
                 error('AWGExpMwQuadrature: needs nChannels = 2 (it measures the pair).');
             end
-            A = obj.AWG.MaxNormPowerAllowed;
+            awg = obj.AWG;
+            awg.ChangeSampleRate(obj.RoundDurationByFrequencies(obj.BASE_STEP, obj.frequency));
+            minWaveformTime = awg.minWaveformDuration;
+            A = awg.MaxNormPowerAllowed;
             if numel(A) < 2; A = A(1) * [1 1]; end
             kMax = 10^(max(obj.quadOffsetsDb) / 20);
             if A(2) * kMax > 1
@@ -265,12 +258,14 @@ classdef AWGExpMwQuadrature < AWGExpRabi
             phase = phase + obj.channelPhaseRadians();
 
             N = numel(obj.configs);
-            initZeroIndex = zeros(1, 2);
-            wfIndex = zeros(2, N);
+            plan = struct();
+            plan.initZero = zeros(1, 2);
             for chan = 1:2
-                initZeroIndex(chan) = obj.AWG.AddWaveformByFunction(@(t) 0 * t, prePulseTime(chan), 0);
+                plan.initZero(chan) = awg.AddWaveformByFunction(@(t) 0 * t, prePulseTime(chan), 0);
             end
-            fprintf('Quadrature load: %d configurations x 2 channels...\n', N);
+            plan.constStep = plan.initZero;     % never played: no base steps
+            plan.nBase = zeros(1, N);
+            plan.residue = zeros(2, N);
             for i = 1:N
                 for chan = 1:2
                     segs = AWGExpMwQuadrature.segmentsFor(obj.configs(i), chan, obj.quadT1, obj.quadT2);
@@ -278,34 +273,10 @@ classdef AWGExpMwQuadrature < AWGExpRabi
                     if ~isempty(segs); dur = max(segs(:, 2)); end
                     Ac = A(chan);  ph = phase(chan);
                     f = @(t) AWGExpMwQuadrature.quadWave(t, segs, Ac, w, ph);
-                    wfIndex(chan, i) = obj.AWG.AddWaveformByFunction(f, dur + minWaveformTime, 0, 1);
+                    plan.residue(chan, i) = awg.AddWaveformByFunction(f, dur + minWaveformTime, 0, 1);
                 end
             end
-            obj.AWG.LoadWaveform();
-
-            if obj.useSequenceWalk
-                % One sequence per channel, one [zero pad, pulse] block per configuration:
-                % exactly the Rabi's walk blocks for a tau shorter than its base step, so the
-                % Rabi's uploadWalkSequence and performWalk run it unchanged.
-                p = struct();
-                p.initZeroIndex       = initZeroIndex;
-                p.constStepIndex      = initZeroIndex;      % never played: no base steps
-                p.waveformsIndex      = wfIndex;
-                p.numZeroStepsInPoint = zeros(1, N);
-                p.nWarm               = obj.walkWarmupTriggers;
-                obj.walkParts = p;
-                obj.uploadWalkSequence(randperm(N));
-            else
-                obj.indexSeq = zeros(2, N);
-                for i = 1:N
-                    for chan = 1:2
-                        obj.indexSeq(chan, i) = obj.AWG.AddSequence( ...
-                            [initZeroIndex(chan), wfIndex(chan, i)], [1 1], [1 0], 0);
-                    end
-                end
-                obj.AWG.LoadSequence();
-            end
-            obj.stampLoaded(fpAtEntry);
+            plan.tau = obj.tau;
         end
     end
 end

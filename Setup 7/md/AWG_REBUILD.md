@@ -318,6 +318,9 @@ each run got exactly its triggers (11.1).
 3. Rabi on the engine first (simplest blocks). **Golden test**: for the same settings, the new
    class must upload the same waveform samples and sequence steps and build the same Pulse
    Streamer sequence as the current class, except where section 7 lists an intended change.
+   **Done offline 2026-11-29** (section 10, phase 3): the 4 Rabi goldens match (3 with the
+   intended gate change), walk equals classic point for point; `AWGExpMwQuadrature` ported.
+   Lab check pending: the run script's Rabi cells and `rabiWalkCompare`.
 4. ESR and pulsed ESR, same golden test.
 5. Ramsey, Echo, T1.
 6. Call sites: run scripts, `setup7Session`, calibrations, diagnostics that still apply.
@@ -477,6 +480,31 @@ the classes move onto it in phases 3-5. A subclass implements five protected met
 (for example a dead trigger line) leaves the sequencer on step 1. The data then show no contrast,
 which the user sees; the check cannot.
 
+### Phase 3: Rabi on the engine (2026-11-29)
+
+`AWGExpRabi` is now a subclass of `ExperimentAWGWalk`: 188 lines, from 1227. It keeps the
+physics (waveforms, block, pulse sequence) and drops every copy of the walk, cache, upload and
+publishing code. The run-script cells and the calibrations use it unchanged (checked: every
+property they set or read exists).
+
+| # | Change | Why | Data impact |
+|---|---|---|---|
+| R1 | Walk MW gate = the longest tau **as loaded** (after snapping), rounded **up** to whole ns; was `tau(end)` of the requested list | 6.1 item 5 / R8: an unsorted list truncated pulses, and the snapped longest tau can exceed the requested last one (fine Rabi: 0.374 us pulse in a 0.372 us gate; `lastDelay` covered it) | gate never shorter than the longest pulse. Goldens: the only difference (`awgIntendedChanges`) |
+| R2 | Passes per `pg.run` from the engine budget instead of 5000 windows | E8 | run script, coarse (100 taus, 300 repeats, 3.15 us windows): 13 runs of 24 passes (312 played) -> 4 runs of 75. Fine (33 taus, 3000 repeats): 42 runs of 73 (3066 played) -> 11 runs of 273; each old run began with a 100-450 ms re-arm |
+| R3 | A reused residue is decided once per tau for all outputs | the old loop re-tested each output against the already snapped tau, so the outputs could disagree in an edge case | none in the goldens |
+| R4 | Removed: `smallOnDelay`, `smallOffDelay`, `totalZero` (never used), `dontLoadAWG` (the cache does its job; it broke walk), the time-tagger end-of-average block (never true with the digitizer), the per-class cache, walk and publishing code (now the engine's) | 6.3, E1-E14 | none |
+| R5 | `resyncEveryPass` is still accepted (hidden, ignored) by the engine | five calibrations and several diagnostics set it on Rabi; removed when phase 6 updates them | none |
+| R6 | `AWGExpMwQuadrature` (level-4 calibration class, a Rabi subclass) overrides only `buildWaveforms`, `awgLoadParts` and `sweepAxis` | it used Rabi's internal walk methods, which no longer exist | none (walk equals classic offline) |
+| R7 | Engine fix: its two internal state properties are hidden instead of protected | Experiment saves every visible property it can read; a protected one made **every save fail** ("Could not save data"). Found by dry-running `rabiWalkCompare`; the test suites now fail on it | autosave works |
+| R8 | `rabiWalkCompare` fixed: its "classic" run now sets `useSequenceWalk = false`. It never did, and walk has been the default since 2026-11-26 (`f57b89b`), so since then it compared walk with walk. Also: passes per run left to the engine, the old re-arm arithmetic replaced by the engine's numbers | a lab comparison must compare the two paths | comparisons made with it after 2026-11-26 did not test anything. `walkAudit`, `ramseyGateTest` and `echoGateTest` set the mode explicitly, so their recorded results stand |
+| R9 | `compareGoldens` applies registered intended changes (`awgIntendedChanges`) to the golden first. Each is computed from the golden's own data (here: the gate from the golden's loaded taus), so the new code must produce exactly that | a remaining difference is then a regression | none |
+
+**Lab check (pending).** On the lab PC after `git pull` and `setup7Session`:
+1. The run script's coarse and fine Rabi cells as usual. Each average prints one `Walk average`
+   line; retries should be 0 or rare. The fits should agree with earlier runs.
+2. `out = rabiWalkCompare;` (99 taus, 300 repeats, 2 averages, both paths, a few minutes, emits
+   MW): pi time and contrast must agree within 2 sigma, and it prints where the time went.
+
 ### Offline test bench (`Setup 7/tests/awg/`)
 
 | File | What |
@@ -489,6 +517,8 @@ which the user sees; the check cannot.
 | `golden/*.mat` | The records of the **pre-rebuild** code (cab337c driver + classes), 236 KB. |
 | `captureGoldens.m` + `legacy/` | How the goldens were made: the cab337c driver with its transport replaced by `AwgScpiModel`, and a `range()` stand-in. Run once; kept until the rebuild is done. `legacy/` must never be on the path outside `captureGoldens` (it shadows the real dummy driver and `range`); `matlabUpgradeCheck` skips it. |
 | `compareGoldens.m`, `awgCompareRecords.m` | Run every configuration on the current code and list the differences from its golden. |
+| `awgIntendedChanges.m` | The deliberate differences per configuration, applied to the golden before comparing (phase 3: the Rabi gate). |
+| `testAwgClasses.m` | Per class on the engine: walk equals classic point for point, the second run hits the cache, the data save. Rabi and `AWGExpMwQuadrature` so far. |
 | `testAwgDriver.m` | 11 unit tests of the driver on the dummy. |
 | `AwgTestSweep.m` | Test-only experiment on the engine: point i plays x(i) repeats of a short cosine, so every point reads differently on the simulated detector. Options switch on snapping, split blocks, extra triggers, long blocks. |
 | `testWalkEngine.m` | 10 engine tests against a classic run of the same experiment (each point measured on its own, so it cannot be misfiled): walk data per point, two outputs, a lost trigger caught and the run redone, repeated failures stop the run, cache hit with the outputs switched back on, snapped values hit the cache, split blocks upload the same steps, passes per run within budget, a trigger-count mismatch refused, the step limit refused. |
@@ -499,6 +529,7 @@ How to run (fresh MATLAB each; this PC has R2026b without toolboxes, which is en
     cd 'Setup 7/tests/awg'
     matlab -batch "testAwgDriver"
     matlab -batch "testWalkEngine"
+    matlab -batch "testAwgClasses"
     matlab -batch "compareGoldens"
 
 ## 11. Verification status
@@ -510,6 +541,7 @@ How to run (fresh MATLAB each; this PC has R2026b without toolboxes, which is en
 | Phase 2 engine (`testWalkEngine`) | 10/10 pass. The tests catch breakage: data unscrambled the wrong way round differ from the reference by 4e-3, and without the position check a lost trigger goes unnoticed and leaves 1.6e-3 in the data (threshold 1e-12) | with Rabi on it (phase 3) |
 | Real transport (`visadev` I/O methods) | cannot be tested here | **`labDriverCheck` 2026-11-28, three runs: pass** (driver class, upload arrives, empty error queue, arms to state 1, `EnsureRunning` does not re-arm). Numbers in 11.1 |
 | Sequencer position and forced jumps (`labDriverCheck` check 5) | runs end to end on the model (the dummy pulse generator does not trigger the model, so its checks fail offline by design) | **run 3: pass.** `SCSTep?` names the parked step ([1 3 1 3]); an IMM jump lands on step 1 and waits, but takes ~0.6 s (11.1) |
+| Phase 3 Rabi on the engine | goldens: 12/12 (the 3 walk Rabis with the intended gate change only); `testAwgClasses` 3/3; `testWalkEngine` 10/10 with the save check | **pending**: run-script Rabi cells, `rabiWalkCompare` |
 | A real run on the new driver | - | the run script's cells, compared with earlier results |
 
 ### 11.1 Lab results: position, jumps, and why the overhaul's jump mode failed

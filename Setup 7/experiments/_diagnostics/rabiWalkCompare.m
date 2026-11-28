@@ -48,9 +48,7 @@ function out = rabiWalkCompare(opts)
 %                                      the walk cell in runRabiBlock)
 %   tau        pass the tau vector explicitly to compare on your own grid
 %   amplitude, frequency, nChannels, detectionMHz, jsonLocation
-%   passesPerRun, walkWarmupTriggers   walk settings (defaults 25, 1). passesPerRun = 1
-%                                      makes walk re-arm once per PASS and it will lose
-%                                      badly -- see the re-arm arithmetic printed at the end
+%   passesPerRun, walkWarmupTriggers   walk settings (defaults [] = the engine's choice, 1)
 %   autosave    leave the .mat autosave on (default false -- it measured ~6 s per run
 %               and would sit identically in both numbers, adding noise and nothing else)
 %
@@ -66,7 +64,7 @@ function out = rabiWalkCompare(opts)
     % pulled by whichever points happened to get the smallest bar.
     opts = withDefaults(opts, struct('nTau', 99, 'repeats', 300, 'averages', 2, ...
         'tauMax', 1.0, 'amplitude', -16, 'frequency', [], 'nChannels', 2, ...
-        'detectionMHz', 0.3, 'passesPerRun', 25, 'walkWarmupTriggers', 1, ...
+        'detectionMHz', 0.3, 'passesPerRun', [], 'walkWarmupTriggers', 1, ...
         'autosave', false, 'tau', [], ...
         'jsonLocation', ''));
 
@@ -95,8 +93,8 @@ function out = rabiWalkCompare(opts)
         taus = round(opts.tau(:)'*1000)/1000;
         opts.nTau = numel(taus);
     end
-    fprintf('\n=== rabiWalkCompare: %d taus, repeats %d, averages %d, passesPerRun %d ===\n', ...
-            opts.nTau, opts.repeats, opts.averages, opts.passesPerRun);
+    fprintf('\n=== rabiWalkCompare: %d taus, repeats %d, averages %d ===\n', ...
+            opts.nTau, opts.repeats, opts.averages);
     if opts.averages < 2
         fprintf(['WARNING averages = 1. sterr is then not a standard error, so both fits\n' ...
                  '        get wrong weights and both will look off. Use 2 or more.\n']);
@@ -160,37 +158,24 @@ function out = rabiWalkCompare(opts)
                      '  that tail reaches both windows.\n']);
         else
             fprintf(['  The frequency moved but the contrast did not. Suspect the tau mapping:\n' ...
-                     '  walk plays blocks in obj.walkOrder and performWalk maps them back, so an\n' ...
-                     '  aborted pass with resyncEveryPass off would shift it.\n']);
+                     '  walk plays blocks in walkOrder and maps them back; the position check\n' ...
+                     '  after every run should make a shift impossible. Look at the retries\n' ...
+                     '  below and at the per-average lines in the log.\n']);
         end
     end
 
-    % ---- the re-arm arithmetic, which is what actually sets the time ------
-    % Measured from two independent runs: a classic point-visit costs 0.57 to 0.70 s,
-    % almost all of it the assignSequence-stops-playback re-arm the AWG class documents
-    % as ~509 ms. So the run time is set by HOW MANY re-arms happen, and that is
-    % arithmetic, not mystery:
-    %
-    %   classic  nTau * averages                        re-arms
-    %   walk     ceil(repeats/passesPerRun) * averages   re-arms
-    %
-    % Walk only wins when passesPerRun is large enough that the second number is the
-    % smaller one. At passesPerRun = 1 it is repeats, which is usually far WORSE.
-    reC = opts.nTau * opts.averages;
-    reW = ceil(opts.repeats/opts.passesPerRun) * opts.averages;
-    fprintf('\n--- re-arms, at ~0.6 s each ---\n');
-    fprintf('  classic  %d taus x %d averages          = %4d re-arms (~%.0f s)\n', ...
-            opts.nTau, opts.averages, reC, 0.6*reC);
-    fprintf('  walk     ceil(%d/%d) x %d averages      = %4d re-arms (~%.0f s)\n', ...
-            opts.repeats, opts.passesPerRun, opts.averages, reW, 0.6*reW);
-    fprintf('  walk digitizer load: 2*(%d+%d)*%d = %d segments per pg.run\n', ...
-            opts.nTau, opts.walkWarmupTriggers, opts.passesPerRun, ...
-            2*(opts.nTau+opts.walkWarmupTriggers)*opts.passesPerRun);
-    if reW >= reC
-        fprintf(['  *** walk is configured to re-arm MORE than classic. Raise passesPerRun\n' ...
-                 '      to at least %d before drawing any conclusion about walk.\n'], ...
-                max(ceil(opts.repeats/max(reC-1,1)), 2));
-    end
+    % ---- how the time was spent ------------------------------------------
+    % Classic re-arms the AWG at every tau (an assign stops it). Walk plays whole passes
+    % per pg.run and only checks the sequencer position after each run (13 ms); it
+    % re-arms only to start an average or to redo a run that failed the check.
+    st = bW.walkStats;
+    fprintf('\n--- where the time went ---\n');
+    fprintf('  classic  %d taus x %d averages = %d re-arms\n', opts.nTau, opts.averages, ...
+            opts.nTau * opts.averages);
+    fprintf(['  walk     %d run(s) x %d passes per average; last average: pg.run + read %.1f s, ' ...
+             'position checks %.2f s, new order %.2f s, %d retries, %d re-arms\n'], ...
+            bW.runsPerAverage, bW.passesPerRunUsed, st.runSeconds, st.positionSeconds, ...
+            st.newOrderSeconds, st.retries, st.rearms);
 
     % ---- the clock -------------------------------------------------------
     fprintf('\n--- the clock ---\n');
@@ -252,11 +237,10 @@ function [t, b, nCmd] = runOne(opts, taus, useWalk)
     b.referenceDetectionDuration = b.detectionDuration;
     b.tau = taus;
     b.shouldAutosave = opts.autosave;
+    b.useSequenceWalk = useWalk;      % both ways: walk is the default, so classic must be asked for
     if useWalk
-        b.useSequenceWalk     = true;
         b.passesPerRun        = opts.passesPerRun;
         b.walkWarmupTriggers  = opts.walkWarmupTriggers;
-        b.resyncEveryPass     = true;
     end
     try; b.AWG.resetCommandCount; catch; end
     % ID FORM, tId = tic ... toc(tId), NOT bare tic/toc.

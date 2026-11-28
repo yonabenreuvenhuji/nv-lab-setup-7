@@ -61,7 +61,15 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
         walkStats = struct()            % last average: runs, passes, retries, re-arms, timings
     end
 
-    properties (Access = protected)
+    properties (Hidden)
+        resyncEveryPass = true          % REMOVED (the position check after every run replaced it).
+                                        % Accepted and ignored so calibrations written for the
+                                        % old classes still run; goes when they are updated (phase 6).
+    end
+
+    properties (SetAccess = protected, Hidden)
+        % Hidden, not protected: Experiment saves every visible property it can read, and
+        % a protected one makes the whole save fail.
         walkOrderFresh = false          % the loaded order has not been used by an average yet
         loadKeys = {}                   % fingerprints the AWG's upload is stamped with
     end

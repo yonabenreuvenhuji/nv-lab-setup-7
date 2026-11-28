@@ -49,6 +49,7 @@ end
 function log = runQuietly(exp, how) %#ok<INUSL>
     if nargin < 2; how = 'run'; end
     log = evalc(['exp.' how ';']);
+    assert(~contains(log, 'Could not save'), 'the experiment could not save its data:\n%s', log);
 end
 
 function ref = classicReference(env)
