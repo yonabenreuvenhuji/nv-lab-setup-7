@@ -13,18 +13,22 @@ function out = labDriverCheck(awg)
 %   2. an upload arrives (WLISt:SIZE?, SLISt:SIZE?) with an empty error queue
 %   3. Run arms (run state 1 = waiting for trigger) and how long an arm takes
 %   4. EnsureRunning does not re-arm an armed instrument
-%   5. SOURce1:JUMP:FORCe FIRST puts a parked sequencer back on block 1, so walk mode can
-%      reset its position with one command instead of re-arming (~100-450 ms) before every
-%      pass. SCSTep? reads 0 while waiting (manual p. 2-273), so the test uses blocks with a
-%      ~0.3 s step: queried 50 ms after a trigger, SCSTep? names the step that trigger
-%      started (2 = block 1, 4 = block 2). A control first checks that the pulse generator's
-%      'trigger' pulses reach the AWG and that the query reads steps at all. Then the jump,
-%      once with each jump timing (SLISt:SEQuence:EVENt:JTIMing END and IMMediate), checking
-%      that after the jump the AWG waits (does not start block 1 on its own) and that the
-%      next trigger plays block 1. The overhaul's jump mode (one jump per ESR point) gave
-%      scrambled data and never set the jump timing; this checks the mechanism directly.
+%   5. Sequencer position and forced jumps, on two blocks that each start with a step waiting
+%      for a trigger and then hold a ~0.3 s step. Triggers are 1 us pulses on the pulse
+%      generator's 'trigger' channel. Steps are read only once the AWG is parked, which is
+%      unambiguous whatever SCSTep? reports while a block plays.
+%        control  SCSTep? names the parked step, trigger by trigger ([1 3 1 3]): the walk
+%                 engine's per-pass position check rests on this
+%        timeline what SCSTep? reads during the 0.6 s after a trigger: whether it names the
+%                 playing step, and how soon a trigger shows
+%        jump     SOURce1:JUMP:FORCe FIRST with jump timing IMMediate: when it lands (SCSTep?
+%                 polled), when *OPC? reports it done, that the AWG then waits for its trigger,
+%                 and that the next trigger plays block 1. The same jump on a sequence of short
+%                 steps only, and once with jump timing END (which did not land in run 2).
+%      Jump times decide whether a rebuilt jump mode could pay: the second lab run measured
+%      ~0.6 s per jump (to *OPC?), against ~0.1 s for stop + Run.
 %   6. upload speed for a Ramsey-sized load (650 waveforms x 2400 samples)
-% Prints PASS/FAIL per check; out has the numbers. Takes about 1.5 minutes.
+% Prints PASS/FAIL per check (INFO for measurements); out has the numbers.
 
     out = struct();
     if nargin < 1; awg = getObjByName(['TektronixAWG-' 'SN-NA']); end
@@ -74,7 +78,7 @@ function out = labDriverCheck(awg)
 
     % 5
     awg.stepQuerySupported = [];        % re-test: an earlier session may have given up on it
-    out.jump = jumpCheck(awg, pg);
+    out.position = positionCheck(awg, pg);
     awg.Stop();
 
     % 6
@@ -89,8 +93,9 @@ function out = labDriverCheck(awg)
     fprintf('\nDone. The AWG holds no experiment now; the next run reloads.\n');
 end
 
-function r = jumpCheck(awg, pg)
-    % Sequence: 1 short (waits) | 2 long | 3 short (waits) | 4 long | back to 1.
+function r = positionCheck(awg, pg)
+    % Sequence "long":  1 short (waits) | 2 ~0.3 s | 3 short (waits) | 4 ~0.3 s | back to 1.
+    % Sequence "short": the same with short steps only (jump time without a long waveform).
     awg.Stop();
     awg.ResetStoredData();
     awg.SampleRate = awg.MAX_SAMPLE_RATE;
@@ -98,60 +103,120 @@ function r = jumpCheck(awg, pg)
     R = round(0.3 / (nLong / (awg.SampleRate * 1e6)));  % ~0.3 s per long step
     z = awg.AddWaveformByPoints(zeros(1, 2400));
     zl = awg.AddWaveformByPoints(zeros(1, nLong));
-    s = awg.AddSequence([z zl z zl], [1 R 1 R], [1 0 1 0]);
+    sLong = awg.AddSequence([z zl z zl], [1 R 1 R], [1 0 1 0]);
+    sShort = awg.AddSequence([z z z z], [1 1 1 1], [1 0 1 0]);
     awg.LoadWaveform();
     awg.LoadSequence();
     awg.workChannels = 1;
-    awg.assignSequence(s, 1);
-    seq = sprintf('"%d"', s);
-    r.defaultTiming = strtrim(awg.queryRaw(sprintf('slist:seq:event:jtiming? %s', seq), 10));
-    fprintf('INFO  jump timing on a new sequence: %s\n', r.defaultTiming);
+    seqL = sprintf('"%d"', sLong);
+    r.idn = strtrim(awg.queryRaw('*IDN?', 10));
+    fprintf('INFO  instrument: %s\n', r.idn);
+    t = tic; awg.query('*OPC?'); r.opcIdleMs = 1e3 * toc(t);
+    r.defaultTiming = strtrim(awg.queryRaw(['slist:seq:event:jtiming? ' seqL], 10));
+    fprintf('INFO  *OPC? on an idle instrument: %.0f ms; jump timing of a new sequence: %s\n', ...
+        r.opcIdleMs, r.defaultTiming);
 
-    % Control: trigger -> block 1 plays (2), wait, trigger -> block 2 plays (4), wait, trigger -> block 1 again
+    % Control: the parked step, trigger by trigger
+    awg.assignSequence(sLong, 1);
     awg.Stop(); awg.Run();
-    [r.waitingStep, r.waitingReply] = awg.sequencerStep(1);
-    fprintf('INFO  SCSTep? while armed: "%s"\n', r.waitingReply);
-    c = zeros(1, 3);
-    for k = 1:3
-        c(k) = stepAfterTrigger(awg, pg);
-        pause(0.4);
+    p = zeros(1, 4);
+    [p(1), raw] = awg.sequencerStep(1);
+    for k = 2:4
+        pulseTrigger(pg); pause(0.45);
+        p(k) = awg.sequencerStep(1);
     end
-    r.control = c;
-    r.controlOk = isequal(c, [2 4 2]);
-    say(r.controlOk, 'control: each trigger starts the next block, SCSTep? %s (expected [2 4 2])', mat2str(c));
-    if ~r.controlOk
-        fprintf(['      Without this the jump cannot be judged. [0 0 0]: triggers not reaching the AWG ' ...
-                 'or SCSTep? reads 0 while playing too.\n']);
-    end
+    r.parked = p;
+    r.controlOk = isequal(p, [1 3 1 3]);
+    say(r.controlOk, 'control: SCSTep? names the parked step, trigger by trigger: %s (expected [1 3 1 3]; raw reply %s)', ...
+        mat2str(p), raw);
 
-    % The jump: park on block 2, jump FIRST, check it waits, then that a trigger plays block 1
-    timings = {'END', 'IMMediate'};
-    for t = 1:2
-        awg.sendCommand(sprintf('slist:seq:event:jtiming %s, %s', seq, timings{t}));
-        awg.Stop(); awg.Run();
-        a1 = stepAfterTrigger(awg, pg); pause(0.4);     % block 1 played; now parked on block 2
-        tj = tic;
-        awg.sendCommand('source1:jump:force FIRST');
-        awg.query('*OPC?');
-        jumpMs = 1e3 * toc(tj);
-        a2 = awg.sequencerStep(1);                      % 0: waiting; 2: started block 1 on its own
-        st = awg.runState();
-        pause(0.4);
-        a3 = stepAfterTrigger(awg, pg); pause(0.4);     % 2: block 1 (jump worked); 4: still block 2
-        err = awg.describeInstrumentErrors();
-        ok = a1 == 2 && a2 == 0 && st == 1 && a3 == 2;
-        r.(['steps' timings{t}(1:3)]) = [a1 a2 a3];
-        r.(['ok' timings{t}(1:3)]) = ok;
-        r.(['jumpMs' timings{t}(1:3)]) = jumpMs;
-        say(ok, ['JUMP:FORCe FIRST, jump timing %s: %s (expected [2 0 2]), run state after jump %g, ' ...
-                 'jump %.1f ms; %s'], timings{t}, mat2str([a1 a2 a3]), st, jumpMs, err);
-    end
-    awg.sendCommand(sprintf('slist:seq:event:jtiming %s, END', seq));
+    % Timeline: what SCSTep? reads during the 0.6 s after a trigger
+    awg.Stop(); awg.Run();
+    pulseTrigger(pg);
+    [tt, ss] = sampleSteps(awg, 0.6);
+    r.timeline = struct('ms', tt, 'step', ss);
+    fprintf('INFO  SCSTep? after a trigger (block 1 holds a 0.3 s step): %s\n', describeRuns(tt, ss));
+    fprintf('      1 until ~300 ms, then 3: it names the block''s waiting step even while playing. A 2: it names the playing step.\n');
+
+    % Jump, timing IMMediate, parked on block 2 (the timeline left it there)
+    awg.sendCommand(sprintf('slist:seq:event:jtiming %s, IMMediate', seqL));
+    [r.jumpLandMs, r.jumpOpcMs] = timedJump(awg);
+    st = awg.runState();
+    pause(0.45);
+    still = awg.sequencerStep(1);           % 1: waited for its trigger; 3: started block 1 by itself
+    pulseTrigger(pg); pause(0.45);
+    after = awg.sequencerStep(1);           % 3: that trigger played block 1
+    r.jumpSteps = [still after];
+    r.jumpOk = isfinite(r.jumpLandMs) && st == 1 && still == 1 && after == 3;
+    say(r.jumpOk, ['JUMP:FORCe FIRST (jump timing IMM): lands after %.0f ms, *OPC? after %.0f ms; then ' ...
+        'waits (run state %g, step %g; expected 1, 1) and the next trigger plays block 1 (step %g, expected 3)'], ...
+        r.jumpLandMs, r.jumpOpcMs, st, still, after);
+
+    % The same jump on a sequence of short steps only
+    awg.assignSequence(sShort, 1);
+    awg.Stop(); awg.Run();
+    pulseTrigger(pg); pause(0.05);          % short blocks: parked on step 3 at once
+    pre = awg.sequencerStep(1);
+    [r.shortLandMs, r.shortOpcMs] = timedJump(awg);
+    fprintf('INFO  same jump, short steps only: parked on %g, lands after %.0f ms, *OPC? after %.0f ms\n', ...
+        pre, r.shortLandMs, r.shortOpcMs);
+
+    % Jump timing END, parked on block 2
+    awg.assignSequence(sLong, 1);
+    awg.Stop(); awg.Run();
+    awg.sendCommand(sprintf('slist:seq:event:jtiming %s, END', seqL));
+    pulseTrigger(pg); pause(0.45);
+    awg.sendCommand('source1:jump:force FIRST');
+    awg.query('*OPC?');
+    pause(0.2);
+    r.endStep = awg.sequencerStep(1);
+    fprintf('INFO  jump timing END, parked on block 2: SCSTep? after the jump %g (3 = it did not land, as in run 2)\n', ...
+        r.endStep);
+    fprintf('INFO  error queue: %s\n', awg.describeInstrumentErrors());
 end
 
-function step = stepAfterTrigger(awg, pg)
-    % The step the AWG is playing 50 ms after one 1 us pulse on the pulse generator's
-    % 'trigger' channel, sent the way the experiments send theirs.
+function [landMs, opcMs] = timedJump(awg)
+    % Jump to step 1; poll SCSTep? until it reads 1 (when the jump lands, or when the
+    % instrument answers again if it holds queries until the jump is done), then *OPC?.
+    t = tic;
+    awg.sendCommand('source1:jump:force FIRST');
+    landMs = NaN;
+    while toc(t) < 3
+        if awg.sequencerStep(1) == 1
+            landMs = 1e3 * toc(t);
+            break
+        end
+    end
+    awg.query('*OPC?');
+    opcMs = 1e3 * toc(t);
+end
+
+function [ms, steps] = sampleSteps(awg, seconds)
+    ms = []; steps = [];
+    t = tic;
+    while toc(t) < seconds
+        s = awg.sequencerStep(1);
+        ms(end+1) = 1e3 * toc(t); %#ok<AGROW>
+        steps(end+1) = s; %#ok<AGROW>
+    end
+end
+
+function txt = describeRuns(ms, steps)
+    % '1 (12-290 ms), 3 (302-600 ms)'
+    parts = {};
+    k = 1;
+    while k <= numel(steps)
+        j = k;
+        while j < numel(steps) && isequaln(steps(j+1), steps(k)); j = j + 1; end
+        parts{end+1} = sprintf('%g (%.0f-%.0f ms)', steps(k), ms(k), ms(j)); %#ok<AGROW>
+        k = j + 1;
+    end
+    txt = strjoin(parts, ', ');
+end
+
+function pulseTrigger(pg)
+    % One 1 us pulse on the pulse generator's 'trigger' channel, sent the way the
+    % experiments send theirs.
     persistent S
     if isempty(S)
         S = Sequence;
@@ -162,8 +227,6 @@ function step = stepAfterTrigger(awg, pg)
     pg.repeats = 1;
     pg.fixDelays = 0;
     pg.run;
-    pause(0.05);
-    step = awg.sequencerStep(1);
 end
 
 function say(ok, varargin)

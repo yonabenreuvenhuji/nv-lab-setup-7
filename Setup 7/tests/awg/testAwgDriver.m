@@ -141,24 +141,29 @@ function ensureRunningOnlyWhenStopped(awg, ~)
 end
 
 function sequencerStepAndJump(awg, m)
-    % SCSTep? reads 0 while waiting (manual p. 2-273), so the model's own position is the
-    % reference; JUMP:FORCe FIRST puts a parked sequencer back on block 1.
+    % As measured on the lab's instrument: SCSTep? names the parked step (quoted), a new
+    % sequence jumps IMMediately, JUMP:FORCe FIRST then returns a parked sequencer to step 1,
+    % and with jump timing END the jump does not land while parked.
     z = awg.AddWaveformByPoints(zeros(1, 2400));
     s = awg.AddSequence([z z z z], [1 1 1 1], [1 0 1 0]);
     awg.LoadWaveform(); awg.LoadSequence();
     awg.assignSequence(s, 1); awg.Run();
-    assert(awg.sequencerStep(1) == 0 && isequal(awg.stepQuerySupported, true), 'waiting reads 0');
+    [step, reply] = awg.sequencerStep(1);
+    assert(step == 1 && strcmp(reply, '"1"') && isequal(awg.stepQuerySupported, true), 'armed: parked on step 1');
     m.trigger();
-    assert(m.currentStep(1) == 3, 'after one trigger the sequencer waits at block 2 (step 3)');
+    assert(awg.sequencerStep(1) == 3, 'after one trigger the sequencer waits at block 2 (step 3)');
     m.trigger();
-    assert(m.currentStep(1) == 1, 'and after two, back at step 1');
+    assert(awg.sequencerStep(1) == 1, 'and after two, back at step 1');
     m.trigger();
-    awg.sendCommand(sprintf('slist:seq:event:jtiming "%d", IMMediate', s));
-    assert(strcmp(strtrim(awg.query(sprintf('slist:seq:event:jtiming? "%d"', s))), 'IMM'));
+    seq = sprintf('"%d"', s);
+    assert(strcmp(strtrim(awg.query(['slist:seq:event:jtiming? ' seq])), 'IMM'), 'new sequences jump immediately');
     awg.sendCommand('source1:jump:force FIRST');
-    assert(m.currentStep(1) == 1, 'JUMP:FORCe FIRST returns a parked sequencer to step 1');
+    assert(awg.sequencerStep(1) == 1, 'JUMP:FORCe FIRST returns a parked sequencer to step 1');
     played = m.trigger();
-    assert(played(1).startStep == 1 && m.currentStep(1) == 3, 'and the next trigger plays block 1');
+    assert(played(1).startStep == 1 && awg.sequencerStep(1) == 3, 'and the next trigger plays block 1');
+    awg.sendCommand(['slist:seq:event:jtiming ' seq ', END']);
+    awg.sendCommand('source1:jump:force FIRST');
+    assert(awg.sequencerStep(1) == 3, 'with jump timing END the jump does not land while parked');
     assert(isempty(m.errorQueue), 'no instrument errors');
 end
 

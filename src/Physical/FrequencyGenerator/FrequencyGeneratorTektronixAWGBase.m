@@ -490,10 +490,11 @@ classdef (Abstract) FrequencyGeneratorTektronixAWGBase < FrequencyGenerator
         end
 
         function [step, reply] = sequencerStep(obj, channel)
-            % The step channel's sequencer is PLAYING (SOURce:SCSTep?, manual p. 2-273): 0
-            % while stopped or waiting for a trigger, Inf at END, NaN if there is no usable
-            % answer. Because a parked walk is always waiting, this cannot tell which block
-            % it is parked on; it is for diagnostics. Tried once; remembered.
+            % The step channel's sequencer is on (SOURce:SCSTep?, ~13 ms), with the raw reply.
+            % Measured on the lab's AWG70002A: while parked it is the step waiting for the
+            % trigger, as a quoted string; the manual (p. 2-273) says 0 there, which the
+            % instrument does not do. Inf at END, NaN if there is no usable answer. Tried
+            % once; remembered ([] re-tests).
             if nargin < 2; channel = 1; end
             step = NaN; reply = '';
             if isequal(obj.stepQuerySupported, false); return; end

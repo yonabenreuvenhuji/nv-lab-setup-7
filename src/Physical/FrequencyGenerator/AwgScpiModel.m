@@ -254,7 +254,7 @@ classdef AwgScpiModel < handle
                     return
                 end
                 obj.sequences(name) = struct('wav', {repmat({''}, 1, n)}, 'rcount', ones(1, n), ...
-                    'trig', false(1, n), 'goto', zeros(1, n), 'jtiming', 'END');
+                    'trig', false(1, n), 'goto', zeros(1, n), 'jtiming', 'IMM');   % IMM: measured default
             elseif ~isempty(tok('^slist:seq(?:uence)?:step(\d+):tasset1?:wav(?:eform)?$'))
                 t = tok('^slist:seq(?:uence)?:step(\d+):tasset1?:wav(?:eform)?$');
                 obj.setStep(a{1}, str2double(t{1}), 'wav', a{2});
@@ -284,9 +284,19 @@ classdef AwgScpiModel < handle
             elseif ~isempty(regexp(h, '^awgc(ontrol)?:rst(ate)?\?$', 'once'))
                 obj.reply(num2str(obj.runState));
             elseif ~isempty(tok('^sour(?:ce)?(\d):scst(?:ep)?\?$'))
-                % Programmer manual p. 2-273: 0 while not playing OR waiting for a trigger.
-                % Playback here is instantaneous, so the sequencer is always waiting.
-                obj.reply('0');
+                % As measured on the lab's AWG70002A (labDriverCheck, 2026-11-28): the step the
+                % sequencer is parked on, as a quoted string ("1" when armed). The manual
+                % (p. 2-273) says 0 while waiting; the instrument does not do that. Playback
+                % here is instantaneous, so the sequencer is always parked.
+                t = tok('^sour(?:ce)?(\d):scst(?:ep)?\?$');
+                ch = str2double(t{1});
+                if obj.runState == 0 || ~strcmp(obj.assignedKind{ch}, 'sequence')
+                    obj.reply('"0"');
+                elseif obj.currentStep(ch) == 0
+                    obj.reply('"END"');
+                else
+                    obj.reply(sprintf('"%d"', obj.currentStep(ch)));
+                end
             elseif ~isempty(tok('^sour(?:ce)?(\d):jump:force$'))
                 t = tok('^sour(?:ce)?(\d):jump:force$');
                 obj.forceJump(str2double(t{1}), a{1});
@@ -357,14 +367,20 @@ classdef AwgScpiModel < handle
 
         function forceJump(obj, ch, target)
             % SOURce<ch>:JUMP:FORCe {FIRSt|CURRent|LAST|END|<NR1>} (manual p. 2-265). Every
-            % channel playing the same sequence jumps with it. The model jumps at once and the
-            % target step still waits for its trigger; that the instrument does the same while
-            % parked on a waiting step is what labDriverCheck measures.
+            % channel playing the same sequence jumps with it. As measured on the lab's
+            % instrument with the sequencer parked on a waiting step: with jump timing IMM the
+            % jump lands and the target step waits for its trigger; with END it never lands
+            % (it would wait for the parked step to end). The instrument takes ~0.6 s to finish
+            % a jump; the model is instantaneous.
             if ~strcmp(obj.assignedKind{ch}, 'sequence')
                 obj.pushError(-221, sprintf('channel %d has no sequence to jump in', ch));
                 return
             end
-            nSteps = numel(obj.sequences(obj.assigned{ch}).wav);
+            s = obj.sequences(obj.assigned{ch});
+            if strcmp(s.jtiming, 'END')
+                return
+            end
+            nSteps = numel(s.wav);
             switch upper(target)
                 case {'FIRS', 'FIRST'};     k = 1;
                 case {'CURR', 'CURRENT'};   k = obj.currentStep(ch);
