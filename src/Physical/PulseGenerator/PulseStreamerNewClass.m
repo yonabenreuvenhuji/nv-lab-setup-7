@@ -5,7 +5,10 @@ classdef (Sealed) PulseStreamerNewClass < PulseGenerator
         MAX_REPEATS = Inf;       	% int. Maximum value for obj.repeats
         MAX_PULSES = 10e6;          % int. Maximum number of pulses in acceptable sequences
         MAX_DURATION = Inf;         % double. Maximum duration of pulse.
-        
+        MIN_RUN_TIMEOUT = 3;        % s. run gives up after max(20 x the sequence time, this):
+                                    % hasFinished goes over the network and sometimes takes
+                                    % ~1 s to answer, so a short run needs the floor.
+
         AVAILABLE_ADDRESSES = 0:7;	% List of all available physical addresses.
                                     % Should be either vector of doubles or cell of char arrays
         NEEDED_FIELDS = {'ipAddress', 'trigger'}
@@ -74,17 +77,14 @@ classdef (Sealed) PulseStreamerNewClass < PulseGenerator
             end
             
             seqTime = obj.sequence.duration * obj.repeats * 1e-6;
-            tic
+            limit = max(20*seqTime, obj.MIN_RUN_TIMEOUT);
+            t0 = tic;
             TF = hasFinished(obj);
-            % tic_vec = []
             while TF == 0
-                % pause(seqTime/1e6)
-                % start_time = tic
                 TF = hasFinished(obj);
-                % tic_vec = [tic_vec, toc(start_time)];
-                if toc > 20*seqTime
-                    error('pulse streamer time out')
-                end 
+                if toc(t0) > limit
+                    error('pulse streamer time out (not finished after %.1f s)', limit)
+                end
             end
         end
 

@@ -323,7 +323,7 @@ each run got exactly its triggers (11.1).
    Lab check pending: the run script's Rabi cells and `rabiWalkCompare`.
 4. ESR and pulsed ESR, same golden test. **Done offline 2026-11-29** (section 10, phase 4): the 4
    ESR goldens match (the CW ones with the intended burst change), walk equals classic point for
-   point. Lab check pending: the run script's ESR cells and the padding check.
+   point. **Lab 2026-11-29: works** (section 10, phase 4).
 5. Ramsey, Echo, T1.
 6. Call sites: run scripts, `setup7Session`, calibrations, diagnostics that still apply.
 7. Lab: the run script cell by cell against earlier results, with a per-`pg.run` time breakdown.
@@ -541,7 +541,7 @@ points with |0> and |1> exchanged. The run script's T1 cell says "doesn't work y
 **Also seen (not changed):** classic retried 10 of 198 points on "pulse streamer time out".
 `PulseStreamerNewClass.run` gives up after 20 x the sequence time, 0.6 s for a 300-repeat Rabi
 point, which a slow network reply can exceed. The retry worked every time. A floor (e.g. 2 s)
-would stop it; that is outside the AWG code.
+would stop it; that is outside the AWG code. (Done in phase 4: ES13, 3 s.)
 
 **Second lab run, with the lead-in (2026-11-29): walk works.** The user had changed the run
 script's coarse cell to -16 dBm and 0 to 1 us (100 taus, 300 repeats, 2 averages, the json's
@@ -616,6 +616,50 @@ property they set or read exists).
    MW leaks through the closed switch while the burst still plays, and the shorter padding is
    the better one.
 
+**First lab run (2026-11-29): all four cells work in walk mode.**
+
+| Cell | Walk numbers per average | Fit |
+|---|---|---|
+| CW zero field (201 points, 50 passes, 3 averages) | 50 runs x 1 pass, 25-31 s (pg.run + read 0.45-0.51 s per run, position check ~25 ms per run, new order 3.3-4.1 s); 0 retries | D = 2870.331 +- 0.042 MHz, FWHM 12.09 MHz, depth 4.19 % |
+| CW with field (126 points, 100 passes, 3 averages) | 100 runs x 1 pass, 38-45 s (0.25-0.27 s per run); **29 Pulse Streamer timeouts in 300 runs**, all retried | 3 lines, \|B\| = 38.5 G, tilt 1.0 deg |
+| Pulsed (201 points, 300 passes, 4 averages) | 7 runs x 43 passes, 10-13 s (1.2-1.4 s per run for 0.83 s of sequence, new order 3.2-3.5 s); 0 retries | 14N triplet, A = 2.173 +- 0.007 MHz, FWHM 1.67 MHz |
+| CW narrow (201 points, 300 passes, 4 averages), `mwPadding` 5 | 300 runs x 1 pass, 148-169 s (0.45-0.52 s per run, new order 3.2-3.8 s); 1 timeout in 1200 runs | 2764.208 +- 0.033 MHz, FWHM 7.83 +- 0.17 MHz, depth 0.455 +- 0.005 %; A = 2.191 +- 0.012 |
+| Same, `mwPadding = 1` | 159-161 s; 2 retries on "java.net.SocketTimeoutException: connect timed out" | 2764.215 +- 0.040 MHz, FWHM 8.06 +- 0.19 MHz, depth 0.449 +- 0.006 %; A = 2.232 +- 0.010 |
+
+*The timeouts are the Pulse Streamer's, and depend on the run length, not on the mode.*
+`PulseStreamerNewClass.run` polls `hasFinished` over the network and gives up after 20 x the
+run's sequence time. A CW run is one pass (the digitizer budget allows no more): 127 x 320 us =
+41 ms with field, so a 0.81 s limit; 202 x 320 us = 65 ms for the other two, a 1.29 s limit. A
+pulsed run is 43 passes, 0.83 s, a 16.5 s limit. The timeout rate follows the limit: 29 in 300
+runs at 0.81 s, 1 in 1350 at 1.29 s, none at 16.5 s; the classic Rabi's 10-13 per run had a
+0.6 s limit. So the poll occasionally takes 0.8-1.3 s to answer. The "connect timed out" in the
+last run is the same stall, long enough that the HTTP connection itself gave up first. The
+engine discards such a run and redoes it, so the data are not affected; each costs about a
+second.
+
+| # | Change | Why | Data impact |
+|---|---|---|---|
+| ES13 | `PulseStreamerNewClass.run` gives up after `max(20 x sequence time, MIN_RUN_TIMEOUT)`, `MIN_RUN_TIMEOUT` = 3 s (was 20 x sequence time alone), timed with its own timer (`toc(t0)`, was the shared `tic`), and the error says how long it waited | the timeouts above: 0.8-1.3 s limits on short runs. 3 s is more than twice the 1.29 s limit that only 1 run in 1350 exceeded. A Pulse Streamer that really hangs is now noticed after 3 s instead of 0.8 s | none (a timed-out run was always redone); fewer retries on short runs. Applies to every experiment, not only the AWG ones |
+
+*The padding.* With 5 or 1 us the normalised narrow spectrum agrees: depth, width and centre
+within 1 sigma. (The hyperfine fit's f0 and A differ by 2.6-4.4 statistical sigma; the
+single-line centre agrees to 0.007 MHz, and the triplet is barely resolved in CW.) Both
+paddings end before the reference window (gap 10 us), so this shows that the padding's length
+inside the gap does not matter, which is what 5 us needs. It cannot show what the old 46 us
+burst, 36 us into the reference window, did; a pre-rebuild narrow ESR at the same settings
+would.
+
+*Where CW ESR's time goes.* About 0.4 s per run beyond the 65 ms of sequence, roughly in
+proportion to the digitizer samples per run (6.06 M for 404 windows of 150 us at 100 MS/s;
+0.2 s for the with-field cell's 3.8 M). 300 runs make ~130 s of a 160 s average. The digitizer
+always samples at 100 MS/s (`Digitizer.prepareAcquisition`), although each 150 us window is
+reduced to one number; at 10 MS/s one run could hold ~10 passes. That is in the digitizer
+path, outside the AWG code (section 4), and the largest speed gain left for CW ESR.
+
+*New order per average* costs 3.2-4.1 s with these 808-step sequences (upload 0.25 s, the rest
+the first arm), against 1.3-1.6 s for Rabi's 564 steps: the arm after a new sequence grows with
+its steps. That is 2% of a narrow CW average but ~25% of a pulsed one.
+
 ### Offline test bench (`Setup 7/tests/awg/`)
 
 | File | What |
@@ -653,7 +697,7 @@ How to run (fresh MATLAB each; this PC has R2026b without toolboxes, which is en
 | Real transport (`visadev` I/O methods) | cannot be tested here | **`labDriverCheck` 2026-11-28, three runs: pass** (driver class, upload arrives, empty error queue, arms to state 1, `EnsureRunning` does not re-arm). Numbers in 11.1 |
 | Sequencer position and forced jumps (`labDriverCheck` check 5) | runs end to end on the model (the dummy pulse generator does not trigger the model, so its checks fail offline by design) | **run 3: pass.** `SCSTep?` names the parked step ([1 3 1 3]); an IMM jump lands on step 1 and waits, but takes ~0.6 s (11.1) |
 | Phase 3 Rabi on the engine | goldens: 12/12 (the 4 Rabis with the intended changes only); `testAwgClasses` 3/3; `testWalkEngine` 10/10 with the save check | **2026-11-29: works** after the lead-in fix: 0 retries, fits R^2 0.998-0.9997, 7.9x faster than classic. Walk vs classic: contrast 2.4 sigma, pi 2.1 sigma, f 0.3% (6.4 statistical sigma; drift or an ordering effect, unresolved) |
-| Phase 4 CW and pulsed ESR on the engine | goldens 12/12 (the 3 CW ESRs with the intended burst change only; without it all 402 point-channels differ, so the test sees it); `testAwgClasses` 8/8; `testWalkEngine` 10/10 | pending: the run script's ESR cells and the padding check |
+| Phase 4 CW and pulsed ESR on the engine | goldens 12/12 (the 3 CW ESRs with the intended burst change only; without it all 402 point-channels differ, so the test sees it); `testAwgClasses` 8/8; `testWalkEngine` 10/10 | **2026-11-29: works.** All four cells in walk mode, fits as expected; 5 vs 1 us padding agree within 1 sigma. Pulse Streamer timeouts on short CW runs (its 20 x sequence-time limit), all retried |
 | A real run on the new driver | - | the run script's cells, compared with earlier results |
 
 ### 11.1 Lab results: position, jumps, and why the overhaul's jump mode failed
