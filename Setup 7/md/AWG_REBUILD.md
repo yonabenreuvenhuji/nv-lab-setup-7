@@ -773,6 +773,19 @@ common drift moves T1 by 0.3 sigma; the error bar now tracks the scatter at 0.8 
 drift that multiplies both traces also scales their difference, so it does not cancel
 exactly: 5% of it moved T1 by 2.6%.
 
+*The lab run refitted:* **T1 = 5755 +- 74 us**, p = 1.21 +- 0.04, area T1*gamma(1+1/p) = 5398 us,
+contrast 0.941 +- 0.006 %; the mean of the traces falls 1.72% over the sweep, of which spin
+relaxation explains 0.10%; the sweep reaches 1.03 T1; chi2 2.95, resid acf +0.39. The gate was
+open 6 ms per half (`mwGateMode` 'tau'), so until `t1GateTest` is run this T1 is a lower bound.
+
+*p > 1 is in the data, not from the fit or the drift.* Offline, lab-shaped data with p = 1 at
+the same 12 taus come back with p = 0.97 +- 0.03, also with a 1.6% drift multiplying both
+traces (time constant 2, 4 or 8 ms; T1 then 1-2% low). Its cause is open. Next: a sweep to
+about 20 ms (3.5 T1) shows whether the late decay keeps steepening; `constantTime = true`
+removes the laser duty cycle's dependence on tau (it is 4.6x lower at the longest tau, so the
+sample may be cooler there); `pFixed = 1` shows how much T1 depends on p (compare the area,
+which does not).
+
 ### Offline test bench (`Setup 7/tests/awg/`)
 
 | File | What |
