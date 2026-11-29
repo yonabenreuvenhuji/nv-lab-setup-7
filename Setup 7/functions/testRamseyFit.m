@@ -120,8 +120,10 @@ function ok = t2_zeroDetuning()
     ok = o.ok && zeroish && t2ok;
     report(ok, sprintf(['ON RESONANCE: delta %.3f +/- %.3f (must be ~0, NOT 2.16), ' ...
                         'T2* %.3f (want 1.400)'], o.delta, o.deltaErr, o.T2star));
-    % and the oscillation really is there, so this is not passing by fitting a flat line
-    ok2 = o.contrast > 0.5*T.contrast;
+    % and the oscillation really is there, so this is not passing by fitting a flat line --
+    % nor by a contrast blown up by a detuning a hair above zero (it read 1239% here once,
+    % on a 1.2% fringe, before ramseyFitRobust set an unresolvable detuning to zero)
+    ok2 = o.contrast > 0.5*T.contrast && o.contrast < 2*T.contrast && isfinite(o.contrastErr);
     report(ok2, sprintf('...and it still finds the beat: contrast %.3f%% (injected %.3f%%)', ...
                         100*o.contrast, 100*T.contrast));
     ok = ok & ok2;

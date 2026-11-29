@@ -70,6 +70,34 @@ function out = t1FitRobust(args)
 %   avgOutlierMad [4]       MAD cut on whole averages, applied ONCE
 %   plotIt [true], verbose [true], showResid [false], logX [true], yLabel ['']
 %
+%   start, limits, fixed [struct()]   the caller's say over the SEARCHED parameters, for the
+%                           experiment window's parameter dialog; empty, the fit is exactly what it
+%                           was without them. Each is a struct of name -> value. Settable names
+%                           depend on the model (anything else is an error naming them):
+%                             'stretched'  T1 (us), p
+%                             'double'     T1fast (us), T1slow (us), weight (of the fast one)
+%                             'auto'       all five. T1 and p act on the stretched fit, the other
+%                                          three on the two-component one; whichever the
+%                                          acceptance test chooses is reported, so settings for
+%                                          the model NOT chosen have no visible effect.
+%                           The amplitude (and the plateau, one trace) is LINEAR -- solved exactly
+%                           at every trial, never searched -- and so is the common-mode fit of the
+%                           traces' mean, which is not settable either.
+%     start   name -> seed, replacing the automatic one for that parameter only: the value replaces
+%             that parameter's grid axis (T1's log grid, p's list, either constant of the
+%             two-component pair grid, the weight list). Clipped into the box.
+%     limits  name -> [lo hi], replacing the default box (T1 and both constants 0.01..20 x span,
+%             p 0.3..3, weight 0.01..0.99); NaN in a slot keeps that side's default. lo > hi is an
+%             error.
+%     fixed   name -> value, HELD: out of the Nelder-Mead vector (the simplex is built in the free
+%             coordinates only), its Jacobian column out of the covariance so it does not inflate
+%             the others' errors, error NaN, and the report and title say "fixed". pFixed is the
+%             same request as fixed.p; given both and disagreeing, fixed wins with a printed
+%             note. fixed beats start and limits for the same name. Holding one of the two
+%             constants keeps the other on its own side of it, so "T1fast" stays the fast one; with
+%             limits only, the two may still cross, and then each row shows the box its constant
+%             was actually searched in. A held weight skips the "weight 3 sigma from a bound" test.
+%
 % ===================================================================
 % OUT
 % ===================================================================
@@ -90,11 +118,24 @@ function out = t1FitRobust(args)
 %   t, y, e, model, resid   per projection (rows |0>, |1>)
 %   fit                     the fitted trace: y, e, model, resid
 %   nDown, downIdx, downT, traces, labels, gateOpenUs, coeffError [T1Err, contrastErr, pErr]
+%   T1fastErr, T1slowErr, weightErr   the two-component fit's own errors (NaN when held or unused)
+%   ampErr, plateauErr      the fitted trace's amplitude (C for |0> - |1>) and plateau (one trace)
+%   search                  the searched vector as the optimiser saw it -- [T1 p], or the
+%                           two-component [Ta Tb w] in its own slot order -- names, box lo/hi, seed
+%                           (the grid point the final polish started from), held, by
+%   params                  struct array, one row per reported parameter, headline first: name,
+%                           label (TeX), unit, value, err, lo, hi, start, fixed, settable, kind
+%                           ('nonlinear'|'linear'|'derived'), note. value == the out field it
+%                           mirrors (contrast is the FRACTION, as out.contrast). Built by t1Params;
+%                           the window's dialog reads this. No envelopes: a T1 does not oscillate.
+%   formula                 cell of plain-text lines: the model in the params' names
+%   curveAt, titleLines     the curves and the title the figure draws, for the experiment window
 
     DEFAULTS = struct('exp', [], 't', [], 'y', [], 'e', [], ...
         'model', 'stretched', 'pFixed', [], 'useProjection', 'both', 'robust', true, ...
         'tMin', [], 'tMax', [], 'nGridT1', 30, 'avgOutlierMad', 4, ...
-        'plotIt', true, 'verbose', true, 'showResid', false, 'logX', true, 'yLabel', '');
+        'plotIt', true, 'verbose', true, 'showResid', false, 'logX', true, 'yLabel', '', ...
+        'start', struct(), 'limits', struct(), 'fixed', struct());
 
     if ~exist('args', 'var') || isempty(args); args = struct(); end
     if ~isstruct(args)
@@ -107,7 +148,24 @@ function out = t1FitRobust(args)
     end
     opts.model = lower(opts.model);
 
-    out = struct('ok', false, 'why', '', 'opts', opts);
+    % ---- start, limits, fixed: checked HERE, before any data is touched -----
+    % The settable names follow the model; a misspelled or wrong-model name is an error on the
+    % first line. pFixed is folded into fixed.p and the effective value written back into the
+    % fit's PRIVATE copy of the options, so every path that reads opts.pFixed sees one answer
+    % while out.opts stays exactly what the caller passed.
+    switch opts.model
+        case 'stretched'; names = {'T1', 'p'};
+        case 'double';    names = {'T1fast', 'T1slow', 'weight'};
+        otherwise;        names = {'T1', 'p', 'T1fast', 'T1slow', 'weight'};
+    end
+    spec = paramSpec(opts, names, t1Valid(), 't1FitRobust');
+    spec = mergeExisting(spec, 'p', opts.pFixed, 'pFixed', 't1FitRobust');
+    specNotes(spec, 't1FitRobust', opts.verbose);
+    optsUser = opts;
+    if isfield(spec, 'p'); opts.pFixed = heldValue(spec.p); end
+    opts.spec_ = spec;
+
+    out = struct('ok', false, 'why', '', 'opts', optsUser);
     Exp = opts.exp; fromVectors = isempty(Exp);
     gateOpenUs = NaN; pullInfo = [];
 
@@ -172,8 +230,10 @@ function out = t1FitRobust(args)
     fitP = isempty(opts.pFixed); pFix = opts.pFixed;
     w0 = 1 ./ Ef.^2;
 
-    S = fitStretched(t, Yf, w0, span, opts, fitP, pFix, kindS);
+    sp = opts.spec_;
+    S = fitStretched(t, Yf, w0, span, opts, fitP, pFix, kindS, sp);
     P = S.P; kind = kindS;
+    seedP = S.grid.P;                    % the grid point the final polish chain started from
     test = struct('tried', false, 'dSSR', NaN, 'threshold', 9, 'ratio', NaN, ...
                   'wSigma', NaN, 'failed', '', 'accepted', false);
 
@@ -183,15 +243,20 @@ function out = t1FitRobust(args)
     if ~strcmp(opts.model, 'stretched')
         test.tried = true;
         [~, ~, ssrS] = chiOf(P, t, Yf, w0, kindS);
-        Dbl = fitDouble(t, Yf, w0, span, P, kindD);
+        Dbl = fitDouble(t, Yf, w0, span, P, kindD, sp);
         if isempty(Dbl)
             test.failed = 'no two-component fit converged on this span';
         else
             [~, linD, ssrD] = chiOf(Dbl.P, t, Yf, w0, kindD);
             test.dSSR = ssrS - ssrD;
             test.ratio = max(Dbl.P(1), Dbl.P(2)) / max(min(Dbl.P(1), Dbl.P(2)), eps);
-            [errD, ~] = paramErrors(Dbl.P, linD, t, Yf, w0, kindD, true, 1);
+            BD = doubleBox(span, sp);
+            heldD = (BD(:,1) == BD(:,2))';
+            [errD, ~] = paramErrors(Dbl.P, linD, t, Yf, w0, kindD, heldD, 1);
             test.wSigma = min(abs(Dbl.P(3)), abs(1 - Dbl.P(3))) / max(errD.w, eps);
+            % A weight the caller HELD has no error to be 3 sigma from anything with; that test
+            % is the caller's assertion, not the data's, and is skipped rather than failed.
+            if heldD(3); test.wSigma = NaN; end
             fails = {};
             if ~(test.dSSR > test.threshold)
                 if test.dSSR <= 0
@@ -205,12 +270,12 @@ function out = t1FitRobust(args)
                 fails{end+1} = sprintf(['the two time constants differ by only %.2fx (needs 2) -- ' ...
                                         'that is one component and a fitting artefact'], test.ratio);
             end
-            if ~(test.wSigma > 3)
+            if ~(test.wSigma > 3) && ~heldD(3)
                 fails{end+1} = sprintf(['the weight is %.1f sigma from a bound (needs 3) -- one of ' ...
                                         'the two components is not there'], test.wSigma);
             end
             if isempty(fails) || strcmp(opts.model, 'double')
-                P = Dbl.P; kind = kindD; test.accepted = true;
+                P = Dbl.P; kind = kindD; test.accepted = true; seedP = Dbl.grid.P;
                 if ~isempty(fails)
                     test.failed = ['FORCED by model = ''double'' despite: ' strjoin(fails, '; ')];
                 end
@@ -235,10 +300,10 @@ function out = t1FitRobust(args)
             newIdx = find(any(bw < 0.25, 1));       % |residual| > 3.31 sigma: named and ringed
             w = w0 .* max(bw, 1e-3);
             if startsWith(kind, 'stretched')
-                S = fitStretched(t, Yf, w, span, opts, fitP, pFix, kind);
-                P = S.P;
+                S = fitStretched(t, Yf, w, span, opts, fitP, pFix, kind, sp);
+                P = S.P; seedP = S.grid.P;
             else
-                P = nelderMead(@(Q) chiOf(Q, t, Yf, w, kind), P, boundsFor(kind, span, fitP, pFix));
+                P = nelderMeadFree(@(Q) chiOf(Q, t, Yf, w, kind), P, t1Box(kind, span, fitP, pFix, sp));
             end
             converged = isequal(newIdx, downIdx);
             downIdx = newIdx; nDown = numel(downIdx);
@@ -269,14 +334,39 @@ function out = t1FitRobust(args)
         o.T1 = P(1); o.p = P(2);
     end
 
-    [err, cov] = paramErrors(P, lin, t, Yf, w, kind, fitP, chi2);
-    B = boundsFor(kind, span, fitP, pFix);
+    % B is the box the final polish searched, the caller's limits and held values included, so a
+    % held parameter is a zero-width row: dropped from the covariance, NaN from the profile.
+    B = t1Box(kind, span, fitP, pFix, sp);
+    held = (B(:,1) == B(:,2))';
+    [err, cov] = paramErrors(P, lin, t, Yf, w, kind, held, chi2);
     o.T1Err = pickErr(err.T1, profileError(1, P, t, Yf, w, kind, B), 20*span);
     o.pErr  = NaN;
     if ~o.doubleUsed && fitP
         o.pErr = pickErr(err.p, profileError(2, P, t, Yf, w, kind, B), 3);
     end
     o.cov = cov;
+    % The two-component fit's own errors, sorted with the constants (slot 1 may have come out slow).
+    o.T1fastErr = NaN; o.T1slowErr = NaN; o.weightErr = NaN;
+    if o.doubleUsed
+        if P(1) > P(2); o.T1fastErr = err.Tb; o.T1slowErr = err.Ta;
+        else;           o.T1fastErr = err.Ta; o.T1slowErr = err.Tb; end
+        o.weightErr = err.w;
+    end
+    o.ampErr = err.amp; o.plateauErr = err.plateau;
+    if startsWith(kind, 'double'); nmK = {'T1fast', 'T1slow', 'weight'}; else; nmK = {'T1', 'p'}; end
+    by = cell(1, numel(P));
+    for k = 1:numel(P)
+        by{k} = ''; if isfield(sp, nmK{k}); by{k} = sp.(nmK{k}).by; end
+    end
+    % swapped: the two-component slots came out in the other order (slot a slower than b). The
+    % rows are reported sorted -- T1fast is always the faster -- and each carries its own slot's box.
+    o.search = struct('names', {nmK}, 'lo', B(:,1)', 'hi', B(:,2)', 'seed', clip(seedP, B), ...
+                      'held', held, 'by', {by}, 'swapped', o.doubleUsed && P(1) > P(2));
+    if o.search.swapped && opts.verbose && isfield(sp, 'T1fast') && ...
+            (sp.T1fast.hasStart || sp.T1fast.hasLimits || sp.T1slow.hasStart || sp.T1slow.hasLimits)
+        fprintf(['t1FitRobust: the two time constants crossed (the T1fast slot came out slower); ' ...
+                 'they are reported sorted, each with the box it was searched in.\n']);
+    end
 
     % ---- the two traces: their mean, and each one ----------------------------
     o.common = []; o.commonChange = NaN; o.commonFromSpin = NaN;
@@ -335,7 +425,10 @@ function out = t1FitRobust(args)
 
     % IS THERE A MEASUREMENT AT ALL: the decay clears the noise, T1 has an error bar, and the
     % contrast is separable from zero. When not, the report and the figure lead with that.
-    o.measured = o.decayErrorBars >= 5 && isfinite(o.T1Err) && ...
+    % A T1 the caller HELD has no error bar by construction; that is not the data failing to
+    % measure a decay, so it does not count against `measured` -- the decay and the contrast still do.
+    T1held = ~o.doubleUsed && held(1);
+    o.measured = o.decayErrorBars >= 5 && (isfinite(o.T1Err) || T1held) && ...
                  isfinite(o.contrastErr) && o.contrastErr < 0.5*abs(o.contrast);
     o.errorBarsExceedSpread = o.r2Ceiling < 0;
 
@@ -349,13 +442,23 @@ function out = t1FitRobust(args)
     o.ok = true; o.why = '';
     o.coeffError = [o.T1Err, o.contrastErr, o.pErr];
 
-    out = o; out.opts = opts;
+    out = o; out.opts = optsUser;
     if ~isempty(pullInfo); out.pull = pullInfo; end
 
     % For the experiment window (ExpFit): the curves the figure draws (one row per
     % projection) and the figure's title, so the window shows the same fit as this figure.
     oc = out; oc.opts.exp = [];
     out.curveAt = @(tt) t1CurveAt(oc, tt);
+    % The parameter table and the model in words, for the window's dialog. Wrapped like the
+    % title: a bug here must not cost the fit, but it must not be silent either. (No
+    % envelopesAt: a T1 has no oscillation to outline.)
+    try
+        out.params = t1Params(out);
+        out.formula = t1Formula(out);
+    catch err
+        fprintf('t1FitRobust: could not build out.params / out.formula (%s)\n', err.message);
+        out.params = noParams(); out.formula = {};
+    end
     try; out.titleLines = titleLines(out); catch; out.titleLines = {}; end
 
     if opts.verbose; report(out); end
@@ -465,11 +568,20 @@ end
 % SEARCH
 % ======================================================================
 
-function S = fitStretched(t, Y, w, span, opts, fitP, pFix, kind)
+function S = fitStretched(t, Y, w, span, opts, fitP, pFix, kind, sp)
 % Grid then polish over (T1, p). The T1 grid is log spaced across two and a half decades around
 % the span: T1 is a scale.
+%
+% sp is the caller's start/limits/fixed for T1 and p -- or struct() for the common-mode fit of the
+% traces' mean, which is a drawing aid with its own T1 and p and is NOT what the caller set. A
+% start or a held value replaces that axis by the one value, limits keep the axis inside the box,
+% and the polish searches the same box with held coordinates taken out.
+    if nargin < 9; sp = struct(); end
     T1Grid = logspace(log10(0.03*span), log10(10*span), max(opts.nGridT1, 10));
     if fitP; pGrid = [0.4 0.6 0.8 1 1.3 1.7 2.2]; else; pGrid = pFix; end
+    B = userBox(boundsFor(kind, span, fitP, pFix), sp, {'T1', 'p'}, 't1FitRobust');
+    if isfield(sp, 'T1'); T1Grid = gridFor(T1Grid, sp.T1, B(1,1), B(1,2), true); end
+    if fitP && isfield(sp, 'p'); pGrid = gridFor(pGrid, sp.p, B(2,1), B(2,2), false); end
     best = struct('chi2', Inf, 'P', [T1Grid(1), pGrid(1)]);
     for ip = 1:numel(pGrid)
         for it = 1:numel(T1Grid)
@@ -477,30 +589,64 @@ function S = fitStretched(t, Y, w, span, opts, fitP, pFix, kind)
             if c < best.chi2; best.chi2 = c; best.P = [T1Grid(it), pGrid(ip)]; end
         end
     end
-    B = boundsFor(kind, span, fitP, pFix);
-    S = struct('P', nelderMead(@(Q) chiOf(Q, t, Y, w, kind), best.P, B), 'grid', best);
+    S = struct('P', nelderMeadFree(@(Q) chiOf(Q, t, Y, w, kind), best.P, B), 'grid', best);
 end
 
-function D = fitDouble(t, Y, w, span, P0, kind) %#ok<INUSL>
+function D = fitDouble(t, Y, w, span, P0, kind, sp) %#ok<INUSL>
 % Two time constants and a weight, seeded from a coarse grid over the pair (Ta < Tb) and three
 % weights rather than from the stretched fit: starting both constants at the stretched T1 is
 % where Nelder-Mead collapses them onto each other.
+%
+% The caller's settings (sp: T1fast is slot a, T1slow slot b, weight the weight of slot a): a
+% start or held value replaces that axis by the one value. The pair is kept ordered, a < b, only
+% while BOTH axes are grids -- with one of them a single value the caller has said where it is,
+% and the other is searched on both sides of it.
+    if nargin < 7; sp = struct(); end
     D = [];
     g = logspace(log10(0.03*span), log10(10*span), 12);
     wGrid = [0.25 0.5 0.75];
+    B = doubleBox(span, sp);
+    ga = g; gb = g;
+    if isfield(sp, 'T1fast'); ga = gridFor(g, sp.T1fast, B(1,1), B(1,2), true); end
+    if isfield(sp, 'T1slow'); gb = gridFor(g, sp.T1slow, B(2,1), B(2,2), true); end
+    if isfield(sp, 'weight'); wGrid = gridFor(wGrid, sp.weight, B(3,1), B(3,2), false); end
+    ordered = numel(ga) > 1 && numel(gb) > 1;
     best = struct('chi2', Inf, 'P', []);
-    for ia = 1:numel(g)
-        for ib = ia+1:numel(g)
+    for ia = 1:numel(ga)
+        for ib = 1:numel(gb)
+            if ordered && ~(gb(ib) > ga(ia)); continue; end
             for iw = 1:numel(wGrid)
-                Q = [g(ia), g(ib), wGrid(iw)];
+                Q = [ga(ia), gb(ib), wGrid(iw)];
                 c = chiOf(Q, t, Y, w, kind);
                 if c < best.chi2; best.chi2 = c; best.P = Q; end
             end
         end
     end
     if isempty(best.P); return; end
-    B = boundsFor(kind, span, true, []);
-    D = struct('P', nelderMead(@(Q) chiOf(Q, t, Y, w, kind), best.P, B), 'grid', best);
+    D = struct('P', nelderMeadFree(@(Q) chiOf(Q, t, Y, w, kind), best.P, B), 'grid', best);
+end
+
+function B = t1Box(kind, span, fitP, pFix, sp)
+% The box the fitted trace's polish searches: boundsFor, with the caller's limits and held values.
+    if startsWith(kind, 'double')
+        B = doubleBox(span, sp);
+    else
+        B = userBox(boundsFor(kind, span, fitP, pFix), sp, {'T1', 'p'}, 't1FitRobust');
+    end
+end
+
+function B = doubleBox(span, sp)
+% The two-component box with the caller's settings. HOLDING ONE CONSTANT KEEPS THE OTHER ON ITS OWN
+% SIDE: without that, "fixed T1fast = 300" could let slot b converge below 300, and the report --
+% which always calls the faster one T1fast -- would then show the HELD value under T1slow.
+    B = userBox(boundsFor('double', span, true, []), sp, {'T1fast', 'T1slow', 'weight'}, 't1FitRobust');
+    fa = isfield(sp, 'T1fast') && sp.T1fast.isFixed;
+    fb = isfield(sp, 'T1slow') && sp.T1slow.isFixed;
+    if fa && ~fb; B(2,1) = max(B(2,1), B(1,1)); end
+    if fb && ~fa; B(1,2) = min(B(1,2), B(2,1)); end
+    if B(1,1) > B(1,2) || B(2,1) > B(2,2)
+        error('t1FitRobust: the held time constant leaves the other no room in its box.');
+    end
 end
 
 function B = boundsFor(kind, span, fitP, pFix)
@@ -586,12 +732,16 @@ end
 % ERRORS
 % ======================================================================
 
-function [err, C] = paramErrors(P, lin, t, Y, w, kind, fitP, chi2)
+function [err, C] = paramErrors(P, lin, t, Y, w, kind, held, chi2)
 % Numerical Jacobian over the nonlinear parameters AND the linear ones, then C = inv(J'WJ),
 % Birge scaled where the reduced chi2 exceeds 1. The linear block has to be in: T1 trades
 % against the amplitude (and the plateau, when it is free), and an error bar over the nonlinear
 % parameters alone comes out too small.
-    err = struct('T1', NaN, 'p', NaN, 'w', NaN, 'contrast', NaN, 'amp', NaN);
+%
+% `held` marks the nonlinear parameters the caller held (a zero-width box: pFixed, or anything in
+% opts.fixed). They are dropped from the inversion and carry NO variance in the propagation.
+    err = struct('T1', NaN, 'p', NaN, 'w', NaN, 'contrast', NaN, 'amp', NaN, ...
+                 'Ta', NaN, 'Tb', NaN, 'plateau', NaN);
     C = [];
     nT = size(Y,1); nP = numel(P); nLin = size(lin, 2);
     theta = [P(:); reshape(lin', [], 1)];
@@ -607,8 +757,10 @@ function [err, C] = paramErrors(P, lin, t, Y, w, kind, fitP, chi2)
     wv = reshape(w', [], 1);
     sc = sqrt(sum((J.^2) .* wv, 1));
     good = sc > 1e-9*max(sc);
-    % A FIXED p is not a free direction; leaving it in would hand its variance to T1.
-    if startsWith(kind, 'stretched') && ~fitP && nP >= 2; good(2) = false; end
+    % A HELD parameter is not a free direction; leaving it in would hand its variance to T1.
+    % (This was `~fitP -> drop p`, for the stretched model only; it is now any held parameter.)
+    heldTheta = [reshape(logical(held), 1, []), false(1, nTot - nP)];
+    good = good & ~heldTheta;
     s = nan(nTot, 1);
     if any(good)
         Jk = J(:, good);
@@ -621,30 +773,56 @@ function [err, C] = paramErrors(P, lin, t, Y, w, kind, fitP, chi2)
     end
     if startsWith(kind, 'double')
         % The reported T1 is the amplitude-weighted mean w*Ta + (1-w)*Tb: propagate through it.
+        % gCg: NaN, not a crash, when the inversion failed; a held constant or weight carries no
+        % variance; a dropped direction that enters the mean makes it unknown.
         if ~isempty(C)
             g = zeros(1, nTot);
             g(1) = P(3); g(2) = 1 - P(3); g(3) = P(1) - P(2);
-            Cg = C; Cg(~isfinite(Cg)) = 0;
-            err.T1 = sqrt(abs(g * Cg * g'));
+            err.T1 = sqrt(abs(gCg(g, C, heldTheta)));
         end
-        err.w = s(3);
+        err.w = s(3); err.Ta = s(1); err.Tb = s(2);
     else
         err.T1 = s(1);
-        if fitP; err.p = s(2); end
+        if ~held(2); err.p = s(2); end
     end
     i0 = nP + nLin*(nT-1);                  % the last trace's linear block
     err.amp = s(i0 + nLin);
     if nLin == 2
+        err.plateau = s(i0 + 1);
         % contrast = |a|/|c0|
         c0 = lin(nT,1); a = lin(nT,2);
         if abs(c0) > 0 && ~isempty(C)
             g = zeros(1, nTot);
             g(i0+1) = -abs(a)*sign(c0)/c0^2;
             g(i0+2) =  sign(a)/abs(c0);
-            Cg = C; Cg(~isfinite(Cg)) = 0;
-            err.contrast = sqrt(abs(g * Cg * g'));
+            err.contrast = sqrt(abs(gCg(g, C, heldTheta)));
         end
     end
+end
+
+function v = gCg(g, C, held)
+%GCG g*C*g' for an error propagation, honest about a partially dropped covariance.
+%
+% C comes back with NaN rows and columns for every direction paramErrors dropped: a held
+% parameter, or one the data does not constrain. The propagation used to zero every non-finite
+% entry, which is right for a direction g does not touch and wrong for one it does -- an
+% unconstrained direction that enters the derived quantity makes its error UNKNOWN, not zero. So:
+%   held directions carry no variance (zeroed: the caller fixed them, they are not uncertain);
+%   dropped directions outside g's support are irrelevant (zeroed, as before);
+%   a dropped direction INSIDE the support makes the answer NaN.
+% An empty C -- the inversion failed -- is NaN as well: `g * C * g'` with C = [] is the
+% "Incorrect dimensions for matrix multiplication" crash ramseyFitRobust had near zero detuning.
+% With nothing held and nothing dropped this is the old arithmetic exactly.
+    v = NaN;
+    if isempty(C) || size(C, 1) ~= numel(g) || size(C, 2) ~= numel(g); return; end
+    Cg = C;
+    if nargin >= 3 && any(held)
+        Cg(held, :) = 0; Cg(:, held) = 0;
+    end
+    sup = g ~= 0;
+    if any(reshape(~isfinite(Cg(sup, sup)), [], 1)); return; end
+    Cg(~isfinite(Cg)) = 0;
+    v = g * Cg * g';
 end
 
 function v = flatModel(theta, nP, nT, nLin, t, kind)
@@ -853,8 +1031,12 @@ function report(o)
         end
     end
 
-    fprintf('\n  T1          %10.1f +/- %.1f us\n', o.T1, o.T1Err);
-    if ~isfinite(o.T1Err)
+    if heldIn(o, 'T1')
+        fprintf('\n  T1          %10.1f us            FIXED by the caller, not fitted\n', o.T1);
+    else
+        fprintf('\n  T1          %10.1f +/- %.1f us\n', o.T1, o.T1Err);
+    end
+    if ~isfinite(o.T1Err) && ~heldIn(o, 'T1')
         fprintf(['              *** NO ERROR BAR: both the Jacobian and the profile scan came back wider\n' ...
                  '              than half the search range, a degenerate direction rather than an\n' ...
                  '              uncertainty. Usually the sweep stopped long before the decay.\n']);
@@ -964,6 +1146,12 @@ function report(o)
     if o.nDown > 0
         fprintf('\n  robust      %d point(s) down-weighted, at tau = %s us\n', o.nDown, numList(o.downT, '%.0f'));
     end
+    % The caller's held values, and anything resting on a side of its box: neither is a
+    % measurement, and a value on its own bound is the box talking.
+    if isfield(o, 'params') && any([o.params.fixed] | ~cellfun(@isempty, strfind({o.params.note}, 'bound')))
+        fprintf('\n');
+        reportHeld(o.params);
+    end
     fprintf('\n');
 end
 
@@ -1068,6 +1256,354 @@ function P = paramVec(o)
     end
 end
 
+% ======================================================================
+% THE PARAMETER TABLE AND THE FORMULA, for the experiment window
+% ======================================================================
+
+function P = t1Params(o)
+%T1PARAMS One row per reported parameter, headline first, every row with every field.
+%
+% The searched parameters carry the box the final polish searched, the grid point it started
+% from, and whether they were held; linear and derived rows carry NaN there and settable = false.
+% Every value is the out field it mirrors, unchanged. Only the CHOSEN model's searched parameters
+% are listed: with model 'auto' and the stretched fit chosen, there are no T1fast/T1slow rows.
+%
+% The two-component rows are reported SORTED, as out.T1fast and out.T1slow are: if the slots came
+% out in the other order (search.swapped), each row takes its own slot's box, seed and held flag,
+% and the weight's box is mirrored (the reported weight is 1 - the slot weight).
+    s = o.search;
+    P = noParams();
+    if ~o.doubleUsed
+        P(end+1) = prow('T1', 'T_1', 'us', o.T1, o.T1Err, s.lo(1), s.hi(1), s.seed(1), s.held(1), ...
+                        true, 'nonlinear', nlNote(o.T1, s.lo(1), s.hi(1), s.held(1), s.by{1}));
+        P(end+1) = prow('p', 'p', '', o.p, o.pErr, s.lo(2), s.hi(2), s.seed(2), s.held(2), ...
+                        true, 'nonlinear', nlNote(o.p, s.lo(2), s.hi(2), s.held(2), s.by{2}));
+    else
+        P(end+1) = prow('T1', 'T_1', 'us', o.T1, o.T1Err, NaN, NaN, NaN, false, false, 'derived', ...
+                        'weight*T1fast + (1-weight)*T1slow: the integral of the decay');
+        iF = 1; iS = 2;
+        if s.swapped; iF = 2; iS = 1; end
+        P(end+1) = prow('T1fast', 'T_{1,fast}', 'us', o.T1fast, o.T1fastErr, s.lo(iF), s.hi(iF), ...
+                        s.seed(iF), s.held(iF), true, 'nonlinear', ...
+                        nlNote(o.T1fast, s.lo(iF), s.hi(iF), s.held(iF), s.by{iF}));
+        P(end+1) = prow('T1slow', 'T_{1,slow}', 'us', o.T1slow, o.T1slowErr, s.lo(iS), s.hi(iS), ...
+                        s.seed(iS), s.held(iS), true, 'nonlinear', ...
+                        nlNote(o.T1slow, s.lo(iS), s.hi(iS), s.held(iS), s.by{iS}));
+        wLo = s.lo(3); wHi = s.hi(3); wSeed = s.seed(3);
+        if s.swapped; wLo = 1 - s.hi(3); wHi = 1 - s.lo(3); wSeed = 1 - s.seed(3); end
+        P(end+1) = prow('weight', 'w_{fast}', '', o.weight, o.weightErr, wLo, wHi, wSeed, ...
+                        s.held(3), true, 'nonlinear', nlNote(o.weight, wLo, wHi, s.held(3), s.by{3}));
+    end
+    P(end+1) = prow('rate', '1/T_1', '1/us', o.ratePerUs, o.rateErr, NaN, NaN, NaN, false, false, ...
+                    'derived', '1/T1: rates add, so this is the number to compare between runs');
+    P(end+1) = prow('contrast', 'contrast', '', o.contrast, o.contrastErr, NaN, NaN, NaN, false, ...
+                    false, 'derived', eitherText(o.joint, ...
+                    'C = amp/|commonLevel|: |0> - |1> before relaxation over the traces'' level, a fraction', ...
+                    '|amp|/|plateau|, a fraction'));
+    if ~o.doubleUsed
+        P(end+1) = prow('coherenceArea', 'T_1\Gamma(1+1/p)', 'us', o.coherenceArea, NaN, NaN, NaN, ...
+                        NaN, false, false, 'derived', 'T1*gamma(1+1/p): compare this when p moves');
+    end
+    if o.joint
+        P(end+1) = prow('amp', 'C', '', o.fitLin(1), o.ampErr, NaN, NaN, NaN, false, false, ...
+                        'linear', '|0> - |1> at tau = 0 (the plateau of the difference is 0 by physics)');
+        P(end+1) = prow('commonLevel', 'c_{mean}', '', o.common.plateau, NaN, NaN, NaN, NaN, false, ...
+                        false, 'linear', 'plateau of the mean of the two traces (its own fit, not settable)');
+        P(end+1) = prow('commonChange', '\Delta mean', '', o.commonChange, NaN, NaN, NaN, NaN, false, ...
+                        false, 'derived', 'how much the mean of the two traces falls over the sweep, a fraction of its level');
+        P(end+1) = prow('commonFromSpin', '\Delta mean_{spin}', '', o.commonFromSpin, NaN, NaN, NaN, ...
+                        NaN, false, false, 'derived', 'the part of that spin relaxation explains (C/6 of the decay)');
+    else
+        who = sprintf('%s alone', strrep(o.labels{1}, '\rangle', '>'));
+        P(end+1) = prow('plateau', 'c_0', '', o.fitLin(1), o.plateauErr, NaN, NaN, NaN, false, ...
+                        false, 'linear', who);
+        P(end+1) = prow('amp', 'a', '', o.fitLin(2), o.ampErr, NaN, NaN, NaN, false, false, ...
+                        'linear', who);
+    end
+end
+
+function F = t1Formula(o)
+%T1FORMULA The model in plain text, in the parameter table's names.
+    if o.doubleUsed
+        D = '[weight*exp(-t/T1fast) + (1-weight)*exp(-t/T1slow)]';
+        searched = 'T1fast, T1slow, weight';
+    else
+        D = 'exp(-(t/T1)^p)';
+        searched = 'T1, p';
+    end
+    if o.joint
+        F = {['d(t) = y0(t) - y1(t) = amp * ' D '    (|0> minus |1>, decaying to zero: no plateau)'], ...
+             ['drawn: y0 = m(t) + d(t)/2 and y1 = m(t) - d(t)/2, where m(t) = commonLevel + ' ...
+              'commonAmp*exp(-(t/Tc)^pc) is fitted to the mean of the two traces (not settable)'], ...
+             'contrast = amp/|commonLevel|;  rate = 1/T1'};
+        lin = 'amp';
+    else
+        F = {['y(t) = plateau + amp * ' D], 'contrast = |amp|/|plateau|;  rate = 1/T1'};
+        lin = 'plateau, amp';
+    end
+    if o.doubleUsed
+        F{end+1} = 'T1 = weight*T1fast + (1-weight)*T1slow (the integral of the decay)';
+    else
+        F{end+1} = 'coherenceArea = T1*gamma(1 + 1/p)';
+    end
+    F{end+1} = sprintf('t = tau in us.  searched: %s.  Solved by weighted least squares at every trial: %s', ...
+                       searched, lin);
+end
+
+% ======================================================================
+% START, LIMITS, FIXED
+% ======================================================================
+% The same block sits in rabiFitRobust and echoFitRobust (each file is self-contained on purpose).
+
+function v = t1Valid()
+% [smallest, largest, Inf allowed] for a value. The constants and p are positive and finite; the
+% weight is a fraction.
+    v = struct('T1', [0 Inf 0], 'p', [0 Inf 0], 'T1fast', [0 Inf 0], 'T1slow', [0 Inf 0], ...
+               'weight', [0 1 0]);
+end
+
+function v = heldValue(s)
+% The held value as the older option spells it: the number, or [] for "not held".
+    if s.isFixed; v = s.fixed; else; v = []; end
+end
+
+function B = userBox(B, spec, names, who)
+% Lay the caller's limits and held values over a default box, row i <-> names{i}. A held value is
+% a zero-width row, which nelderMeadFree takes out of the search and paramErrors out of the
+% covariance.
+    for i = 1:min(numel(names), size(B, 1))
+        if ~isfield(spec, names{i}); continue; end
+        s = spec.(names{i});
+        if s.isFixed; B(i,:) = s.fixed * [1 1]; continue; end
+        if ~isnan(s.lo); B(i,1) = s.lo; end
+        if ~isnan(s.hi); B(i,2) = s.hi; end
+        if B(i,1) > B(i,2)
+            error('%s: limits.%s leaves an empty box once the default fills its NaN side (%g to %g).', ...
+                  who, names{i}, B(i,1), B(i,2));
+        end
+    end
+end
+
+function P = nelderMeadFree(fun, P0, B)
+%NELDERMEADFREE nelderMead over the FREE coordinates only; a zero-width box is held, not searched.
+%
+% A held parameter used to be expressed only as a degenerate box, [pFix pFix], with the simplex
+% step for it clipped back onto the wall: the simplex then starts with two coincident vertices and
+% works in a space with one dimension missing. Taking the held coordinates out of the vector is
+% the clean version -- the simplex is built in the space that is actually searched, and the held
+% values are put back afterwards exactly as given.
+%
+% With nothing held this calls nelderMead unchanged, so a default fit is bit for bit what it was.
+    P0 = P0(:)';
+    held = (B(:,1) == B(:,2))';
+    if ~any(held); P = nelderMead(fun, P0, B); return; end
+    P0(held) = B(held, 1)';
+    if all(held); P = P0; return; end
+    free = ~held;
+    Pf = nelderMead(@(q) fun(putFree(P0, free, q)), P0(free), B(free, :));
+    P = putFree(P0, free, Pf);
+end
+
+function P = putFree(P, free, q)
+    P(free) = q;
+end
+
+function spec = paramSpec(opts, names, valid, who)
+%PARAMSPEC Check opts.start / opts.limits / opts.fixed against the settable names.
+%
+% One element per settable name, every field always present, so the code that applies them never
+% has to ask whether a field exists:
+%   start, hasStart        the seed to use instead of the automatic one
+%   lo, hi, hasLimits      the box sides to use instead of the defaults (NaN keeps a default)
+%   fixed, isFixed, by     the value to hold, and which option asked for it
+%
+% AN UNKNOWN NAME IS AN ERROR naming the settable ones, for the reason withDefaults refuses an
+% unknown option: struct('t1', 40) quietly ignored gives a plausible fit from the automatic seed
+% and makes the dialog look broken. So is a value that is not one real number, limits that are
+% not [lo hi], and lo > hi.
+    spec = struct();
+    for i = 1:numel(names)
+        spec.(names{i}) = struct('start', NaN, 'hasStart', false, 'lo', NaN, 'hi', NaN, ...
+                                 'hasLimits', false, 'fixed', NaN, 'isFixed', false, 'by', '');
+    end
+    kinds = {'start', 'limits', 'fixed'};
+    for k = 1:numel(kinds)
+        s = opts.(kinds{k});
+        if isempty(s); continue; end
+        if ~isstruct(s) || ~isscalar(s)
+            error('%s: %s must be a struct of parameter name -> value, e.g. struct(''%s'', ...).', ...
+                  who, kinds{k}, names{1});
+        end
+        given = fieldnames(s);
+        for j = 1:numel(given)
+            nm = given{j};
+            if ~ismember(nm, names)
+                error('%s: unknown parameter "%s" in %s. Settable here: %s.', ...
+                      who, nm, kinds{k}, strjoin(names, ', '));
+            end
+            v = s.(nm);
+            rng = [-Inf Inf 1]; if isfield(valid, nm); rng = valid.(nm); end
+            if strcmp(kinds{k}, 'limits')
+                if ~isnumeric(v) || numel(v) ~= 2 || ~isreal(v)
+                    error('%s: limits.%s must be [lo hi], with NaN to keep a side''s default.', who, nm);
+                end
+                v = double(v(:)');
+                if ~isnan(v(1)) && ~isnan(v(2)) && v(1) > v(2)
+                    error('%s: limits.%s = [%g %g] has lo > hi.', who, nm, v(1), v(2));
+                end
+                given2 = v(~isnan(v));
+                if any(given2 < rng(1)) || any(given2 > rng(2)) || (~rng(3) && any(isinf(given2)))
+                    error('%s: limits.%s = [%g %g] is outside what %s can be (%g to %g).', ...
+                          who, nm, v(1), v(2), nm, rng(1), rng(2));
+                end
+                spec.(nm).lo = v(1); spec.(nm).hi = v(2);
+                spec.(nm).hasLimits = ~isempty(given2);
+            else
+                if ~isnumeric(v) || ~isscalar(v) || ~isreal(v) || isnan(v)
+                    error('%s: %s.%s must be one real number.', who, kinds{k}, nm);
+                end
+                v = double(v);
+                if v < rng(1) || v > rng(2) || (rng(1) == 0 && v <= 0) || (~rng(3) && isinf(v))
+                    error('%s: %s.%s = %g is outside what %s can be.', who, kinds{k}, nm, v, nm);
+                end
+                if strcmp(kinds{k}, 'start')
+                    spec.(nm).start = v; spec.(nm).hasStart = true;
+                else
+                    spec.(nm).fixed = v; spec.(nm).isFixed = true; spec.(nm).by = 'fixed';
+                end
+            end
+        end
+    end
+end
+
+function spec = mergeExisting(spec, name, val, optName, who)
+% An older option that already holds a parameter (pFixed here) is the SAME request as
+% fixed.<name>, and is folded into it so that one place decides what is held. Both given and
+% disagreeing: fixed wins, and says so -- always printed, verbose or not, because two settings
+% that contradict each other are a mistake somebody wants to hear about.
+    if isempty(val) || ~isfield(spec, name); return; end
+    s = spec.(name);
+    if s.isFixed
+        if s.fixed ~= val
+            fprintf('%s: fixed.%s = %g overrides %s = %g.\n', who, name, s.fixed, optName, val);
+        end
+        return
+    end
+    s.fixed = val; s.isFixed = true; s.by = optName;
+    spec.(name) = s;
+end
+
+function specNotes(spec, who, verbose)
+% fixed beats start and limits for the same name; say so rather than ignore them silently.
+    if ~verbose; return; end
+    nm = fieldnames(spec);
+    for i = 1:numel(nm)
+        s = spec.(nm{i});
+        if s.isFixed && (s.hasStart || s.hasLimits)
+            fprintf('%s: %s is held at %g, so its start/limits are not used.\n', who, nm{i}, s.fixed);
+        end
+    end
+end
+
+function g = gridFor(g, s, lo, hi, isLog)
+%GRIDFOR One grid axis with the caller's settings applied.
+%
+% A held value or a start REPLACES the axis by that one value (clipped into the box), so the grid
+% searches only the other parameters. Limits keep the part of the axis inside the box, with the
+% box ends added by the clip; if that leaves fewer than three points the box sits off the default
+% axis, and the axis's point count is spread across the box instead. Nothing given: the axis comes
+% back untouched, which is what keeps a default fit bit for bit what it was.
+    if s.isFixed; g = s.fixed; return; end
+    if s.hasStart; g = min(max(s.start, lo), hi); return; end
+    if ~s.hasLimits; return; end
+    n0 = numel(g);
+    g = unique(min(max(g, lo), hi));
+    if numel(g) < 3 && isfinite(lo) && isfinite(hi) && hi > lo
+        if isLog && lo > 0
+            g = logspace(log10(lo), log10(hi), max(n0, 3));
+        else
+            g = linspace(lo, hi, max(n0, 3));
+        end
+    end
+end
+
+function tf = heldIn(o, name)
+% Was this searched parameter held by the caller? Two-component names follow the REPORTED order:
+% if the slots crossed, T1fast lives in slot 2.
+    tf = false;
+    if ~isfield(o, 'search'); return; end
+    nm = o.search.names;
+    if isfield(o.search, 'swapped') && o.search.swapped
+        nm = strrep(strrep(strrep(nm, 'T1fast', '#'), 'T1slow', 'T1fast'), '#', 'T1slow');
+    end
+    k = find(strcmp(nm, name), 1);
+    if ~isempty(k); tf = o.search.held(k); end
+end
+
+function s = pmTex(name, v, e, fv, fe, unit, held)
+% "name = v \pm e unit", or "name = v unit (fixed)" for a held value.
+    if held
+        s = sprintf(['%s = ' fv '%s (fixed)'], name, v, unit);
+    else
+        s = sprintf(['%s = ' fv ' \\pm ' fe '%s'], name, v, e, unit);
+    end
+end
+
+function r = prow(name, label, unit, value, err, lo, hi, start, fixed, settable, kind, note)
+% One row of out.params. Every row has every field, in this order.
+    r = struct('name', name, 'label', label, 'unit', unit, 'value', value, 'err', err, ...
+               'lo', lo, 'hi', hi, 'start', start, 'fixed', logical(fixed), ...
+               'settable', logical(settable), 'kind', kind, 'note', note);
+end
+
+function P = noParams()
+    P = struct('name', {}, 'label', {}, 'unit', {}, 'value', {}, 'err', {}, 'lo', {}, ...
+               'hi', {}, 'start', {}, 'fixed', {}, 'settable', {}, 'kind', {}, 'note', {});
+end
+
+function s = boundNote(v, lo, hi)
+% 'at lower bound' / 'at upper bound' when a fitted value sits within 1e-6, relative, of a side of
+% its box -- the box talking, not the data. A side at zero is judged against a thousandth of the
+% box width.
+    s = '';
+    if ~isfinite(v); return; end
+    if isfinite(lo) && abs(v - lo) <= 1e-6*boundScale(lo, lo, hi)
+        s = 'at lower bound';
+    elseif isfinite(hi) && abs(v - hi) <= 1e-6*boundScale(hi, lo, hi)
+        s = 'at upper bound';
+    end
+end
+
+function sc = boundScale(b, lo, hi)
+    sc = abs(b);
+    if sc == 0 && isfinite(hi - lo); sc = 1e-3*(hi - lo); end
+end
+
+function s = nlNote(v, lo, hi, held, by)
+% The note for a searched parameter: held (and by which option), or resting on a bound, or ''.
+    if held
+        s = 'fixed';
+        if ~isempty(by) && ~strcmp(by, 'fixed'); s = sprintf('fixed (%s)', by); end
+        return
+    end
+    s = boundNote(v, lo, hi);
+end
+
+function reportHeld(P)
+% The rows a reader must not mistake for measurements: the caller's held values, and fitted
+% values resting on a side of their box.
+    for i = 1:numel(P)
+        r = P(i);
+        if r.fixed
+            fprintf('  held        %s = %.6g %s  (%s: not fitted, no error bar)\n', ...
+                    r.name, r.value, r.unit, r.note);
+        elseif ~isempty(strfind(r.note, 'bound'))                         %#ok<STREMP>
+            fprintf('  *** %s = %.6g %s is %s of [%.4g, %.4g]: the box set it, not the data.\n', ...
+                    r.name, r.value, r.unit, r.note, r.lo, r.hi);
+        end
+    end
+end
+
 function s = yLabelOf(o, S)
     s = S.yLabel;
     if isfield(o.opts, 'yLabel') && ~isempty(o.opts.yLabel); s = o.opts.yLabel; end
@@ -1100,12 +1636,18 @@ function T = titleLines(o)
         T = {L1, L2, strjoin(b3, '     |     ')};
         return
     end
+    % A parameter the caller HELD says "(fixed)" where its error bar would be.
     if o.doubleUsed
-        L1 = sprintf('T_1 = %.4g \\pm %.3g \\mus (weighted mean of %.3g and %.3g)     contrast = %.3f \\pm %.3f %%', ...
-                     o.T1, o.T1Err, o.T1fast, o.T1slow, 100*o.contrast, 100*o.contrastErr);
+        fF = ''; fS = '';
+        if heldIn(o, 'T1fast'); fF = ' (fixed)'; end
+        if heldIn(o, 'T1slow'); fS = ' (fixed)'; end
+        L1 = sprintf('T_1 = %.4g \\pm %.3g \\mus (weighted mean of %.3g%s and %.3g%s)     contrast = %.3f \\pm %.3f %%', ...
+                     o.T1, o.T1Err, o.T1fast, fF, o.T1slow, fS, 100*o.contrast, 100*o.contrastErr);
+        if heldIn(o, 'weight'); L1 = [L1 sprintf('     w = %.2f (fixed)', o.weight)]; end
     else
-        L1 = sprintf('T_1 = %.4g \\pm %.3g \\mus     p = %.2f \\pm %.2f     contrast = %.3f \\pm %.3f %%', ...
-                     o.T1, o.T1Err, o.p, o.pErr, 100*o.contrast, 100*o.contrastErr);
+        L1 = [pmTex('T_1', o.T1, o.T1Err, '%.4g', '%.3g', ' \mus', heldIn(o, 'T1')) '     ' ...
+              pmTex('p', o.p, o.pErr, '%.2f', '%.2f', '', heldIn(o, 'p')) '     ' ...
+              sprintf('contrast = %.3f \\pm %.3f %%', 100*o.contrast, 100*o.contrastErr)];
     end
     b2 = {sprintf('rate = %.3g /\\mus', o.ratePerUs)};
     if ~o.doubleUsed; b2{end+1} = sprintf('area = %.3g \\mus', o.coherenceArea); end

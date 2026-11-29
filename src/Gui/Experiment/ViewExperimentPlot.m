@@ -45,6 +45,10 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         txtFitWhat
         fitControls         % struct array: the spec's control, plus its handle (h)
         popupAutoFit
+        cbShowData          % show: the data points, the fit, its envelopes (exp.plotShow)
+        cbShowFit
+        cbShowEnv
+        btnFitParams        % the parameter dialog (ExpFitParams): opt-in, nothing shown until asked
         txtFitResult
         btnFitCopy
         btnFitWorkspace
@@ -128,7 +132,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             fig.Heights = [-1, 42, 50, 36];
             obj.applyMainStyle();
 
-            obj.height = 640;
+            obj.height = 640 + obj.hasFitPanel * 30;    % the panel's Show row
             obj.width = max([wControls, 760 + obj.hasFitPanel * (obj.FIT_PANEL_WIDTH + 8)]);
 
             exp.addGraphicAxes(obj.vAxes); % So that experiment could plot on it
@@ -178,6 +182,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                 MainGuiStyle.paintButton(obj.btnClearFit, 'quiet');
                 MainGuiStyle.paintButton(obj.btnFitCopy, 'quiet');
                 MainGuiStyle.paintButton(obj.btnFitWorkspace, 'quiet');
+                MainGuiStyle.paintButton(obj.btnFitParams, 'quiet');
                 set(obj.txtFitWhat, 'FontSize', 9, 'ForegroundColor', C.ink3);
                 set(obj.txtFitResult, 'ForegroundColor', C.ink, 'BackgroundColor', C.surface);
                 set(obj.popupAutoFit, 'FontSize', 9, 'ForegroundColor', C.ink, 'BackgroundColor', C.field);
@@ -323,6 +328,36 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                             'autosave, so the saved file and its .png have the fit (a.autoFit).'], ...
                 'Callback', @(src, ~) obj.autoFitCallback(src));
             r.Widths = [105, -1];
+            heights(end+1) = 24;
+
+            % Show: data / fit / envelopes (a quick look at the fit alone, say), and the
+            % parameter dialog -- start values, limits, fixed values, the formula and every
+            % parameter with its error. It is opt-in: nothing of it shows until it is opened.
+            r = uix.HBox('Parent', box, 'Spacing', 2);
+            showTip = ['What the plot shows. A click on a legend entry hides or shows just that ' ...
+                       'trace (with its fit) or that envelope.'];
+            obj.cbShowData = uicontrol(obj.PROP_CHECKBOX{:}, 'FontSize', 9, 'Parent', r, ...
+                'String', 'Data', 'Value', 1, 'Tooltip', showTip, ...
+                'Callback', @(src, ~) obj.showCallback('data', src));
+            obj.cbShowFit = uicontrol(obj.PROP_CHECKBOX{:}, 'FontSize', 9, 'Parent', r, ...
+                'String', 'Fit', 'Value', 1, 'Tooltip', showTip, ...
+                'Callback', @(src, ~) obj.showCallback('fit', src));
+            widths = [52, 40];
+            if spec.hasEnvelopes
+                obj.cbShowEnv = uicontrol(obj.PROP_CHECKBOX{:}, 'FontSize', 9, 'Parent', r, ...
+                    'String', 'Envelopes', 'Value', 1, 'Tooltip', ...
+                    ['The fit''s envelopes: the decay, and the outline of the slower frequency ' ...
+                     '(Ramsey: the detuning or the hyperfine beat). ' showTip], ...
+                    'Callback', @(src, ~) obj.showCallback('envelopes', src));
+                widths(end+1) = 78;
+            end
+            uix.Empty('Parent', r);
+            obj.btnFitParams = uicontrol(obj.PROP_BUTTON_SMALL{:}, 'Parent', r, ...
+                'String', 'Parameters...', ...
+                'Tooltip', ['Every fitted parameter with its error, the model''s formula, and ' ...
+                            'start values, limits and fixed values for when a fit struggles.'], ...
+                'Callback', @(~, ~) ExpFitParams.open(obj.expName));
+            r.Widths = [widths, -1, 82];
             heights(end+1) = 24;
 
             obj.txtFitResult = uicontrol('Style', 'edit', 'Parent', box, 'Max', 2, 'Min', 0, ...
@@ -481,6 +516,17 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         function autoFitCallback(obj, src)
             exp = getObjByName(obj.expName);
             exp.autoFit = obj.AUTOFIT_VALUES{src.Value};
+        end
+
+        function showCallback(obj, what, src)
+            % Data / Fit / Envelopes: visibility only, nothing is refitted or redrawn.
+            exp = getObjByName(obj.expName);
+            show = exp.plotShow;
+            show.(what) = logical(src.Value);
+            if strcmp(what, 'envelopes'); show.hiddenEnv = {}; end    % all of them, again
+            if strcmp(what, 'data') && show.data; show.hidden = {}; end
+            exp.plotShow = show;
+            ExpFit.applyShow(exp.gAxes, show);
         end
 
         function copyFitCallback(obj)
@@ -674,7 +720,10 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             view = exp.currentView();
             rec = exp.fitOf(view);
             available = ExpFit.isAvailable(spec);
-            canFit = available && exp.canFit() && exp.currIter > 0;
+            % While running, Fit can be pressed before the first average is in: the fit then
+            % happens when that average ends (requestFit). It was greyed out until then,
+            % because the window refreshes as the run starts, before any average is counted.
+            canFit = available && exp.canFit() && (exp.currIter > 0 || exp.isRunning);
 
             % What a press of Fit will do
             if ~available
@@ -702,6 +751,26 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
 
             obj.syncFitControls(exp);
             obj.popupAutoFit.Value = max(1, find(strcmp(obj.AUTOFIT_VALUES, exp.autoFit), 1));
+            % The dialog's settings stay with the experiment, so a fixed value set last week
+            % still steers today's fit: the button says how many are set, in the pending colour.
+            [nSet, what] = ViewExperimentPlot.countUserSettings(exp.fitOptions);
+            if nSet > 0
+                set(obj.btnFitParams, 'String', sprintf('Params: %d set', nSet), ...
+                    'BackgroundColor', MainGuiStyle.col().pending, 'ForegroundColor', MainGuiStyle.col().pendingInk, ...
+                    'FontWeight', 'bold', 'Tooltip', ['Set in the parameter dialog, used by every fit: ' what]);
+            else
+                set(obj.btnFitParams, 'String', 'Parameters...', 'Tooltip', ...
+                    ['Every fitted parameter with its error, the model''s formula, and start values, ' ...
+                     'limits and fixed values for when a fit struggles.']);
+                MainGuiStyle.paintButton(obj.btnFitParams, 'quiet');
+            end
+            show = exp.plotShow;
+            obj.cbShowData.Value = double(show.data);
+            obj.cbShowFit.Value = double(show.fit);
+            if ~isempty(obj.cbShowEnv) && isvalid(obj.cbShowEnv)
+                obj.cbShowEnv.Value = double(show.envelopes);
+            end
+            ExpFitParams.refreshFor(obj.expName);   % the parameter dialog, if it is open
 
             % The results
             if ~isempty(exp.fitError)
@@ -749,6 +818,25 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
     end
 
     methods (Static, Access = private)
+        function [n, what] = countUserSettings(fo)
+            % start / limits / fixed entries and ESR line ticks set in the parameter dialog
+            n = 0; parts = {};
+            for k = {'fixed', 'start', 'limits'}
+                if isfield(fo, k{1}) && isstruct(fo.(k{1}))
+                    f = fieldnames(fo.(k{1}));
+                    n = n + numel(f);
+                    for j = 1:numel(f)
+                        parts{end+1} = sprintf('%s %s = %s', k{1}, f{j}, mat2str(fo.(k{1}).(f{j}), 4)); %#ok<AGROW>
+                    end
+                end
+            end
+            if isfield(fo, 'hyperfineLines') && ~isempty(fo.hyperfineLines)
+                n = n + numel(fo.hyperfineLines);
+                parts{end+1} = sprintf('hyperfine on lines %s', mat2str(fo.hyperfineLines));
+            end
+            what = strjoin(parts, ';  ');
+        end
+
         function s = duration(sec)
             if ~isfinite(sec); s = '?'; return; end
             sec = round(sec);

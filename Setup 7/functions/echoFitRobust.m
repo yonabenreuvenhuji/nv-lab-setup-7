@@ -257,6 +257,32 @@ function out = echoFitRobust(args)
 %   avgOutlierMad [4]       MAD cut on whole averages, applied ONCE
 %   plotIt [true], verbose [true], showResid [false], yLabel ['']
 %
+%   start, limits, fixed [struct()]   the caller's say over the SEARCHED parameters, for the
+%                           experiment window's parameter dialog; empty, the fit is exactly what it
+%                           was without them. Each is a struct of name -> value. Settable names,
+%                           and only these (anything else is an error naming them):
+%                             T2     us   the decay time
+%                             p           the stretch exponent
+%                             Trev   us   the revival period       } the comb's two nonlinear
+%                             wFrac       the revival width / Trev } parameters
+%                           The plateau, drift and amplitude are LINEAR -- solved exactly at every
+%                           trial, never searched -- so there is nothing to start or hold.
+%                           Trev and wFrac act on the comb's SEARCH; whether the comb is then used
+%                           is still the acceptance test's call (revivals = 'on' forces it), and
+%                           with revivals = 'off' they do nothing (a note says so).
+%     start   name -> seed, replacing the automatic one for that parameter only: the value
+%             replaces that parameter's grid axis (T2's log grid, p's list, the period scan, the
+%             width list), so the grid searches only the others. Clipped into the box.
+%     limits  name -> [lo hi], replacing the default box (T2 0.02..20 x span, p 0.5..4, Trev
+%             3*dt..0.98*max(t), wFrac 0.02..0.5); NaN in a slot keeps that side's default. The
+%             grids search inside it. lo > hi is an error.
+%     fixed   name -> value, HELD: out of the Nelder-Mead vector (the simplex is built in the
+%             free coordinates only), its Jacobian column out of the covariance so it does not
+%             inflate the others' errors, error NaN, and the report and title say "fixed".
+%             pFixed, revivalPeriodUs and revivalWidthFrac are the same requests as fixed.p,
+%             fixed.Trev and fixed.wFrac; given both and disagreeing, fixed wins with a printed
+%             note. fixed beats start and limits for the same name.
+%
 % ===================================================================
 % OUT
 % ===================================================================
@@ -285,6 +311,24 @@ function out = echoFitRobust(args)
 %   t, y, e, model, envelope, resid, weights, nDown, downIdx, downT, traces, labels
 %   spanUs, tUnits, tMin, tMax, nDropped, nyquistMHz, pointsPerRevival
 %   coeffError              [T2Err, contrastErr, pErr], for anything that indexes it
+%   revivalWidthFracErr     error on wFrac (Jacobian), NaN without the comb or when held
+%   plateauErr, ampErr, driftErr   per projection, from the full covariance
+%   search                  the searched vector [T2 p (Trev wFrac)] as the optimiser saw it:
+%                           names, box lo/hi, seed (the grid point the final polish started from),
+%                           held, and which option held it (by)
+%   params                  struct array, one row per reported parameter, headline first: name,
+%                           label (TeX), unit, value, err, lo, hi, start, fixed, settable, kind
+%                           ('nonlinear'|'linear'|'derived'), note. value == the out field it
+%                           mirrors (contrast is the FRACTION, as out.contrast). Linear rows are
+%                           per projection: plateau/amp/drift, suffixed 1 (|1>) and 0 (|0>) when
+%                           both are fitted. Built by echoParams; the window's dialog reads this.
+%   formula                 cell of plain-text lines: the model in the params' names
+%   envelopesAt             E = out.envelopesAt(tt): struct array name/hi/lo/style, one row per
+%                           projection (the rows out.curveAt returns). The lines drawIt draws:
+%                           with the comb, the monotone envelope and the plateau ('decay'); without
+%                           it, the plateau alone (hi = lo). Empty when the contrast is not
+%                           measured. See echoEnvelopesAt.
+%   curveAt, titleLines     the curves and the title the figure draws, for the experiment window
 
     % ================================================================
     % ONE STRUCT IN
@@ -295,7 +339,8 @@ function out = echoFitRobust(args)
         'pFixed', [], 'fitDrift', false, 'robust', true, ...
         'tMin', [], 'tMax', [], 'T1us', [], ...
         'nGridT2', 28, 'nGridRev', 240, 'avgOutlierMad', 4, ...
-        'plotIt', true, 'verbose', true, 'showResid', false, 'yLabel', '');
+        'plotIt', true, 'verbose', true, 'showResid', false, 'yLabel', '', ...
+        'start', struct(), 'limits', struct(), 'fixed', struct());
 
     if ~exist('args', 'var') || isempty(args); args = struct(); end
     if ~isstruct(args)
@@ -305,7 +350,32 @@ function out = echoFitRobust(args)
     end
     opts = withDefaults(args, DEFAULTS, 'echoFitRobust');
 
-    out = struct('ok', false, 'why', '', 'opts', opts);
+    % ---- start, limits, fixed: checked HERE, before any data is touched -----
+    % A misspelled name is an error on the first line rather than a plausible fit from the
+    % automatic seed. The three older options that already hold a parameter are folded into
+    % `fixed`, and then written back as the effective values into the fit's PRIVATE copy of the
+    % options -- every existing code path that reads opts.pFixed or opts.revivalPeriodUs then
+    % sees the one answer, and out.opts stays exactly what the caller passed.
+    spec = paramSpec(opts, {'T2', 'p', 'Trev', 'wFrac'}, echoValid(), 'echoFitRobust');
+    spec = mergeExisting(spec, 'p',     opts.pFixed,           'pFixed',           'echoFitRobust');
+    spec = mergeExisting(spec, 'Trev',  opts.revivalPeriodUs,  'revivalPeriodUs',  'echoFitRobust');
+    spec = mergeExisting(spec, 'wFrac', opts.revivalWidthFrac, 'revivalWidthFrac', 'echoFitRobust');
+    specNotes(spec, 'echoFitRobust', opts.verbose);
+    if strcmpi(opts.revivals, 'off') && opts.verbose
+        for nm = {'Trev', 'wFrac'}
+            s = spec.(nm{1});
+            if s.isFixed || s.hasStart || s.hasLimits
+                fprintf('echoFitRobust: %s settings do nothing with revivals = ''off''.\n', nm{1});
+            end
+        end
+    end
+    optsUser = opts;
+    opts.pFixed           = heldValue(spec.p);
+    opts.revivalPeriodUs  = heldValue(spec.Trev);
+    opts.revivalWidthFrac = heldValue(spec.wFrac);
+    opts.spec_ = spec;
+
+    out = struct('ok', false, 'why', '', 'opts', optsUser);
     Exp = opts.exp;
     fromVectors = isempty(Exp);
     tUnits = 'total evolution';
@@ -408,6 +478,7 @@ function out = echoFitRobust(args)
 
     mono = fitMonotone(t, Y, w0, span, opts, nLin, fitP, pFix);
     P = mono.P; useRev = false; rev = [];
+    seedP = [mono.grid.T2, mono.grid.p];     % the grid point the final polish chain started from
 
     % ================================================================
     % DO THE REVIVALS EARN THEIR PLACE?
@@ -472,7 +543,7 @@ function out = echoFitRobust(args)
                                         '(needs 4) -- it is not sampled'], test.pointsOnPeak, tPk);
             end
             if isempty(fails) || forceRev
-                useRev = true; P = rev.P;
+                useRev = true; P = rev.P; seedP = rev.grid.P;
                 test.accepted = true;
                 if ~isempty(fails)
                     test.failed = ['FORCED ON by revivals = ''on'' despite: ' strjoin(fails, '; ')];
@@ -503,11 +574,11 @@ function out = echoFitRobust(args)
             nDown = numel(downIdx);
             w = w0 .* max(bw, 1e-3);
             if useRev
-                P = nelderMead(@(Q) chiOf(Q, t, Y, w, nLin, true), P, ...
-                               revBounds(span, dt, fitP, pFix, opts, max(t)));
+                P = nelderMeadFree(@(Q) chiOf(Q, t, Y, w, nLin, true), P, ...
+                                   revBounds(span, dt, fitP, pFix, opts, max(t)));
             else
                 mono = fitMonotone(t, Y, w, span, opts, nLin, fitP, pFix);
-                P = mono.P;
+                P = mono.P; seedP = [mono.grid.T2, mono.grid.p];
             end
         end
     end
@@ -562,8 +633,17 @@ function out = echoFitRobust(args)
     o.contrast = abs(o.amp(1)) / max(abs(o.plateau(1)), eps);
 
     % ---- errors: Jacobian over the FULL parameter set, plus profiles ------
-    [err, cov] = paramErrors(P, lin, t, Y, w, nLin, useRev, fitP, chi2);
-    B = bounds(span, dt, fitP, useRev, opts.pFixed, max(t));
+    % B is the box the final polish searched -- the caller's limits and held values included --
+    % so a held parameter has a zero-width row: paramErrors drops its column, profileError
+    % returns NaN for it, and nothing reports an error bar on a value nobody fitted. (The old
+    % plain bounds() here left out the revival-period pin, so a held period got a profile error.)
+    if useRev
+        B = revBounds(span, dt, fitP, pFix, opts, max(t));
+    else
+        B = monoBox(span, fitP, pFix, opts);
+    end
+    held = (B(:,1) == B(:,2))';
+    [err, cov] = paramErrors(P, lin, t, Y, w, nLin, useRev, held, chi2);
     prof = struct();
     prof.T2 = profileError(1, P, t, Y, w, nLin, useRev, B);
     prof.p  = NaN; if fitP; prof.p = profileError(2, P, t, Y, w, nLin, useRev, B); end
@@ -575,6 +655,15 @@ function out = echoFitRobust(args)
     if useRev; o.revivalPeriodErr = pickErr(err.Trev, prof.Trev, span); end
     o.contrastErr = err.contrast;
     o.profileErr = prof; o.cov = cov;
+    o.revivalWidthFracErr = NaN;
+    if useRev; o.revivalWidthFracErr = pickErr(err.wFrac, NaN, 0.5); end
+    o.plateauErr = err.lin(:, 1)'; o.ampErr = err.lin(:, end)';
+    o.driftErr = nan(1, nT); if opts.fitDrift; o.driftErr = err.lin(:, 2)'; end
+    nmAll = {'T2', 'p', 'Trev', 'wFrac'};
+    by = cell(1, numel(P));
+    for k = 1:numel(P); by{k} = spec.(nmAll{k}).by; end
+    o.search = struct('names', {nmAll(1:numel(P))}, 'lo', B(:,1)', 'hi', B(:,2)', ...
+                      'seed', clip(seedP, B), 'held', held, 'by', {by});
 
     % ---- derived, and the things that decide whether to believe it --------
     o.coherenceArea = o.T2 * gamma(1 + 1/max(o.p, 0.05));
@@ -633,13 +722,24 @@ function out = echoFitRobust(args)
     o.ok = true; o.why = '';
     o.coeffError = [o.T2Err, o.contrastErr, o.pErr];
 
-    out = o; out.opts = opts;
+    out = o; out.opts = optsUser;
     if ~isempty(pullInfo); out.pull = pullInfo; end
 
     % For the experiment window (ExpFit): the curves the figure draws (one row per
     % projection) and the figure's title, so the window shows the same fit as this figure.
     oc = out; oc.opts.exp = [];
     out.curveAt = @(tt) echoCurveAt(oc, tt);
+    % The envelope lines drawIt draws, as data, from the same copy -- see echoEnvelopesAt.
+    out.envelopesAt = @(tt) echoEnvelopesAt(oc, tt);
+    % The parameter table and the model in words, for the window's dialog. Wrapped like the
+    % title: a bug here must not cost the fit, but it must not be silent either.
+    try
+        out.params = echoParams(out);
+        out.formula = echoFormula(out);
+    catch err
+        fprintf('echoFitRobust: could not build out.params / out.formula (%s)\n', err.message);
+        out.params = noParams(); out.formula = {};
+    end
     try; out.titleLines = titleLines(out); catch; out.titleLines = {}; end
 
     if opts.verbose;  report(out);  end
@@ -650,6 +750,55 @@ function M = echoCurveAt(o, tt)
 % The fitted model at any t, one row per projection -- what drawIt draws.
     nLin = 2 + double(o.opts.fitDrift);
     M = modelOf(paramVec(o), reshape(tt, 1, []), linFromModel(o), nLin, o.revivalsUsed);
+end
+
+function E = echoEnvelopesAt(o, tt)
+%ECHOENVELOPESAT The envelope lines drawIt draws, as data: E(k).name, .hi, .lo (one row per
+%projection -- the rows echoCurveAt returns -- and numel(tt) columns) and .style for fitStyle.
+%
+% WITH the comb: the MONOTONE envelope (envelopeOf: plateau + amp*exp(-(t/T2)^p), the comb taken
+% out) and the plateau, as one 'decay' band. The ink curve dives into every collapse; this is the
+% curve T2 actually describes, it passes through the revival extrema, and the collapses fall to
+% the plateau -- so the band between them is where the comb lives.
+%
+% WITHOUT the comb the envelope IS the fit, and drawing it would put a dashed line exactly under
+% the ink one. What drawIt draws then is the PLATEAU, and so that is what comes back: one element
+% with hi = lo = the plateau, so the window can draw the same line.
+%
+% hi is the larger of the two at each t and lo the smaller: on the |1> projection the amplitude is
+% negative and the envelope runs BELOW its plateau.
+%
+% NOTHING when the coherence is not measured (contrastErr not under half the contrast): the
+% amplitude is then whatever the noise allowed, and a confident decay drawn from it is fiction.
+    E = struct('name', {}, 'hi', {}, 'lo', {}, 'style', {});
+    if ~(isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast); return; end
+    tt = reshape(tt, 1, []);
+    nLin = 2 + double(o.opts.fitDrift);
+    lin = linFromModel(o);
+    plat = zeros(o.traces, numel(tt));
+    for i = 1:o.traces
+        plat(i,:) = lin(i,1) + eitherNum(o.opts.fitDrift, lin(i,2), 0)*tt;
+    end
+    % Name WHOSE plateau. Each projection has its own -- they are properties of a readout window,
+    % not of the spin -- and with two traces both are drawn.
+    if o.traces > 1
+        whose = sprintf(' (%s and %s)', o.labels{1}, o.labels{2}); plural = 's';
+    else
+        whose = ''; plural = '';
+    end
+    if o.revivalsUsed
+        Ed = envelopeOf(paramVec(o), tt, lin, nLin);
+        E(end+1) = struct('name', sprintf('envelope%s and plateau%s%s, T_2 = %.3g \\mus', ...
+                                          plural, plural, whose, o.T2), ...
+                          'hi', max(Ed, plat), 'lo', min(Ed, plat), 'style', 'decay');
+    else
+        if o.traces > 1
+            nm = sprintf('plateaus = %.4f (%s), %.4f (%s)', lin(1,1), o.labels{1}, lin(2,1), o.labels{2});
+        else
+            nm = sprintf('plateau = %.4f', lin(1,1));
+        end
+        E(end+1) = struct('name', nm, 'hi', plat, 'lo', plat, 'style', 'decay');
+    end
 end
 
 % ======================================================================
@@ -782,8 +931,15 @@ function mono = fitMonotone(t, Y, w, span, opts, nLin, fitP, pFix)
 % and a linear grid wastes almost all its points at the long end where the model barely moves.
 % p is gridded over the four values anyone would fix it at, which is enough of a seed for the
 % polish to find the rest.
+%
+% The caller's start, limits and fixed values (opts.spec_) act here as everywhere: a start or a
+% held value replaces that parameter's grid axis by the one value, limits keep the axis inside
+% the box, and the polish searches the same box with the held coordinates taken out.
     T2Grid = logspace(log10(0.04*span), log10(8*span), max(opts.nGridT2, 8));
     if fitP; pGrid = [0.8 1 1.5 2 2.5 3 3.5]; else; pGrid = pFix; end
+    B = monoBox(span, fitP, pFix, opts);
+    T2Grid = gridFor(T2Grid, opts.spec_.T2, B(1,1), B(1,2), true);
+    if fitP; pGrid = gridFor(pGrid, opts.spec_.p, B(2,1), B(2,2), false); end
     best = struct('chi2', Inf, 'T2', T2Grid(1), 'p', pGrid(1));
     for iP = 1:numel(pGrid)
         for iT = 1:numel(T2Grid)
@@ -794,9 +950,14 @@ function mono = fitMonotone(t, Y, w, span, opts, nLin, fitP, pFix)
         end
     end
     P0 = [best.T2, best.p];
-    B = bounds(span, NaN, fitP, false, pFix);
-    P = nelderMead(@(Q) chiOf(Q, t, Y, w, nLin, false), P0, B);
+    P = nelderMeadFree(@(Q) chiOf(Q, t, Y, w, nLin, false), P0, B);
     mono = struct('P', P, 'grid', best);
+end
+
+function B = monoBox(span, fitP, pFix, opts)
+% The monotone model's box: bounds() for [T2, p], with the caller's limits and held values over it.
+    B = bounds(span, NaN, fitP, false, pFix);
+    B = userBox(B, opts.spec_, {'T2', 'p'}, 'echoFitRobust');
 end
 
 function rev = fitRevival(t, Y, w, span, dt, opts, nLin, P0mono, fitP, pFix)
@@ -846,19 +1007,29 @@ function rev = fitRevival(t, Y, w, span, dt, opts, nLin, P0mono, fitP, pFix)
     hiT = 0.98*max(t);
     if ~isfinite(loT) || loT >= hiT; return; end
 
+    % The caller's settings (opts.spec_; a held period or width is already in
+    % opts.revivalPeriodUs / opts.revivalWidthFrac): a start replaces that axis by its one value,
+    % limits keep the axis inside the box. B is the polish's box, so the grid cannot hand the
+    % polish a seed outside it.
+    sp = opts.spec_;
+    B = revBounds(span, dt, fitP, pFix, opts, max(t));
     if ~isempty(opts.revivalPeriodUs)
         Tgrid = opts.revivalPeriodUs;
     else
         Tgrid = linspace(loT, hiT, max(opts.nGridRev, 40));
+        Tgrid = gridFor(Tgrid, sp.Trev, B(3,1), B(3,2), false);
     end
     if ~isempty(opts.revivalWidthFrac)
         wGrid = opts.revivalWidthFrac;
     else
         wGrid = [0.06 0.12 0.20 0.30];
+        wGrid = gridFor(wGrid, sp.wFrac, B(4,1), B(4,2), false);
     end
     T2Grid = logspace(log10(0.05*span), log10(10*span), max(opts.nGridT2, 8));
+    T2Grid = gridFor(T2Grid, sp.T2, B(1,1), B(1,2), true);
     probe  = T2Grid(unique(max(1, round([0.25 0.55 0.85]*numel(T2Grid)))));
     pUse   = P0mono(2); if ~fitP; pUse = pFix; end
+    if fitP && sp.p.hasStart; pUse = clipOne(sp.p.start, B(2,:)); end
 
     % ---- stage 1: period and width, at a few spread T2 -------------------
     best = struct('chi2', Inf, 'P', []);
@@ -884,8 +1055,7 @@ function rev = fitRevival(t, Y, w, span, dt, opts, nLin, P0mono, fitP, pFix)
     end
 
     % ---- stage 3: polish all four ----------------------------------------
-    B = revBounds(span, dt, fitP, pFix, opts, max(t));
-    P = nelderMead(@(Q) chiOf(Q, t, Y, w, nLin, true), best.P, B);
+    P = nelderMeadFree(@(Q) chiOf(Q, t, Y, w, nLin, true), best.P, B);
     rev = struct('P', P, 'grid', best);
 end
 
@@ -915,9 +1085,13 @@ function B = revBounds(span, dt, fitP, pFix, opts, tMax)
 % robust refit, which built its own plain bounds() and let Nelder-Mead walk the period off
 % again. Handing revivalPeriodUs = 105 produced a fitted period of 70.8 -- the option looked
 % like it did nothing. One function, called from both places, cannot drift like that.
+%
+% The caller's limits and held values go over it here for the same reason, and it is also the
+% box the errors are computed against, so the search and the error bars agree on what was held.
     B = bounds(span, dt, fitP, true, pFix, tMax);
     if ~isempty(opts.revivalPeriodUs);  B(3,:) = opts.revivalPeriodUs  * [1 1]; end
     if ~isempty(opts.revivalWidthFrac); B(4,:) = opts.revivalWidthFrac * [1 1]; end
+    B = userBox(B, opts.spec_, {'T2', 'p', 'Trev', 'wFrac'}, 'echoFitRobust');
 end
 
 function B = bounds(span, dt, fitP, useRev, pFix, tMax)
@@ -1031,7 +1205,7 @@ end
 % ERRORS
 % ======================================================================
 
-function [err, C] = paramErrors(P, lin, t, Y, w, nLin, useRev, fitP, chi2)
+function [err, C] = paramErrors(P, lin, t, Y, w, nLin, useRev, held, chi2)
 % Numerical Jacobian over the FULL parameter vector -- the nonlinear ones AND every linear one
 % -- then C = inv(J'WJ), Birge scaled by the reduced chi2 where that exceeds 1.
 %
@@ -1040,7 +1214,11 @@ function [err, C] = paramErrors(P, lin, t, Y, w, nLin, useRev, fitP, chi2)
 % against the amplitude and against the plateau, because a smaller amplitude with a longer T2
 % describes almost the same curve. An error bar computed over T2 and p alone comes out far too
 % small -- which is exactly the shape of mistake that makes a fit look better than it is.
-    err = struct('T2', NaN, 'p', NaN, 'Trev', NaN, 'wFrac', NaN, 'contrast', NaN);
+%
+% `held` marks the nonlinear parameters held by the caller (a zero-width box: pFixed, a held
+% period or width, anything in opts.fixed). They are dropped from the inversion below and carry
+% NO variance in the propagation -- see gCg.
+    err = struct('T2', NaN, 'p', NaN, 'Trev', NaN, 'wFrac', NaN, 'contrast', NaN, 'lin', []);
     C = [];
     nT = size(Y, 1); nP = numel(P);
     theta = [P(:); reshape(lin', [], 1)];
@@ -1061,11 +1239,13 @@ function [err, C] = paramErrors(P, lin, t, Y, w, nLin, useRev, fitP, chi2)
     % error instead, below, which is the right tool at a bound.
     sc = sqrt(sum((J.^2) .* wv, 1));
     good = sc > 1e-9 * max(sc);
-    % A FIXED p is not a free direction, and leaving it in the inversion would hand its
+    % A HELD parameter is not a free direction, and leaving it in the inversion would hand its
     % variance to T2 -- which is the wrong sign of error: fixing a parameter should make the
-    % others' error bars SMALLER, not larger. The model still depends on p, so its Jacobian
-    % column is perfectly well conditioned and nothing else would have dropped it.
-    if ~fitP && nP >= 2; good(2) = false; end
+    % others' error bars SMALLER, not larger. The model still depends on it, so its Jacobian
+    % column is perfectly well conditioned and nothing else would have dropped it. (This was
+    % `~fitP -> drop p`; a held revival period used to stay in, and inflate T2's error.)
+    heldTheta = [reshape(logical(held), 1, []), false(1, nTot - nP)];
+    good = good & ~heldTheta;
     s = nan(nTot, 1);
     if any(good)
         Jk = J(:, good);
@@ -1077,21 +1257,46 @@ function [err, C] = paramErrors(P, lin, t, Y, w, nLin, useRev, fitP, chi2)
         end
     end
     err.T2 = s(1);
-    if fitP; err.p = s(2); end
+    if ~held(2); err.p = s(2); end
     if useRev && nP >= 4; err.Trev = s(3); err.wFrac = s(4); end
+    err.lin = reshape(s(nP+1:end), nLin, nT)';           % one row per projection
 
-    % contrast = |a|/|plateau| for trace 1: propagate through that.
+    % contrast = |a|/|plateau| for trace 1: propagate through that. gCg answers NaN rather than
+    % throwing when the inversion failed (C = []), and only when a direction it cannot account
+    % for actually enters the contrast.
     i0 = nP;
     c0 = lin(1,1); a = lin(1,end);
     if abs(c0) > 0 && ~isempty(C)
         g = zeros(1, nTot);
         g(i0+1)    = -abs(a)/c0^2 * sign(c0);
         g(i0+nLin) =  sign(a)/abs(c0);
-        if all(isfinite(C(:))) || any(isfinite(C(:)))
-            Cg = C; Cg(~isfinite(Cg)) = 0;
-            err.contrast = sqrt(abs(g * Cg * g'));
-        end
+        err.contrast = sqrt(abs(gCg(g, C, heldTheta)));
     end
+end
+
+function v = gCg(g, C, held)
+%GCG g*C*g' for an error propagation, honest about a partially dropped covariance.
+%
+% C comes back with NaN rows and columns for every direction paramErrors dropped: a held
+% parameter, or one the data does not constrain. The propagation used to zero every non-finite
+% entry, which is right for a direction g does not touch and wrong for one it does -- an
+% unconstrained direction that enters the derived quantity makes its error UNKNOWN, not zero. So:
+%   held directions carry no variance (zeroed: the caller fixed them, they are not uncertain);
+%   dropped directions outside g's support are irrelevant (zeroed, as before);
+%   a dropped direction INSIDE the support makes the answer NaN.
+% An empty C -- the inversion failed -- is NaN as well: `g * C * g'` with C = [] is the
+% "Incorrect dimensions for matrix multiplication" crash ramseyFitRobust had near zero detuning.
+% With nothing held and nothing dropped this is the old arithmetic exactly.
+    v = NaN;
+    if isempty(C) || size(C, 1) ~= numel(g) || size(C, 2) ~= numel(g); return; end
+    Cg = C;
+    if nargin >= 3 && any(held)
+        Cg(held, :) = 0; Cg(:, held) = 0;
+    end
+    sup = g ~= 0;
+    if any(reshape(~isfinite(Cg(sup, sup)), [], 1)); return; end
+    Cg(~isfinite(Cg)) = 0;
+    v = g * Cg * g';
 end
 
 function e = pickErr(jac, prof, range)
@@ -1335,8 +1540,12 @@ function report(o)
             eitherText(o.revivalsUsed, ' x 13-C revival comb', ''), o.traces, ...
             eitherText(o.traces > 1, ' fitted jointly', ''), o.tUnits);
 
-    fprintf('\n  T2          %8.3f +/- %.3f us\n', o.T2, o.T2Err);
-    if ~isfinite(o.T2Err)
+    if heldIn(o, 'T2')
+        fprintf('\n  T2          %8.3f us        FIXED by the caller, not fitted\n', o.T2);
+    else
+        fprintf('\n  T2          %8.3f +/- %.3f us\n', o.T2, o.T2Err);
+    end
+    if ~isfinite(o.T2Err) && ~heldIn(o, 'T2')
         fprintf(['              *** NO ERROR BAR. Both the Jacobian and the profile scan came\n' ...
                  '              back either non-finite or wider than half the search range, and\n' ...
                  '              an "error" that big is a degenerate direction rather than an\n' ...
@@ -1374,14 +1583,23 @@ function report(o)
 
     % ---- revivals ---------------------------------------------------------
     if o.revivalsUsed
-        fprintf('\n  revivals    period %.3f +/- %.3f us, width %.3f us (w/T = %.2f)\n', ...
-                o.revivalPeriodUs, o.revivalPeriodErr, o.revivalWidthUs, o.revivalWidthFrac);
+        if heldIn(o, 'Trev')
+            fprintf('\n  revivals    period %.3f us (FIXED), width %.3f us (w/T = %.2f)\n', ...
+                    o.revivalPeriodUs, o.revivalWidthUs, o.revivalWidthFrac);
+        else
+            fprintf('\n  revivals    period %.3f +/- %.3f us, width %.3f us (w/T = %.2f)\n', ...
+                    o.revivalPeriodUs, o.revivalPeriodErr, o.revivalWidthUs, o.revivalWidthFrac);
+        end
         fprintf(['              implies 13-C Larmor %.4f MHz, i.e. B = %.1f G. That is a CHECK,\n' ...
                  '              not a measurement: compare it against the coil setting. Half or\n' ...
                  '              twice the field you set means the total-time-to-per-arm factor\n' ...
                  '              (2*cycles = %d) is wrong for this sequence -- the PERIOD above is\n' ...
                  '              still what was measured, and T2 does not depend on the factor.\n'], ...
                 o.larmorMHz, o.fieldGauss, 2*o.cycles);
+        if heldIn(o, 'Trev')
+            fprintf(['              *** the PERIOD WAS HELD by the caller, so the Larmor frequency and\n' ...
+                     '              the field above restate that choice rather than measure anything.\n']);
+        end
         fprintf('              %d revival(s) in the sweep, %.1f points per period, %d on the last peak\n', ...
                 o.revivalsVisible, o.pointsPerRevival, o.revivalTest.pointsOnPeak);
         if o.pointsPerRevival < 6
@@ -1503,6 +1721,12 @@ function report(o)
                      '              windows may not be doing what the class documents.\n']);
         end
     end
+    % The caller's held values, and anything resting on a side of its box: neither is a
+    % measurement, and a value on its own bound is the box talking.
+    if isfield(o, 'params') && any([o.params.fixed] | ~cellfun(@isempty, strfind({o.params.note}, 'bound')))
+        fprintf('\n');
+        reportHeld(o.params);
+    end
     fprintf('\n');
 end
 
@@ -1566,20 +1790,20 @@ function drawIt(o)
     % because then the amplitude is whatever the noise allowed and an "envelope" is a
     % confident-looking decay drawn from a number that means nothing. A clipped fiction is
     % still a fiction.
-    if isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast
-        plat = lin(1,1) + eitherNum(o.opts.fitDrift, lin(1,2), 0)*td;
-        % Name WHOSE plateau when there are two of them. Each projection has its own -- they
-        % are properties of a readout window, not of the spin -- and an unlabelled dashed line
-        % sitting between two traces invites the reading that it belongs to both.
-        who = '';
-        if o.traces > 1; who = sprintf(' (%s)', o.labels{1}); end
-        if o.revivalsUsed
-            H(end+1) = S.envelope(axM, td, Ed(1,:), plat);
-            L{end+1} = sprintf('envelope and plateau%s, T_2 = %.3g \\mus', who, o.T2);
-        else
-            H(end+1) = S.envelope(axM, td, plat);
-            L{end+1} = sprintf('plateau%s = %.4f', who, lin(1,1));
+    %
+    % The lines come from echoEnvelopesAt -- the function the experiment window calls -- so the
+    % figure and the window cannot disagree about which lines exist. That draws them for EVERY
+    % projection; this figure used to draw the |1> projection's only, labelled as such.
+    Env = echoEnvelopesAt(o, td);
+    envVals = [];
+    for k = 1:numel(Env)
+        for i = 1:size(Env(k).hi, 1)
+            lo = Env(k).lo(i,:);
+            if isequal(lo, Env(k).hi(i,:)); lo = []; end           % a plateau: one line
+            h = S.envelope(axM, td, Env(k).hi(i,:), lo, Env(k).style);
+            if i == 1; H(end+1) = h; L{end+1} = Env(k).name; end           %#ok<AGROW>
         end
+        envVals = [envVals; Env(k).hi(:); Env(k).lo(:)];                    %#ok<AGROW>
     end
     % Revival positions, so the period can be checked by eye against the data rather than
     % taken on trust from the number in the title.
@@ -1607,7 +1831,7 @@ function drawIt(o)
     % data range rather than outside it, so it does not stretch the axis, but the two or three
     % that do sit outside would flatten a 1% decay into a band.
     keepMask = true(1, numel(o.t)); keepMask(o.downIdx) = false;
-    S.focus(axM, [Md(:); Ed(1,:)'; reshape(o.y(:, keepMask), [], 1)]);
+    S.focus(axM, [Md(:); Ed(1,:)'; reshape(o.y(:, keepMask), [], 1); envVals]);
     S.tight(axM, o.t); S.headroom(axM, 0.30);
     S.legend(axM, H, L);
     S.title(axM, titleLines(o));
@@ -1666,13 +1890,19 @@ function T = titleLines(o)
 %
 % Reading down the three lines is then reading the fit in the order you should: what it says,
 % what shape it is, and whether any of it holds up.
-    L1 = sprintf('T_2 = %.4g \\pm %.3g \\mus     p = %.2f \\pm %.2f     contrast = %.3f \\pm %.3f %%', ...
-                 o.T2, o.T2Err, o.p, o.pErr, 100*o.contrast, 100*o.contrastErr);
+%
+% A parameter the caller HELD says "(fixed)" where its error bar would be: a value somebody chose
+% must not be read as one the data chose.
+    L1 = [pmTex('T_2', o.T2, o.T2Err, '%.4g', '%.3g', ' \mus', heldIn(o, 'T2')) '     ' ...
+          pmTex('p', o.p, o.pErr, '%.2f', '%.2f', '', heldIn(o, 'p')) '     ' ...
+          sprintf('contrast = %.3f \\pm %.3f %%', 100*o.contrast, 100*o.contrastErr)];
 
     b2 = {};
     if o.revivalsUsed
-        b2{end+1} = sprintf('revivals %.4g \\mus \\rightarrow %.1f G', ...
-                            o.revivalPeriodUs, o.fieldGauss);
+        fx = ''; if heldIn(o, 'Trev'); fx = ' (fixed)'; end
+        b2{end+1} = sprintf('revivals %.4g \\mus%s \\rightarrow %.1f G', ...
+                            o.revivalPeriodUs, fx, o.fieldGauss);
+        if heldIn(o, 'wFrac'); b2{end+1} = sprintf('w/T_{rev} = %.3g (fixed)', o.revivalWidthFrac); end
     elseif o.revivalTest.tried
         b2{end+1} = 'no revivals';
     end
@@ -1719,6 +1949,361 @@ end
 function P = paramVec(o)
     P = [o.T2, o.p];
     if o.revivalsUsed; P = [P, o.revivalPeriodUs, o.revivalWidthFrac]; end
+end
+
+% ======================================================================
+% THE PARAMETER TABLE AND THE FORMULA, for the experiment window
+% ======================================================================
+
+function P = echoParams(o)
+%ECHOPARAMS One row per reported parameter, headline first, every row with every field.
+%
+% The searched parameters (T2, p, and Trev, wFrac when the comb is in the model) carry the box the
+% final polish searched, the grid point it started from, and whether they were held. The linear
+% ones -- plateau, drift and amplitude per projection -- and the derived ones carry NaN there and
+% settable = false. Every value is the out field it mirrors, unchanged.
+%
+% Rows for Trev and wFrac appear only when the comb was USED: a refused comb's period is not a
+% parameter of the model that was reported.
+    s = o.search;
+    P = noParams();
+    P(end+1) = prow('T2', 'T_2', 'us', o.T2, o.T2Err, s.lo(1), s.hi(1), s.seed(1), s.held(1), ...
+                    true, 'nonlinear', nlNote(o.T2, s.lo(1), s.hi(1), s.held(1), s.by{1}));
+    P(end+1) = prow('p', 'p', '', o.p, o.pErr, s.lo(2), s.hi(2), s.seed(2), s.held(2), ...
+                    true, 'nonlinear', nlNote(o.p, s.lo(2), s.hi(2), s.held(2), s.by{2}));
+    P(end+1) = prow('contrast', 'contrast', '', o.contrast, o.contrastErr, NaN, NaN, NaN, ...
+                    false, false, 'derived', sprintf('|amp|/|plateau| of %s at t = 0 (peak to plateau), a fraction', ...
+                                                     strrep(o.labels{1}, '\rangle', '>')));
+    P(end+1) = prow('coherenceArea', 'T_2\Gamma(1+1/p)', 'us', o.coherenceArea, NaN, NaN, NaN, ...
+                    NaN, false, false, 'derived', 'T2*gamma(1+1/p): compare this across runs when p moves');
+    if o.revivalsUsed
+        P(end+1) = prow('Trev', 'T_{rev}', 'us', o.revivalPeriodUs, o.revivalPeriodErr, ...
+                        s.lo(3), s.hi(3), s.seed(3), s.held(3), true, 'nonlinear', ...
+                        nlNote(o.revivalPeriodUs, s.lo(3), s.hi(3), s.held(3), s.by{3}));
+        P(end+1) = prow('wFrac', 'w/T_{rev}', '', o.revivalWidthFrac, o.revivalWidthFracErr, ...
+                        s.lo(4), s.hi(4), s.seed(4), s.held(4), true, 'nonlinear', ...
+                        nlNote(o.revivalWidthFrac, s.lo(4), s.hi(4), s.held(4), s.by{4}));
+        rel = o.revivalPeriodErr / max(o.revivalPeriodUs, eps);
+        P(end+1) = prow('revivalWidthUs', 'w', 'us', o.revivalWidthUs, NaN, NaN, NaN, NaN, ...
+                        false, false, 'derived', 'wFrac*Trev');
+        P(end+1) = prow('larmorMHz', 'f_{Larmor}', 'MHz', o.larmorMHz, rel*o.larmorMHz, NaN, NaN, ...
+                        NaN, false, false, 'derived', 'implied 13-C Larmor frequency: a CHECK, not a measurement');
+        P(end+1) = prow('fieldGauss', 'B', 'G', o.fieldGauss, rel*o.fieldGauss, NaN, NaN, NaN, ...
+                        false, false, 'derived', 'implied field: a CHECK against the coil setting');
+    end
+    for i = 1:o.traces
+        sfx = projSuffix(o, i);
+        who = sprintf('%s projection', strrep(o.labels{i}, '\rangle', '>'));
+        lab = o.labels{i};
+        P(end+1) = prow(['plateau' sfx], ['c_0 ' lab], '', o.plateau(i), o.plateauErr(i), ...
+                        NaN, NaN, NaN, false, false, 'linear', who);                   %#ok<AGROW>
+        if o.opts.fitDrift
+            P(end+1) = prow(['drift' sfx], ['c_1 ' lab], '1/us', o.drift(i), o.driftErr(i), ...
+                            NaN, NaN, NaN, false, false, 'linear', who);               %#ok<AGROW>
+        end
+        P(end+1) = prow(['amp' sfx], ['a ' lab], '', o.amp(i), o.ampErr(i), NaN, NaN, NaN, ...
+                        false, false, 'linear', [who ', coherence amplitude at t = 0, signed']); %#ok<AGROW>
+    end
+    if o.traces == 2
+        P(end+1) = prow('ampRatio', 'a_0/a_1', '', o.ampRatio, NaN, NaN, NaN, NaN, false, false, ...
+                        'derived', 'should be -1');
+    end
+    if isfinite(o.T2overTwoT1)
+        P(end+1) = prow('T2overTwoT1', 'T_2/2T_1', '', o.T2overTwoT1, NaN, NaN, NaN, NaN, ...
+                        false, false, 'derived', 'at or above 0.8, the echo is measuring T1');
+    end
+end
+
+function sfx = projSuffix(o, i)
+% '' with one projection; '1' for |1> and '0' for |0> with two.
+    sfx = '';
+    if o.traces < 2; return; end
+    if ~isempty(strfind(o.labels{i}, '|0'))                                 %#ok<STREMP>
+        sfx = '0';
+    else
+        sfx = '1';
+    end
+end
+
+function F = echoFormula(o)
+%ECHOFORMULA The model in plain text, in the parameter table's names.
+    D = 'exp(-(t/T2)^p)';
+    if o.revivalsUsed; D = [D ' * R(t)']; end
+    F = {};
+    for i = 1:o.traces
+        sfx = projSuffix(o, i);
+        dr = ''; if o.opts.fitDrift; dr = sprintf(' + drift%s*t', sfx); end
+        F{end+1} = sprintf('y%s(t) = plateau%s%s + amp%s * %s    (%s projection)', sfx, sfx, dr, ...
+                           sfx, D, strrep(o.labels{i}, '\rangle', '>'));             %#ok<AGROW>
+    end
+    if o.traces == 2
+        F{end+1} = sprintf('T2, p%s are shared by both projections; the plateau, amp%s are per projection', ...
+                           eitherText(o.revivalsUsed, ', Trev, wFrac', ''), ...
+                           eitherText(o.opts.fitDrift, ' and drift', ''));
+    end
+    if o.revivalsUsed
+        F{end+1} = ['R(t) = SUM_n exp(-((t - n*Trev)/(wFrac*Trev))^2) / SUM_n exp(-(n*Trev/(wFrac*Trev))^2), ' ...
+                    'n = 0 .. floor(max(t)/Trev) + 2, so R(0) = 1'];
+    end
+    F{end+1} = sprintf('t = %s time in us', o.tUnits);
+    F{end+1} = 'contrast = |amp|/|plateau| of the first projection (peak to plateau);  coherenceArea = T2*gamma(1 + 1/p)';
+    if o.revivalsUsed
+        if strncmpi(o.tUnits, 'tau', 3)
+            F{end+1} = 'revivalWidthUs = wFrac*Trev;  larmorMHz = 1/Trev;  fieldGauss = larmorMHz/1.0705e-3';
+        else
+            F{end+1} = sprintf('revivalWidthUs = wFrac*Trev;  larmorMHz = 2*cycles/Trev (cycles = %g);  fieldGauss = larmorMHz/1.0705e-3', o.cycles);
+        end
+    end
+    F{end+1} = sprintf('searched: T2, p%s.  Solved by weighted least squares at every trial: plateau, amp%s', ...
+                       eitherText(o.revivalsUsed, ', Trev, wFrac', ''), eitherText(o.opts.fitDrift, ', drift', ''));
+end
+
+% ======================================================================
+% START, LIMITS, FIXED
+% ======================================================================
+% The same block sits in rabiFitRobust and t1FitRobust (each file is self-contained on purpose).
+
+function v = echoValid()
+% [smallest, largest, Inf allowed] for a value; all four are positive and finite.
+    v = struct('T2', [0 Inf 0], 'p', [0 Inf 0], 'Trev', [0 Inf 0], 'wFrac', [0 Inf 0]);
+end
+
+function v = heldValue(s)
+% The held value as the older options spell it: the number, or [] for "not held".
+    if s.isFixed; v = s.fixed; else; v = []; end
+end
+
+function B = userBox(B, spec, names, who)
+% Lay the caller's limits and held values over a default box, row i <-> names{i}. A held value is
+% a zero-width row, which nelderMeadFree takes out of the search and paramErrors out of the
+% covariance.
+    for i = 1:min(numel(names), size(B, 1))
+        if ~isfield(spec, names{i}); continue; end
+        s = spec.(names{i});
+        if s.isFixed; B(i,:) = s.fixed * [1 1]; continue; end
+        if ~isnan(s.lo); B(i,1) = s.lo; end
+        if ~isnan(s.hi); B(i,2) = s.hi; end
+        if B(i,1) > B(i,2)
+            error('%s: limits.%s leaves an empty box once the default fills its NaN side (%g to %g).', ...
+                  who, names{i}, B(i,1), B(i,2));
+        end
+    end
+end
+
+function P = nelderMeadFree(fun, P0, B)
+%NELDERMEADFREE nelderMead over the FREE coordinates only; a zero-width box is held, not searched.
+%
+% A held parameter used to be expressed only as a degenerate box, [pFix pFix], with the simplex
+% step for it clipped back onto the wall. That works after a fashion: the simplex starts with two
+% coincident vertices and spends its moves in a space with one dimension missing, so what it
+% converges to depends on that accident. Taking the held coordinates out of the vector is the
+% clean version -- the simplex is built in the space that is actually searched, and the held
+% values are put back afterwards exactly as given.
+%
+% With nothing held this calls nelderMead unchanged, so a default fit is bit for bit what it was.
+    P0 = P0(:)';
+    held = (B(:,1) == B(:,2))';
+    if ~any(held); P = nelderMead(fun, P0, B); return; end
+    P0(held) = B(held, 1)';
+    if all(held); P = P0; return; end
+    free = ~held;
+    Pf = nelderMead(@(q) fun(putFree(P0, free, q)), P0(free), B(free, :));
+    P = putFree(P0, free, Pf);
+end
+
+function P = putFree(P, free, q)
+    P(free) = q;
+end
+
+function spec = paramSpec(opts, names, valid, who)
+%PARAMSPEC Check opts.start / opts.limits / opts.fixed against the settable names.
+%
+% One element per settable name, every field always present, so the code that applies them never
+% has to ask whether a field exists:
+%   start, hasStart        the seed to use instead of the automatic one
+%   lo, hi, hasLimits      the box sides to use instead of the defaults (NaN keeps a default)
+%   fixed, isFixed, by     the value to hold, and which option asked for it
+%
+% AN UNKNOWN NAME IS AN ERROR naming the settable ones, for the reason withDefaults refuses an
+% unknown option: struct('t2', 40) quietly ignored gives a plausible fit from the automatic seed
+% and makes the dialog look broken. So is a value that is not one real number, limits that are
+% not [lo hi], and lo > hi.
+    spec = struct();
+    for i = 1:numel(names)
+        spec.(names{i}) = struct('start', NaN, 'hasStart', false, 'lo', NaN, 'hi', NaN, ...
+                                 'hasLimits', false, 'fixed', NaN, 'isFixed', false, 'by', '');
+    end
+    kinds = {'start', 'limits', 'fixed'};
+    for k = 1:numel(kinds)
+        s = opts.(kinds{k});
+        if isempty(s); continue; end
+        if ~isstruct(s) || ~isscalar(s)
+            error('%s: %s must be a struct of parameter name -> value, e.g. struct(''%s'', ...).', ...
+                  who, kinds{k}, names{1});
+        end
+        given = fieldnames(s);
+        for j = 1:numel(given)
+            nm = given{j};
+            if ~ismember(nm, names)
+                error('%s: unknown parameter "%s" in %s. Settable here: %s.', ...
+                      who, nm, kinds{k}, strjoin(names, ', '));
+            end
+            v = s.(nm);
+            rng = [-Inf Inf 1]; if isfield(valid, nm); rng = valid.(nm); end
+            if strcmp(kinds{k}, 'limits')
+                if ~isnumeric(v) || numel(v) ~= 2 || ~isreal(v)
+                    error('%s: limits.%s must be [lo hi], with NaN to keep a side''s default.', who, nm);
+                end
+                v = double(v(:)');
+                if ~isnan(v(1)) && ~isnan(v(2)) && v(1) > v(2)
+                    error('%s: limits.%s = [%g %g] has lo > hi.', who, nm, v(1), v(2));
+                end
+                given2 = v(~isnan(v));
+                if any(given2 < rng(1)) || any(given2 > rng(2)) || (~rng(3) && any(isinf(given2)))
+                    error('%s: limits.%s = [%g %g] is outside what %s can be (%g to %g).', ...
+                          who, nm, v(1), v(2), nm, rng(1), rng(2));
+                end
+                spec.(nm).lo = v(1); spec.(nm).hi = v(2);
+                spec.(nm).hasLimits = ~isempty(given2);
+            else
+                if ~isnumeric(v) || ~isscalar(v) || ~isreal(v) || isnan(v)
+                    error('%s: %s.%s must be one real number.', who, kinds{k}, nm);
+                end
+                v = double(v);
+                if v < rng(1) || v > rng(2) || (rng(1) == 0 && v <= 0) || (~rng(3) && isinf(v))
+                    error('%s: %s.%s = %g is outside what %s can be.', who, kinds{k}, nm, v, nm);
+                end
+                if strcmp(kinds{k}, 'start')
+                    spec.(nm).start = v; spec.(nm).hasStart = true;
+                else
+                    spec.(nm).fixed = v; spec.(nm).isFixed = true; spec.(nm).by = 'fixed';
+                end
+            end
+        end
+    end
+end
+
+function spec = mergeExisting(spec, name, val, optName, who)
+% An older option that already holds a parameter (pFixed, revivalPeriodUs, revivalWidthFrac) is
+% the SAME request as fixed.<name>, and is folded into it so that one place decides what is held.
+% Both given and disagreeing: fixed wins, and says so -- always printed, verbose or not, because
+% two settings that contradict each other are a mistake somebody wants to hear about.
+    if isempty(val) || ~isfield(spec, name); return; end
+    s = spec.(name);
+    if s.isFixed
+        if s.fixed ~= val
+            fprintf('%s: fixed.%s = %g overrides %s = %g.\n', who, name, s.fixed, optName, val);
+        end
+        return
+    end
+    s.fixed = val; s.isFixed = true; s.by = optName;
+    spec.(name) = s;
+end
+
+function specNotes(spec, who, verbose)
+% fixed beats start and limits for the same name; say so rather than ignore them silently.
+    if ~verbose; return; end
+    nm = fieldnames(spec);
+    for i = 1:numel(nm)
+        s = spec.(nm{i});
+        if s.isFixed && (s.hasStart || s.hasLimits)
+            fprintf('%s: %s is held at %g, so its start/limits are not used.\n', who, nm{i}, s.fixed);
+        end
+    end
+end
+
+function g = gridFor(g, s, lo, hi, isLog)
+%GRIDFOR One grid axis with the caller's settings applied.
+%
+% A held value or a start REPLACES the axis by that one value (clipped into the box), so the grid
+% searches only the other parameters. Limits keep the part of the axis inside the box, with the
+% box ends added by the clip; if that leaves fewer than three points the box sits off the default
+% axis, and the axis's point count is spread across the box instead. Nothing given: the axis comes
+% back untouched, which is what keeps a default fit bit for bit what it was.
+    if s.isFixed; g = s.fixed; return; end
+    if s.hasStart; g = min(max(s.start, lo), hi); return; end
+    if ~s.hasLimits; return; end
+    n0 = numel(g);
+    g = unique(min(max(g, lo), hi));
+    if numel(g) < 3 && isfinite(lo) && isfinite(hi) && hi > lo
+        if isLog && lo > 0
+            g = logspace(log10(lo), log10(hi), max(n0, 3));
+        else
+            g = linspace(lo, hi, max(n0, 3));
+        end
+    end
+end
+
+function tf = heldIn(o, name)
+% Was this searched parameter held by the caller?
+    tf = false;
+    if ~isfield(o, 'search'); return; end
+    k = find(strcmp(o.search.names, name), 1);
+    if ~isempty(k); tf = o.search.held(k); end
+end
+
+function s = pmTex(name, v, e, fv, fe, unit, held)
+% "name = v \pm e unit", or "name = v unit (fixed)" for a held value.
+    if held
+        s = sprintf(['%s = ' fv '%s (fixed)'], name, v, unit);
+    else
+        s = sprintf(['%s = ' fv ' \\pm ' fe '%s'], name, v, e, unit);
+    end
+end
+
+function r = prow(name, label, unit, value, err, lo, hi, start, fixed, settable, kind, note)
+% One row of out.params. Every row has every field, in this order.
+    r = struct('name', name, 'label', label, 'unit', unit, 'value', value, 'err', err, ...
+               'lo', lo, 'hi', hi, 'start', start, 'fixed', logical(fixed), ...
+               'settable', logical(settable), 'kind', kind, 'note', note);
+end
+
+function P = noParams()
+    P = struct('name', {}, 'label', {}, 'unit', {}, 'value', {}, 'err', {}, 'lo', {}, ...
+               'hi', {}, 'start', {}, 'fixed', {}, 'settable', {}, 'kind', {}, 'note', {});
+end
+
+function s = boundNote(v, lo, hi)
+% 'at lower bound' / 'at upper bound' when a fitted value sits within 1e-6, relative, of a side of
+% its box -- the box talking, not the data. A side at zero is judged against a thousandth of the
+% box width.
+    s = '';
+    if ~isfinite(v); return; end
+    if isfinite(lo) && abs(v - lo) <= 1e-6*boundScale(lo, lo, hi)
+        s = 'at lower bound';
+    elseif isfinite(hi) && abs(v - hi) <= 1e-6*boundScale(hi, lo, hi)
+        s = 'at upper bound';
+    end
+end
+
+function sc = boundScale(b, lo, hi)
+    sc = abs(b);
+    if sc == 0 && isfinite(hi - lo); sc = 1e-3*(hi - lo); end
+end
+
+function s = nlNote(v, lo, hi, held, by)
+% The note for a searched parameter: held (and by which option), or resting on a bound, or ''.
+    if held
+        s = 'fixed';
+        if ~isempty(by) && ~strcmp(by, 'fixed'); s = sprintf('fixed (%s)', by); end
+        return
+    end
+    s = boundNote(v, lo, hi);
+end
+
+function reportHeld(P)
+% The rows a reader must not mistake for measurements: the caller's held values, and fitted
+% values resting on a side of their box.
+    for i = 1:numel(P)
+        r = P(i);
+        if r.fixed
+            fprintf('  held        %s = %.6g %s  (%s: not fitted, no error bar)\n', ...
+                    r.name, r.value, r.unit, r.note);
+        elseif ~isempty(strfind(r.note, 'bound'))                         %#ok<STREMP>
+            fprintf('  *** %s = %.6g %s is %s of [%.4g, %.4g]: the box set it, not the data.\n', ...
+                    r.name, r.value, r.unit, r.note, r.lo, r.hi);
+        end
+    end
 end
 
 function o = withDefaults(o, d, who)

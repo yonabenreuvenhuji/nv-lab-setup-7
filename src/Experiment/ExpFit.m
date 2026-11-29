@@ -41,6 +41,9 @@ classdef ExpFit
     end
 
     %% Specs: one per kind of experiment. Options are the fitter's own (see its help).
+    % spec.params lists the settable parameters the parameter dialog (ExpFitParams, opt-in
+    % behind the panel's Parameters button) shows before the first fit; afterwards it shows
+    % the fit's own out.params, which has them all.
     methods (Static)
         function s = esr(~)
             s = ExpFit.newSpec('esrFitRobust', 'f');
@@ -48,9 +51,11 @@ classdef ExpFit
                 ExpFit.popup('nLines', 'NV lines', {'auto', '1', '2', '3', '4', '5', '6', '7', '8'}, ...
                     {[], 1, 2, 3, 4, 5, 6, 7, 8}, ...
                     'Force the number of NV lines. The resonator''s dip is not counted.'), ...
-                ExpFit.popup('hyperfine', 'Hyperfine', {'auto', 'test', 'skip'}, {[], true, false}, ...
-                    ['14N / 15N multiplet. auto: tested on one line with a step of 0.6 MHz or less ' ...
-                     '(pulsed sweeps).']), ...
+                ExpFit.popup('hyperfine', 'Hyperfine', {'auto', 'test', 'force', 'skip'}, ...
+                    {[], true, 'force', false}, ...
+                    ['14N / 15N multiplet. auto: tested on a lone line with a step of 0.6 MHz or less. ' ...
+                     'test: tested, kept only if it wins. force: fitted and drawn whatever the test ' ...
+                     'says. Which lines: tick them in Parameters (after a fit); none ticked = a lone line.']), ...
                 ExpFit.popup('resonance', 'Resonator dip', {'auto', 'look for it', 'none'}, {[], true, false}, ...
                     'The resonator''s broad dip, fitted as its own component and kept out of the field.'), ...
                 ExpFit.popup('field', 'Field solve', {'auto', 'off'}, {[], false}, ...
@@ -59,6 +64,8 @@ classdef ExpFit
                     {[], 0, 1, 2, 3}, 'Polynomial baseline. auto: 2 for spans of 60 MHz or more, else 1.'), ...
                 ExpFit.edit('range', 'Range (MHz)', 'fmin fmax: fit only this part of the sweep. Empty: all of it.'), ...
                 ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure')];
+            s.params = ExpFit.paramList({'hfA', 'A_{hf}', 'MHz'});
+            s.lineHyperfine = true;
         end
 
         function s = rabi(~)
@@ -75,6 +82,8 @@ classdef ExpFit
                 ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure'), ...
                 ExpFit.check('showScan', 'Frequency scan', false, ...
                     'The periodogram, as a second figure (Open In Figure).', 'figure')];
+            s.params = ExpFit.paramList({'f1', 'f_1', 'MHz'}, {'T', 'T', 'us'}, {'q', 'q', ''});
+            s.hasEnvelopes = true;
         end
 
         function s = ramsey(~)
@@ -85,11 +94,19 @@ classdef ExpFit
                 ExpFit.projection(), ...
                 ExpFit.check('autoHyperfine', 'Free A if it wins', true, ...
                     'Also fit the hyperfine splitting A, and keep it only if it wins by 3 sigma.'), ...
-                ExpFit.check('fitHyperfine', 'Always fit A', false, 'Free the hyperfine splitting A unconditionally.'), ...
+                ExpFit.check('fitHyperfine', 'Always fit A', false, ...
+                    'Free the hyperfine splitting A unconditionally (or give A limits in Parameters).'), ...
                 ExpFit.check('robust', 'Robust (Tukey)', true, 'Tukey bisquare re-weighting after the first pass.'), ...
                 ExpFit.edit('tMin', 't min (us)', 'Drop taus below this. Empty: 2 x halfPiTime from the experiment.'), ...
                 ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure'), ...
                 ExpFit.check('showSpectrum', 'Fringe spectrum', false, 'In the fit figure (Open In Figure).', 'figure')];
+            s.params = ExpFit.paramList({'delta', '|\delta|', 'MHz'}, {'T2star', 'T_2^*', 'us'}, ...
+                {'p', 'p', ''}, {'A', 'A', 'MHz'});
+            s.hasEnvelopes = true;
+            % the phase ramp, for the fits of single traces (the fitter reads it itself from
+            % the experiment in the normal view): without it the alternate view's |0> - |1>
+            % would report the fringe and no sign
+            s.fromExp = struct('virtualDetuningMHz', 'virtualDetuning');
         end
 
         function s = echo(~)
@@ -106,6 +123,8 @@ classdef ExpFit
                 ExpFit.edit('tMin', 't min (us)', 'Drop points below this t (the window''s x axis). Empty: from the pulse times.'), ...
                 ExpFit.edit('tMax', 't max (us)', 'Drop points above this t. Empty: keep them all.'), ...
                 ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure')];
+            s.params = ExpFit.paramList({'T2', 'T_2', 'us'}, {'p', 'p', ''});
+            s.hasEnvelopes = true;
         end
 
         function s = t1(~)
@@ -121,13 +140,29 @@ classdef ExpFit
                 ExpFit.edit('tMax', 'tau max (us)', 'Drop taus above this. Empty: keep them all.'), ...
                 ExpFit.check('logX', 'Log tau axis', true, 'In the fit figure (Open In Figure).', 'figure'), ...
                 ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure')];
+            s.params = ExpFit.paramList({'T1', 'T_1', 'us'}, {'p', 'p', ''});
         end
     end
 
     %% Building specs
     methods (Static)
         function s = newSpec(fitter, xField)
-            s = struct('fitter', fitter, 'xField', xField, 'controls', ExpFit.emptyControls());
+            % params: the settable parameters (see paramList); hasEnvelopes: the fitter returns
+            % envelopesAt; lineHyperfine: the parameter dialog can tick lines for the multiplet
+            % fromExp: fitter option -> experiment property, passed when fitting single traces
+            s = struct('fitter', fitter, 'xField', xField, 'controls', ExpFit.emptyControls(), ...
+                'params', ExpFit.paramList(), 'hasEnvelopes', false, 'lineHyperfine', false, ...
+                'fromExp', struct());
+        end
+
+        function p = paramList(varargin)
+            % paramList({name, label, unit}, ...): the settable parameters, as the fitter's
+            % out.params would list them, for the parameter dialog before the first fit.
+            p = struct('name', {}, 'label', {}, 'unit', {});
+            for i = 1:numel(varargin)
+                p(end+1) = struct('name', varargin{i}{1}, 'label', varargin{i}{2}, ...
+                    'unit', varargin{i}{3}); %#ok<AGROW>
+            end
         end
 
         function c = popup(key, label, items, values, tip, scope)
@@ -195,6 +230,12 @@ classdef ExpFit
                 passed = rmfield(o, 'exp');
             else
                 o = ExpFit.dropScope(o, spec, 'normal');
+                if isfield(spec, 'fromExp')
+                    for f = fieldnames(spec.fromExp)'
+                        prop = spec.fromExp.(f{1});
+                        if ~isfield(o, f{1}) && isprop(exp, prop); o.(f{1}) = exp.(prop); end
+                    end
+                end
                 passed = o;
                 [x, tr] = exp.viewTraces(view);
                 if isempty(tr)
@@ -223,12 +264,12 @@ classdef ExpFit
                 'time', datestr(now, 'yyyy-mm-dd HH:MM:SS'), ...    %#ok<TNOW1,DATST>
                 'averages', exp.currIter, 'traces', []);
             tr = struct('name', {}, 'ok', {}, 'why', {}, 'x', {}, 'y', {}, 'scale', {}, 'shift', {}, ...
-                'titleLines', {}, 'out', {});
+                'titleLines', {}, 'out', {}, 'rows', {}, 'env', {});
             for k = 1:numel(outs)
                 out = outs{k};
                 t = struct('name', names{k}, 'ok', isstruct(out) && isfield(out, 'ok') && isequal(out.ok, true), ...
                     'why', '', 'x', [], 'y', [], 'scale', scales(k), 'shift', shifts(k), ...
-                    'titleLines', {{}}, 'out', []);
+                    'titleLines', {{}}, 'out', [], 'rows', {{}}, 'env', ExpFit.emptyEnv());
                 if isfield(out, 'why') && ischar(out.why); t.why = out.why; end
                 if t.ok
                     try
@@ -240,11 +281,48 @@ classdef ExpFit
                     if isfield(out, 'titleLines') && iscell(out.titleLines)
                         t.titleLines = out.titleLines;
                     end
+                    t.rows = ExpFit.rowNames(out, names{k}, size(t.y, 1));
+                    t.env = ExpFit.envelopesOf(out, t.x, shifts(k), scales(k));
                 end
                 t.out = ExpFit.sanitize(out);
                 tr(k) = t;
             end
             rec.traces = tr;
+        end
+
+        function names = rowNames(out, traceName, nRows)
+            % Which plotted series each curve row belongs to, so hiding a series (a legend
+            % click) hides its fit too. The normal view's rows are the fitter's projections
+            % (out.labels, '|1\rangle' ...); a fit of one trace is that trace.
+            names = repmat({traceName}, 1, nRows);
+            if isempty(traceName) && isfield(out, 'labels') && iscell(out.labels) ...
+                    && numel(out.labels) == nRows
+                names = out.labels;
+            end
+            names = cellfun(@ExpFit.plainName, names, 'UniformOutput', false);
+        end
+
+        function E = envelopesOf(out, x, shift, scale)
+            % The fitter's envelopes at the curve's x, mapped back like the curve.
+            E = ExpFit.emptyEnv();
+            if isempty(x) || ~isfield(out, 'envelopesAt') || ~isa(out.envelopesAt, 'function_handle')
+                return
+            end
+            try
+                En = out.envelopesAt(x);
+            catch
+                return      % a cosmetic extra: never let it cost the fit
+            end
+            for j = 1:numel(En)
+                style = 'decay';
+                if isfield(En, 'style') && ~isempty(En(j).style); style = En(j).style; end
+                E(end+1) = struct('name', En(j).name, 'style', style, ...
+                    'hi', (En(j).hi - shift) * scale, 'lo', (En(j).lo - shift) * scale); %#ok<AGROW>
+            end
+        end
+
+        function E = emptyEnv()
+            E = struct('name', {}, 'style', {}, 'hi', {}, 'lo', {});
         end
 
         function [x, y] = curveOf(out, spec)
@@ -272,9 +350,19 @@ classdef ExpFit
 
     %% Drawing
     methods (Static)
-        function drawOverlay(gAxes, rec, nowAverages)
-            % The fit curves and the fit's title on the experiment axes. A fit that saw fewer
-            % averages than the plot now shows is drawn dashed and says so.
+        function show = defaultShow()
+            % What the window shows (Experiment.plotShow): the data points, the fit, its
+            % envelopes, and the series / envelopes hidden by a legend click (plain names).
+            show = struct('data', true, 'fit', true, 'envelopes', true, ...
+                'hidden', {{}}, 'hiddenEnv', {{}});
+        end
+
+        function drawOverlay(gAxes, rec, nowAverages, show)
+            % The fit curves, their envelopes and the fit's title on the experiment axes. A
+            % fit that saw fewer averages than the plot now shows is drawn dashed and says so.
+            % show (Experiment.plotShow) says what is visible; everything is drawn either way,
+            % so a toggle is instant.
+            if ~exist('show', 'var') || isempty(show); show = ExpFit.defaultShow(); end
             delete(findobj(gAxes, 'Tag', ExpFit.TAG));
             if isempty(rec)
                 title(gAxes, '');
@@ -282,29 +370,212 @@ classdef ExpFit
             end
             C = ExpPlotStyle.col();
             stale = rec.averages ~= nowAverages;
+            [xName, ~] = ExpFit.axisNames(gAxes);
+            inLegend = gobjects(0);
+            firstFit = true;
+            envShown = {};
             for k = 1:numel(rec.traces)
                 t = rec.traces(k);
                 if ~t.ok || isempty(t.y); continue; end
+                rows = ExpFit.fieldOr(t, 'rows', {});
+                if numel(rows) ~= size(t.y, 1); rows = repmat({ExpFit.plainName(t.name)}, 1, size(t.y, 1)); end
                 for r = 1:size(t.y, 1)
                     h = line('Parent', gAxes, 'XData', t.x, 'YData', t.y(r, :), ...
                         'Color', C.fit, 'LineWidth', 2.2, 'LineStyle', '-', ...
-                        'Tag', ExpFit.TAG, 'PickableParts', 'none', 'HitTest', 'off');
+                        'Tag', ExpFit.TAG, 'DisplayName', 'fit', ...
+                        'UserData', struct('kind', 'fit', 'trace', rows{r}, 'name', 'fit'));
                     if stale
                         set(h, 'LineStyle', '--', 'LineWidth', 1.5, 'Color', 0.55*C.fit + 0.45*C.surface);
                     end
-                    try
-                        h.Annotation.LegendInformation.IconDisplayStyle = 'off';
-                    catch
+                    ExpFit.tipRows(h, xName, ExpFit.joinName('fit', rows{r}));
+                    if firstFit; inLegend(end+1) = h; else; ExpFit.noLegend(h); end %#ok<AGROW>
+                    firstFit = false;
+                end
+                env = ExpFit.fieldOr(t, 'env', ExpFit.emptyEnv());
+                for j = 1:numel(env)
+                    pr = ExpFit.envelopeProps(env(j).style);
+                    for r = 1:min(size(env(j).hi, 1), numel(rows))
+                        ud = struct('kind', 'env', 'trace', rows{r}, 'name', env(j).name);
+                        hh = line('Parent', gAxes, 'XData', t.x, 'YData', env(j).hi(r, :), pr{:}, ...
+                            'Tag', ExpFit.TAG, 'DisplayName', env(j).name, 'UserData', ud);
+                        hl = line('Parent', gAxes, 'XData', t.x, 'YData', env(j).lo(r, :), pr{:}, ...
+                            'Tag', ExpFit.TAG, 'DisplayName', env(j).name, 'UserData', ud);
+                        ExpFit.tipRows(hh, xName, ExpFit.joinName(env(j).name, rows{r}));
+                        ExpFit.tipRows(hl, xName, ExpFit.joinName(env(j).name, rows{r}));
+                        ExpFit.noLegend(hl);
+                        if ~ismember(env(j).name, envShown)
+                            inLegend(end+1) = hh; envShown{end+1} = env(j).name; %#ok<AGROW>
+                        else
+                            ExpFit.noLegend(hh);
+                        end
                     end
                 end
             end
-            lines = ExpFit.titleOf(rec);
+            ExpFit.legendWith(gAxes, inLegend, ~isempty(envShown));
+            ExpFit.applyShow(gAxes, show);
+            lines = ExpFit.wrapTitle(ExpFit.titleOf(rec), gAxes);
             if stale
                 lines{end+1} = sprintf('{\\color[rgb]{0.55 0.35 0.05}fit of %d average%s, the plot now shows %d -- refit}', ...
                     rec.averages, ExpFit.plural(rec.averages), nowAverages);
             end
             title(gAxes, lines, 'FontWeight', 'normal', 'FontSize', 8.5, 'Color', C.ink, ...
                 'Interpreter', 'tex');
+        end
+
+        function applyShow(gAxes, show)
+            % Visibility from show (Experiment.plotShow): data points, fit, envelopes, and
+            % what a legend click hid. A hidden series takes its fit and envelopes with it.
+            if isempty(gAxes) || ~isgraphics(gAxes); return; end
+            if ~isfield(show, 'hiddenEnv'); show.hiddenEnv = {}; end
+            hidden = cellfun(@ExpFit.plainName, show.hidden, 'UniformOutput', false);
+            % Envelopes around ONE trace only -- the first one not hidden -- as the fit figure
+            % does: |0> and |1> mirror each other, and two sets of outlines bury the data.
+            % Hide |1> with a legend click and the outlines move to |0>.
+            envOf = '';
+            kids = flipud(gAxes.Children(:))';              % drawing order
+            for h = kids
+                if strcmp(h.Tag, ExpFit.TAG) && isstruct(h.UserData) && strcmp(h.UserData.kind, 'env') ...
+                        && ~ismember(h.UserData.trace, hidden)
+                    envOf = h.UserData.trace; break
+                end
+            end
+            for h = kids
+                if strcmp(h.Tag, ExpFit.TAG)
+                    ud = h.UserData;
+                    if ~isstruct(ud); continue; end
+                    switch ud.kind
+                        case 'fit'; on = show.fit;
+                        otherwise;  on = show.envelopes && ~ismember(ud.name, show.hiddenEnv) ...
+                                && strcmp(ud.trace, envOf);
+                    end
+                    on = on && ~(~isempty(ud.trace) && ismember(ud.trace, hidden));
+                elseif any(strcmp(h.Type, {'errorbar', 'line'}))
+                    on = show.data && ~ismember(ExpFit.plainName(h.DisplayName), hidden);
+                else
+                    continue
+                end
+                h.Visible = BooleanHelper.boolToOnOff(on);
+            end
+            ExpFit.legendStandIns(gAxes);
+        end
+
+        function legendStandIns(gAxes)
+            % The legend's "fit" and envelope entries each stand for one line of the group; keep
+            % that a VISIBLE one, or hiding |1> fades the entries while |0>'s fit is still drawn.
+            lg = gAxes.Legend;
+            if isempty(lg) || ~isvalid(lg) || ~strcmp(lg.AutoUpdate, 'on'); return; end
+            ov = findobj(gAxes, 'Tag', ExpFit.TAG);
+            if isempty(ov); return; end
+            ov = flipud(ov(:));                             % drawing order
+            keys = cell(size(ov));
+            for i = 1:numel(ov)
+                ud = ov(i).UserData;
+                if strcmp(ud.kind, 'fit'); keys{i} = 'fit'; else; keys{i} = ['env:' ud.name]; end
+            end
+            for k = unique(keys, 'stable')'
+                g = ov(strcmp(keys, k{1}));
+                rep = find(strcmp({g.Visible}, 'on'), 1);
+                if isempty(rep); rep = 1; end
+                for i = 1:numel(g)
+                    want = 'off'; if i == rep; want = 'on'; end
+                    try
+                        if ~strcmp(g(i).Annotation.LegendInformation.IconDisplayStyle, want)
+                            g(i).Annotation.LegendInformation.IconDisplayStyle = want;
+                        end
+                    catch
+                    end
+                end
+            end
+        end
+
+        function legendClick(gAxes, peer, exp)
+            % A click on a legend entry: hide or show that series (with its fit), the fit, or
+            % that envelope. Kept in exp.plotShow, so it survives the next average's redraw.
+            show = exp.plotShow;
+            if strcmp(peer.Tag, ExpFit.TAG) && isstruct(peer.UserData)
+                ud = peer.UserData;
+                if strcmp(ud.kind, 'fit')
+                    show.fit = ~show.fit;
+                else
+                    show.hiddenEnv = ExpFit.toggle(show.hiddenEnv, ud.name);
+                    show.envelopes = true;
+                end
+            else
+                show.hidden = ExpFit.toggle(show.hidden, ExpFit.plainName(peer.DisplayName));
+            end
+            exp.plotShow = show;
+            ExpFit.applyShow(gAxes, show);
+        end
+
+        function tipDataSeries(gAxes, xName, yLabel, extraRows)
+            % Data tips that say what a point is: the x axis, the series' name and the y
+            % axis, its error bar, and which point of the sweep it is. extraRows: {label,
+            % values} pairs of the same length (the top axis, say).
+            if ~exist('extraRows', 'var'); extraRows = {}; end
+            for h = reshape(gAxes.Children, 1, [])
+                if strcmp(h.Tag, ExpFit.TAG) || ~any(strcmp(h.Type, {'errorbar', 'line'})); continue; end
+                try
+                    n = numel(h.XData);
+                    yName = strtrim(h.DisplayName);     % the series ('|1\rangle'); the axis says the rest
+                    if isempty(yName); yName = yLabel; end
+                    rows = [dataTipTextRow(xName, 'XData'), dataTipTextRow(yName, 'YData', '%.6g')];
+                    if strcmp(h.Type, 'errorbar') && numel(h.YPositiveDelta) == n
+                        rows(end+1) = dataTipTextRow('\pm \sigma', 'YPositiveDelta', '%.3g'); %#ok<AGROW>
+                    end
+                    for k = 1:2:numel(extraRows)
+                        if numel(extraRows{k+1}) == n
+                            rows(end+1) = dataTipTextRow(extraRows{k}, extraRows{k+1}); %#ok<AGROW>
+                        end
+                    end
+                    rows(end+1) = dataTipTextRow(sprintf('point (of %d)', n), 1:n); %#ok<AGROW>
+                    h.DataTipTemplate.DataTipRows = rows;
+                catch
+                    % a series type without data tips: nothing to label
+                end
+            end
+        end
+
+        function [xName, yName] = axisNames(gAxes)
+            xName = 'x'; yName = 'y';
+            try
+                xs = gAxes.XLabel.String; ys = gAxes.YLabel.String;
+                if iscell(xs); xs = strjoin(xs, ' '); end
+                if iscell(ys); ys = strjoin(ys, ' '); end
+                if ~isempty(strtrim(xs)); xName = strtrim(regexprep(xs, '\s+', ' ')); end
+                if ~isempty(strtrim(ys)); yName = strtrim(regexprep(ys, '\s+', ' ')); end
+            catch
+            end
+        end
+
+        function out = wrapTitle(lines, gAxes)
+            % The fitters' titles are made for a 1000-px figure; the window's axes are narrower,
+            % and a long line was cut off at both ends. Break such a line at its ' | '
+            % separators, as many quantities to a line as fit (~6 px a character at 8.5 pt).
+            maxChars = 95;
+            try
+                u = gAxes.Units; gAxes.Units = 'pixels'; w = gAxes.Position(3); gAxes.Units = u;
+                if w > 100; maxChars = max(50, floor(w / 6.2)); end
+            catch
+            end
+            out = {};
+            for i = 1:numel(lines)
+                L = lines{i};
+                if numel(ExpFit.texToPlain(L)) <= maxChars
+                    out{end+1} = L; continue %#ok<AGROW>
+                end
+                parts = strtrim(regexp(L, '\s+\|\s+', 'split'));
+                cur = '';
+                for j = 1:numel(parts)
+                    trial = parts{j};
+                    if ~isempty(cur); trial = [cur '     |     ' parts{j}]; end
+                    if ~isempty(cur) && numel(ExpFit.texToPlain(trial)) > maxChars
+                        out{end+1} = cur; cur = parts{j}; %#ok<AGROW>
+                    else
+                        cur = trial;
+                    end
+                end
+                if ~isempty(cur); out{end+1} = cur; end %#ok<AGROW>
+            end
         end
 
         function lines = titleOf(rec)
@@ -393,9 +664,10 @@ classdef ExpFit
 
         function s = plainLines(texStr)
             % A tex title line as plain text, one quantity per line: the titles separate
-            % quantities by '|' or by a run of spaces.
+            % quantities by ' | ' or by a run of spaces. A '|' with no space on one side is
+            % part of a quantity: |detuning|, |0>/|1>.
             s = ExpFit.texToPlain(texStr);
-            s = strtrim(regexp(s, '(\s*\|\s*)|(\s{3,})', 'split'));
+            s = strtrim(regexp(s, '(\s+\|\s+)|(\s{3,})', 'split'));
             s = s(~cellfun(@isempty, s));
             s = regexprep(s, '\s+', ' ');
         end
@@ -413,6 +685,82 @@ classdef ExpFit
             s = regexprep(s, '\[rgb\]\{[^}]*\}', '');
             s = regexprep(s, '\\([a-zA-Z]+)', '$1');
             s = strrep(strrep(s, '{', ''), '}', '');
+        end
+
+        function s = plainName(s)
+            % A series name as a key: '|1\rangle' and '|1>' are the same series.
+            if isempty(s); s = ''; return; end
+            if iscell(s); s = strjoin(s, ' '); end
+            s = strtrim(strrep(strrep(char(s), '\rangle', '>'), '\langle', '<'));
+        end
+
+        function v = fieldOr(s, f, dflt)
+            % s.f, or dflt for a record saved before the field existed
+            v = dflt;
+            if isstruct(s) && isfield(s, f) && ~isempty(s.(f)); v = s.(f); end
+        end
+
+        function pr = envelopeProps(style)
+            % fitStyle's envelope styles, so the window draws what the fit figure draws.
+            try
+                S = fitStyle();
+                pr = S.envelopeProps(style);
+            catch
+                C = ExpPlotStyle.col();
+                pr = {'LineStyle', '--', 'LineWidth', 1.2, 'Color', C.ink2};
+            end
+            pr = [pr, {'HitTest', 'on', 'PickableParts', 'visible'}];
+        end
+
+        function noLegend(h)
+            try
+                h.Annotation.LegendInformation.IconDisplayStyle = 'off';
+            catch
+            end
+        end
+
+        function legendWith(gAxes, items, force)
+            % The fit and each envelope in the legend, once. With a legend already there
+            % (several series) they join it; with none (one series), one is made when there are
+            % envelopes to tell apart. A click on an entry hides / shows it (see legendClick).
+            lg = gAxes.Legend;
+            hasLegend = ~isempty(lg) && isvalid(lg) && strcmp(lg.Visible, 'on');
+            if hasLegend
+                return      % AutoUpdate added them; the IconDisplayStyle above keeps duplicates out
+            end
+            for h = items; ExpFit.noLegend(h); end
+            if ~force; return; end
+            series = gobjects(0);
+            for h = flipud(gAxes.Children(:))'
+                if ~strcmp(h.Tag, ExpFit.TAG) && any(strcmp(h.Type, {'errorbar', 'line'}))
+                    if isempty(h.DisplayName); h.DisplayName = 'data'; end
+                    series(end+1) = h; %#ok<AGROW>
+                end
+            end
+            for h = items
+                try; h.Annotation.LegendInformation.IconDisplayStyle = 'on'; catch; end
+            end
+            C = ExpPlotStyle.col();
+            legend(gAxes, [series, items], 'Location', 'northeast', 'Box', 'off', ...
+                'TextColor', C.ink2, 'FontSize', 8, 'AutoUpdate', 'off');
+        end
+
+        function tipRows(h, xName, yName)
+            try
+                h.DataTipTemplate.DataTipRows = [dataTipTextRow(xName, 'XData'), ...
+                    dataTipTextRow(yName, 'YData', '%.6g')];
+            catch
+            end
+        end
+
+        function s = joinName(a, b)
+            a = strtrim(char(a)); b = strtrim(char(b));
+            if isempty(a); s = b; elseif isempty(b); s = a; else; s = [a '  (' b ')']; end
+            if isempty(s); s = 'y'; end
+        end
+
+        function c = toggle(c, name)
+            if ismember(name, c); c = setdiff(c, {name}, 'stable'); else; c{end+1} = name; end
         end
 
         function s = texEscape(s)

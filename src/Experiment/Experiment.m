@@ -111,7 +111,14 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         fitRequested = false    % logical. A fit was asked for during a run: done after the average
         fitError = ''           % string. Why the last fit failed ('' = it did not)
     end
-    
+
+    properties (Hidden)
+        % What the window shows (ExpFit.applyShow): data points, fit, envelopes, and the series
+        % or envelopes a legend click hid. A view preference: not saved, kept across averages.
+        plotShow = struct('data', true, 'fit', true, 'envelopes', true, ...
+            'hidden', {{}}, 'hiddenEnv', {{}})
+    end
+
     properties (Hidden, SetAccess = protected)
         freqGenName = [];   % The name of the FG used in the experiment. Default is empty. Can be a cell array of names.
         givenFG     = [];   % The FG given during initilization.
@@ -486,7 +493,12 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             if ~isstruct(newVal) || ~isscalar(newVal)
                 obj.sendError('fitOptions must be a struct of options for the robust fit, e.g. struct(''nLines'', 1)');
             end
+            changed = ~isequaln(obj.fitOptions, newVal);
             obj.fitOptions = newVal;
+            if changed
+                % the window's controls and its parameter dialog show these: tell them
+                obj.sendEvent(struct(obj.EVENT_FIT_UPDATED, true));
+            end
         end
 
         function set.isTracking(obj, newVal)
@@ -1155,7 +1167,32 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                     || ~strcmp(view, obj.currentView())
                 return
             end
-            ExpFit.drawOverlay(obj.gAxes, obj.fitOf(view), obj.currIter);
+            ExpFit.drawOverlay(obj.gAxes, obj.fitOf(view), obj.currIter, obj.plotShow);
+            obj.finishPlot();
+        end
+
+        function finishPlot(obj)
+            % After every draw of the window's plot: data tips that say what a point is, a
+            % legend click that hides / shows a series, what plotShow hides, and the limits
+            % (a user's zoom is held across averages; see ExpPlotStyle.noteUserLimits).
+            ax = obj.gAxes;
+            if isempty(ax) || ~isgraphics(ax) || obj.nDim ~= 1; return; end
+            try
+                [xName, yName] = ExpFit.axisNames(ax);
+                extra = {};
+                if ~isempty(obj.topParam) && isa(obj.topParam, 'ExpParameter') && ~isempty(obj.topParam.value)
+                    extra = {obj.topParam.label, reshape(obj.topParam.value, 1, [])};
+                end
+                ExpFit.tipDataSeries(ax, xName, yName, extra);
+                lg = ax.Legend;
+                if ~isempty(lg) && isvalid(lg)
+                    lg.ItemHitFcn = @(~, ev) ExpFit.legendClick(ax, ev.Peer, obj);
+                end
+                ExpFit.applyShow(ax, obj.plotShow);
+            catch err
+                warning('Experiment:plotTips', 'Labelling the plot failed: %s', err.message);
+            end
+            ExpPlotStyle.settleLimits(ax);
         end
 
         function tf = usesBasePlot(obj)
@@ -1224,6 +1261,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
     methods (Access = {?Experiment, ?ViewExperimentPlot}) % Inclusion of ?Experiment gives access to its subclasses
         function plotResultsWhenSwitchingViews(obj)
             delete(obj.gAxes.Children); % Need to delete old plot incase axes changed
+            ExpPlotStyle.releaseLimits(obj.gAxes);  % a zoom on one view means nothing on another
             
             % If in the middle of run, and in the middle of average, then
             % look at previous index because current one is not finished.
@@ -1266,7 +1304,9 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             if isempty(obj.gAxes)
                 return
             end
-            
+            % Did the user zoom or pan since the last draw? Then those limits are held.
+            if obj.nDim == 1; ExpPlotStyle.noteUserLimits(obj.gAxes); end
+
             % Check whether we have an alternate plot (or the raw windows)
             view = obj.currentView();
             isAlternate = ~strcmp(view, 'normal') && obj.currIter > 0;
@@ -1410,11 +1450,12 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             % drawn again; it says so when it saw fewer averages than the plot now shows.
             try
                 if d == 1
-                    ExpFit.drawOverlay(obj.gAxes, obj.fitOf(view), obj.currIter);
+                    ExpFit.drawOverlay(obj.gAxes, obj.fitOf(view), obj.currIter, obj.plotShow);
                 end
             catch fitErr
                 warning('Experiment:plotFit', 'Drawing the fit failed: %s', fitErr.message);
             end
+            obj.finishPlot();
 
             obj.summaryData.x = xAxisParam.value;
             obj.summaryData.y = data';
@@ -1891,6 +1932,8 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             obj.dataVersion = obj.dataVersion + 1;
             obj.sendEvent(struct(obj.EVENT_FIT_UPDATED, true, obj.EVENT_SAVE_STATE, true));
 
+            obj.checkGraphicAxes();
+            if ~isempty(obj.gAxes); ExpPlotStyle.releaseLimits(obj.gAxes); end   % new data, new limits
             obj.plotResults;     % Update the plot
             
             %clear the timetagger measurement if it exists - added by rotem 18.4.21

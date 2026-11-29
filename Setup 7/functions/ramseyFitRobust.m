@@ -181,13 +181,37 @@ function out = ramseyFitRobust(args)
 %                      showResid is where a structured residual is visible.
 %   yLabel               override the y axis label
 %
+%   start, limits, fixed   (struct(), each) the user's say over the NONLINEAR parameters,
+%                      by name: delta (MHz), T2star (us), p, and A (MHz, with nHyperfine > 1).
+%                      The experiment window's parameter dialog writes them; a script can too:
+%                          struct('exp', r, 'start', struct('delta', 0.4), ...
+%                                 'limits', struct('T2star', [0.5 5]), 'fixed', struct('p', 2))
+%       start.X        replaces the grid's seed for X; the grid then searches only the others
+%       limits.X       [lo hi] replaces X's box, for the grid and the polish; NaN keeps a side's
+%                      default. limits.A also FREES A (a box on a held value means nothing)
+%       fixed.X        holds X at the value: out of the search, out of the covariance (so it
+%                      does not inflate the others' errors), error NaN, "fixed" in the report.
+%                      fixed.A is hyperfineMHz with autoHyperfine off
+%                      fixed beats start and limits. The linear parameters (baseline, slope,
+%                      amplitude, phase) are solved exactly at every step, so they take none.
+%   virtualDetuningMHz ([])  the phase ramp on the second pi/2 pulse (AWGExpRamsey's
+%                      virtualDetuning; [] reads it from the experiment, else 0). With a ramp
+%                      fv the fringe runs at |detuning + fv|, so the SIGN of the detuning is
+%                      measured: out.detuning = delta - |fv|, valid while |fv| is bigger than
+%                      the detuning. delta, A and the components stay what the fringe shows.
+%                      (A start / limit / fixed delta is on the fringe frequency, too.)
+%
 % ===================================================================
 % OUT
 % ===================================================================
 %
 %   ok, why                did it work, and if not why
 %   T2star, T2starErr      microseconds
-%   delta, deltaErr        detuning, MHz. |delta| only -- the model is even in delta.
+%   delta, deltaErr        the fringe's detuning, MHz. |delta| only -- the model is even in
+%                          delta. With a phase ramp fv it is |detuning + fv|
+%   detuning, detuningErr  the SIGNED detuning, delta - |fv|, when there is a phase ramp
+%                          (virtualDetuningMHz); NaN without one, where the sign is unknowable
+%   virtualDetuning        the ramp used, MHz (0 = none)
 %   contrast, contrastErr  peak-to-peak fringe over the baseline, extrapolated to t = 0
 %   p, pErr                stretched-exponential exponent
 %   A, AErr                hyperfine splitting used, and its error if it was fitted
@@ -202,6 +226,16 @@ function out = ramseyFitRobust(args)
 %   spanUs, beatsSpanned, pointsPerBeat, nyquistMHz, tMin, nDropped
 %   coeffError             [T2starErr, deltaErr, contrastErr, pErr], kept so old call sites
 %                          that indexed it still work
+%   params                 every parameter as one table, for the window's parameter dialog:
+%                          name, label (TeX), unit, value, err, lo, hi, start, fixed, settable,
+%                          kind ('nonlinear' | 'linear' | 'derived'), note
+%   formula                the model in plain text, with the names params uses
+%   curveAt, envelopesAt   the curve and its envelopes at any tau (the window draws them):
+%                          decay    base +/- amp*exp(-(t/T2*)^p)
+%                          beat     ... * |hyperfine sum|   (the A beat; nHyperfine > 1)
+%                          carrier  ... * |cos(2*pi*delta*t + phi)|   (the detuning)
+%                          see ENVELOPES below for why the product splits exactly
+%   titleLines             the figure's title
 
     % ================================================================
     % ONE STRUCT IN
@@ -211,7 +245,8 @@ function out = ramseyFitRobust(args)
         'useProjection', 'both', 'robust', true, 'tMin', [], 'deltaMaxMHz', [], ...
         'nGridDelta', 300, 'nGridT2', 16, 'avgOutlierMad', 4, ...
         'plotIt', true, 'verbose', true, 'showResid', false, 'showSpectrum', false, ...
-        'yLabel', '');
+        'yLabel', '', 'start', struct(), 'limits', struct(), 'fixed', struct(), ...
+        'virtualDetuningMHz', []);
 
     if ~exist('args', 'var') || isempty(args); args = struct(); end
     if ~isstruct(args)
@@ -290,6 +325,15 @@ function out = ramseyFitRobust(args)
 
     A0 = hyperfineOf(opts);
 
+    % ---- the user's starts, limits and fixed values (see OPTIONS) -----------
+    U = userParams(opts);
+    if isfield(U.fixed, 'A')
+        A0 = U.fixed.A; opts.fitHyperfine = false; opts.autoHyperfine = false;
+    elseif isfield(U.start, 'A')
+        A0 = U.start.A;
+    end
+    if isfield(U.limits, 'A') && ~isfield(U.fixed, 'A'); opts.fitHyperfine = true; end
+
     % ---- aliasing check, before anything is fitted ------------------------
     dt = median(diff(t));
     fNyq = 1/(2*dt);
@@ -306,15 +350,50 @@ function out = ramseyFitRobust(args)
     w = 1 ./ E.^2;                        % weights, updated by IRLS below
     dMax = opts.deltaMaxMHz;
     if isempty(dMax); dMax = 0.45/dt; end
-    dGrid = linspace(0, dMax, max(opts.nGridDelta, 50));
     span = max(t) - min(t);
+    % Every box below goes through Bof, so the user's limits and fixed values hold in the
+    % grid, the polish, the robust refit, the free-A test and the profile errors alike.
+    Bof = @(fitA) userBounds(bounds(dMax, span, A0, fitA), U);
+    B0 = Bof(false);
+    dGrid = linspace(B0(1,1), B0(1,2), max(opts.nGridDelta, 50));
     T2Grid = logspace(log10(0.12*span), log10(6*span), max(opts.nGridT2, 8));
+    if B0(2,1) > 0.02*span || B0(2,2) < 20*span        % the user boxed T2*: grid inside it
+        lo = max(0.12*span, B0(2,1)); hi = min(6*span, B0(2,2));
+        if ~(hi > lo); lo = B0(2,1); hi = B0(2,2); end
+        T2Grid = logspace(log10(max(lo, eps)), log10(max(hi, eps)), max(opts.nGridT2, 8));
+    end
+    if B0(1,1) == B0(1,2); dGrid = B0(1,1); end
+    if B0(2,1) == B0(2,2); T2Grid = B0(2,1); end
+    if isfield(U.start, 'delta');  dGrid  = clipOne(U.start.delta, B0(1,:));  end
+    if isfield(U.start, 'T2star'); T2Grid = clipOne(U.start.T2star, B0(2,:)); end
+    pSeed = clipOne(2.0, B0(3,:));
+    if isfield(U.start, 'p'); pSeed = clipOne(U.start.p, B0(3,:)); end
 
-    best = gridSearch(t, Y, w, dGrid, T2Grid, 2.0, A0, opts.nHyperfine);
-    P0 = [best.delta, best.T2, 2.0];
+    best = gridSearch(t, Y, w, dGrid, T2Grid, pSeed, A0, opts.nHyperfine);
+    P0 = [best.delta, best.T2, pSeed];
     if opts.fitHyperfine; P0(4) = A0; end
     [P, ok] = nelderMead(@(P) chiOf(P, t, Y, w, A0, opts.nHyperfine), P0, ...
-                         bounds(dMax, span, A0, opts.fitHyperfine));
+                         Bof(opts.fitHyperfine));
+    Pstart = P0;        % the seed the polish started from (out.params reports it)
+
+    % ---- and a second polish from delta = 0 -----------------------------------------
+    % ON RESONANCE THE GRID'S DELTA IS THE WEAK SPOT. Near delta = 0 the sine quadrature can
+    % absorb part of the fringe at almost any small delta, and the grid's best point then
+    % often sits a little off zero, in a basin with a T2* of 0.1 us, p on its 0.5 bound and
+    % an amplitude of thousands -- a perfect curve with meaningless numbers (synthetic runs
+    % at |delta| < 0.02 MHz ended there one time in four). So the same polish also starts
+    % from delta = 0, with T2* gridded there, and the lower chi2 wins. Skipped when the
+    % user set delta, or boxed it away from zero.
+    userDelta = isfield(U.fixed, 'delta') || isfield(U.start, 'delta') || B0(1,1) > 0;
+    if ~userDelta && P(1) > 0
+        bz = gridSearch(t, Y, w, 0, T2Grid, pSeed, A0, opts.nHyperfine);
+        Pz0 = [0, bz.T2, pSeed];
+        if opts.fitHyperfine; Pz0(4) = A0; end
+        Pz = nelderMead(@(Q) chiOf(Q, t, Y, w, A0, opts.nHyperfine), Pz0, Bof(opts.fitHyperfine));
+        if chiOf(Pz, t, Y, w, A0, opts.nHyperfine) < chiOf(P, t, Y, w, A0, opts.nHyperfine)
+            P = Pz; Pstart = Pz0;
+        end
+    end
     if ~ok && opts.verbose
         fprintf('  (the polish did not move far from the grid optimum -- using the grid value)\n');
     end
@@ -342,7 +421,7 @@ function out = ramseyFitRobust(args)
                 P = P2;
             end
             P = nelderMead(@(Q) chiOf(Q, t, Y, w, A0, opts.nHyperfine), P, ...
-                           bounds(dMax, span, A0, opts.fitHyperfine));
+                           Bof(opts.fitHyperfine));
         end
     end
 
@@ -359,7 +438,7 @@ function out = ramseyFitRobust(args)
     o.AFixed = A0;
     if opts.autoHyperfine && ~opts.fitHyperfine && opts.nHyperfine > 1
         [~, ~, ssrFix] = chiOf(P, t, Y, w, A0, opts.nHyperfine);
-        Bf = bounds(dMax, span, A0, true);
+        Bf = Bof(true);
         Pf = nelderMead(@(Q) chiOf(Q, t, Y, w, A0, opts.nHyperfine), [P, A0], Bf);
         [~, ~, ssrFree] = chiOf(Pf, t, Y, w, A0, opts.nHyperfine);
         if ssrFix - ssrFree > 9
@@ -369,6 +448,47 @@ function out = ramseyFitRobust(args)
                          '  SSR by %.1f (3 sigma is 9), so it is a real improvement and not\n' ...
                          '  absorbed noise.\n'], A0, Pf(4), ssrFix - ssrFree);
             end
+        end
+    end
+
+    % ---- a detuning too small to resolve is ZERO, not "a hair above zero" --------------
+    % At delta = 0 the sine quadrature vanishes and wls drops it: phase is undetermined and
+    % the fringe amplitude is just the cosine coefficient. At delta = 1e-5 the column is back,
+    % scaled by 2*pi*delta*t -- a t-shaped copy of the fringe the fit can lean on to absorb
+    % noise -- and its coefficient goes as noise/delta. The curve stays fine, but amp =
+    % hypot(a, b) explodes: the on-resonance grader read a contrast of 1239% on a 1.2%
+    % fringe, and the error came out at 10^7 %, which also hid the envelopes.
+    %
+    % Worse, that freedom is a real ambiguity, not an optimiser failure: a slow sine
+    % quadrature times a stretched decay pinned at p = 0.5 can fit the noise a little BETTER
+    % than the true model. On synthetic runs at |delta| < 0.02 MHz the free fit beat the
+    % generating parameters' chi2 and reported delta = 0.2 MHz with T2* = 0.15 us, one run in
+    % four. Two models, nested: delta = 0 (no sine quadrature) and delta free (two more
+    % parameters, delta and the sine coefficient). The free one has to earn them, by a chi2
+    % of 6 (95% for two parameters) -- the same rule autoHyperfine applies to A. Otherwise
+    % delta = 0, refitted from the grid at delta = 0 AND from the free fit, whichever is
+    % better. The user's own delta (fixed, start, or a box excluding 0) is left alone.
+    o.deltaSnapped = false;
+    Bs = Bof(opts.fitHyperfine);
+    if ~userDelta && P(1) > 0
+        Bz = Bs; Bz(1,:) = [0 0];
+        chiQ = @(Q) chiOf(Q, t, Y, w, A0, opts.nHyperfine);
+        Pa = P; Pa(1) = 0;
+        Pa = nelderMead(chiQ, Pa, Bz);
+        bz = gridSearch(t, Y, w, 0, T2Grid, pSeed, A0, opts.nHyperfine);
+        Pb = P; Pb(1:3) = [0, bz.T2, pSeed];
+        Pb = nelderMead(chiQ, Pb, Bz);
+        [~, ~, ssrA] = chiOf(Pa, t, Y, w, A0, opts.nHyperfine);
+        [~, ~, ssrB] = chiOf(Pb, t, Y, w, A0, opts.nHyperfine);
+        if ssrB < ssrA; Pz = Pb; ssrZ = ssrB; else; Pz = Pa; ssrZ = ssrA; end
+        [~, ~, ssrF] = chiOf(P, t, Y, w, A0, opts.nHyperfine);
+        if ssrZ - ssrF < 6
+            if opts.verbose
+                fprintf(['  detuning %.3g MHz is not significant: delta = 0 fits within chi2 +%.2f\n' ...
+                         '  (a free detuning has to earn 6 for its two parameters), so it is 0.\n'], ...
+                        P(1), ssrZ - ssrF);
+            end
+            P = Pz; o.deltaSnapped = true;
         end
     end
 
@@ -394,21 +514,33 @@ function out = ramseyFitRobust(args)
     % sign convention of the readout does not change it.
     o.contrast = 2*abs(o.amp(1)) / max(abs(o.baseline(1)), eps);
 
-    % errors: numerical Jacobian over the FULL parameter set, Birge scaled
-    [err, cov] = paramErrors(P, lin, t, Y, w, A0, opts.nHyperfine, opts.fitHyperfine, chi2);
+    % errors: numerical Jacobian over the FULL parameter set, Birge scaled. A parameter the
+    % user fixed is not a free direction and is left out (see paramErrors).
+    B = Bof(opts.fitHyperfine);
+    [err, cov] = paramErrors(P, lin, t, Y, w, A0, opts.nHyperfine, opts.fitHyperfine, chi2, ...
+                             B(:,1) == B(:,2));
 
     % PROFILE ERRORS, as a check on the Jacobian and a replacement where it has nothing to
     % say. Scanning one parameter while re-solving the linear part and finding where the
     % weighted SSR rises by 1 is valid at a bound and in a stationary direction, which is
     % exactly where linear propagation is not. The larger of the two is taken: the Jacobian
     % accounts for correlations the scan holds fixed, the scan survives degeneracy, and
-    % neither is safe alone.
-    B = bounds(dMax, span, A0, opts.fitHyperfine);
+    % neither is safe alone. (A fixed parameter's box has zero width, so its scan stops at
+    % once and returns NaN.)
     prof = struct();
     prof.delta = profileError(1, P, t, Y, w, A0, opts.nHyperfine, B);
     prof.T2    = profileError(2, P, t, Y, w, A0, opts.nHyperfine, B);
     prof.p     = profileError(3, P, t, Y, w, A0, opts.nHyperfine, B);
     o.deltaErr = pickErr(err.delta, prof.delta, dMax);
+    if o.deltaSnapped
+        % At delta = 0 neither error above measures delta: the model is stationary there
+        % (the Jacobian column vanishes), and the plain profile measures how much the sine
+        % quadrature that reappears at delta > 0 can absorb. The question at zero is "how
+        % far can delta move before the data object", with the fringe's phase as the delta
+        % = 0 fit found it -- so the scan holds the sine quadrature out.
+        e0 = zeroDeltaLimit(P, t, Y, w, A0, opts.nHyperfine, B);
+        if isfinite(e0); o.deltaErr = e0; end
+    end
     o.T2starErr = pickErr(err.T2,   prof.T2,   20*span);
     o.pErr      = pickErr(err.p,    prof.p,    3);
     o.AErr = err.A;
@@ -457,12 +589,35 @@ function out = ramseyFitRobust(args)
     o.ok = true; o.why = '';
 
     o.coeffError = [o.T2starErr, o.deltaErr, o.contrastErr, o.pErr];
+
+    % ---- the SIGN of the detuning, from the phase ramp ------------------------------
+    % With the second pulse's phase advancing at fv, the fringe runs at |detuning + fv| --
+    % and while |fv| exceeds the detuning, detuning + fv has fv's sign, so detuning = delta -
+    % |fv|. (Which way the ramp goes relative to the detuning is a setup convention, fixed
+    % once by the sign of fv: see AWGExpRamsey's one-time check.) A fringe near zero means the
+    % detuning is near -|fv|: the sign is still right, but the ramp is then doing nothing --
+    % the plain-Ramsey ambiguities are back for the magnitude. Said in the report.
+    fv = opts.virtualDetuningMHz;
+    if isempty(fv) && ~fromVectors; fv = tryGet(Exp, 'virtualDetuning', 0); end
+    if isempty(fv) || ~isfinite(fv); fv = 0; end
+    o.virtualDetuning = fv;
+    o.detuning = NaN; o.detuningErr = NaN;
+    if fv ~= 0
+        o.detuning = o.delta - abs(fv);
+        o.detuningErr = o.deltaErr;
+    end
+    o.bounds = B; o.startVec = Pstart;
+    o.fixedNames = U.names(B(1:min(end, numel(U.names)), 1)' == B(1:min(end, numel(U.names)), 2)');
     out = o; out.opts = opts;
+    out.params = paramTable(out);
+    out.formula = formulaOf(out);
 
     % For the experiment window (ExpFit): the curves the figure draws (one row per
-    % projection) and the figure's title, so the window shows the same fit as this figure.
+    % projection), their envelopes, and the figure's title, so the window shows the same fit
+    % as this figure.
     oc = out; oc.opts.exp = [];
     out.curveAt = @(tt) ramseyCurveAt(oc, tt);
+    out.envelopesAt = @(tt) ramseyEnvelopesAt(oc, tt);
     try; out.titleLines = titleLines(out); catch; out.titleLines = {}; end
 
     if opts.verbose;  report(out);  end
@@ -472,6 +627,232 @@ end
 function M = ramseyCurveAt(o, tt)
 % The fitted model at any tau, one row per projection -- what drawIt draws.
     M = modelOf(paramVec(o), reshape(tt, 1, []), linFromModel(o), o.A, o.nHyperfine);
+end
+
+% ======================================================================
+% ENVELOPES
+% ======================================================================
+%
+% The hyperfine multiplet is symmetric about delta, so its sum FACTORS exactly:
+%
+%   (1/nH) SUM_m cos(2*pi*(delta + m*A)*t + phi) = Bt(t) * cos(2*pi*delta*t + phi)
+%
+%   Bt(t) = (1/nH) SUM_m cos(2*pi*m*A*t)  =  (1 + 2 cos(2*pi*A*t))/3   for 14N
+%                                         =  cos(pi*A*t)               for 15N
+%
+% (the sines of +m and -m cancel). So every projection is
+%
+%   y(t) = base(t) + amp * D(t) * Bt(t) * cos(2*pi*delta*t + phi),   D = exp(-(t/T2*)^p)
+%
+% Of the two oscillating factors, only the SLOWER one outlines the fringe -- the faster one
+% wiggles inside it. So two envelopes are drawn, not three:
+%
+%   decay     base +/- amp*D                  the whole fringe dies inside this
+%   beat      base +/- amp*D*|Bt|             delta > A: the fast wiggle is the detuning and
+%                                             the HYPERFINE beat outlines it
+%   carrier   base + amp*D*cos(...)*[Bmin 1]  delta < A (on resonance, say): the fast wiggle
+%                                             is the 2.16 MHz beat and the DETUNING cosine
+%                                             outlines it. Bt runs from 1 down to -1/3 for
+%                                             14N (to -1 for 15N), so this outline is not
+%                                             symmetric -- drawn exactly, it touches the
+%                                             fringe's peaks on both sides
+%
+% The other factor's "envelope" would cross the data, not outline it. Not drawn at all when
+% the fringe is not measured (contrastErr as big as half the contrast): an outline of noise
+% is still noise.
+
+function E = ramseyEnvelopesAt(o, tt)
+% The envelopes at any tau: struct array (name, hi, lo, style), one row per projection.
+    E = struct('name', {}, 'hi', {}, 'lo', {}, 'style', {});
+    if ~(isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast); return; end
+    tt = reshape(tt, 1, []);
+    lin = linFromModel(o);
+    D = exp(-(max(tt, 0)/max(o.T2star, eps)).^o.p);
+    nT = size(lin, 1);
+    base = zeros(nT, numel(tt)); a = zeros(nT, 1);
+    for i = 1:nT
+        base(i,:) = lin(i,1) + lin(i,2)*tt;
+        a(i) = abs(o.amp(i));
+    end
+    E(end+1) = struct('name', sprintf('decay, T_2^* = %.2f \\mus', o.T2star), ...
+        'hi', base + a.*D, 'lo', base - a.*D, 'style', 'decay');
+    if o.nHyperfine <= 1; return; end
+    if o.delta > o.A
+        switch o.nHyperfine
+            case 3; Bt = (1 + 2*cos(2*pi*o.A*tt))/3;
+            otherwise; Bt = cos(pi*o.A*tt);
+        end
+        E(end+1) = struct('name', sprintf('hyperfine beat, A = %.3f MHz', o.A), ...
+            'hi', base + a.*abs(D.*Bt), 'lo', base - a.*abs(D.*Bt), 'style', 'beat');
+    else
+        if o.nHyperfine == 3; Bmin = -1/3; else; Bmin = -1; end
+        hi = zeros(nT, numel(tt)); lo = hi;
+        for i = 1:nT
+            c = o.amp(i) * D .* cos(2*pi*o.delta*tt + o.phi(i));    % signed: amp*cos(phi) sets the side
+            hi(i,:) = base(i,:) + max(c, Bmin*c);
+            lo(i,:) = base(i,:) + min(c, Bmin*c);
+        end
+        nm = sprintf('detuning, |\\delta| = %.3f MHz', o.delta);
+        if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
+            nm = sprintf('fringe, |\\delta + f_v| = %.3f MHz', o.delta);
+        end
+        E(end+1) = struct('name', nm, 'hi', hi, 'lo', lo, 'style', 'carrier');
+    end
+end
+
+% ======================================================================
+% USER PARAMETERS: start, limits, fixed
+% ======================================================================
+
+function U = userParams(opts)
+% Validate the user's start / limits / fixed against the settable names. The order of names
+% is the order of P (delta, T2*, p, A), which is what userBounds indexes by.
+    U = struct('names', {{'delta', 'T2star', 'p'}}, 'start', struct(), 'limits', struct(), ...
+               'fixed', struct());
+    if opts.nHyperfine > 1; U.names{end+1} = 'A'; end
+    kinds = {'start', 'limits', 'fixed'};
+    for k = 1:numel(kinds)
+        s = opts.(kinds{k});
+        if isempty(s); s = struct(); end
+        if ~isstruct(s) || ~isscalar(s)
+            error('ramseyFitRobust: %s must be a struct of parameter values, e.g. struct(''delta'', 0.3).', ...
+                  kinds{k});
+        end
+        f = fieldnames(s);
+        for j = 1:numel(f)
+            if ~ismember(f{j}, U.names)
+                error('ramseyFitRobust: unknown parameter "%s" in %s. Settable here: %s.', ...
+                      f{j}, kinds{k}, strjoin(U.names, ', '));
+            end
+            v = double(s.(f{j}));
+            if strcmp(kinds{k}, 'limits')
+                if numel(v) ~= 2
+                    error('ramseyFitRobust: limits.%s must be [lo hi] (NaN keeps a side''s default).', f{j});
+                end
+                if all(isfinite(v)) && v(1) > v(2)
+                    error('ramseyFitRobust: limits.%s = [%g %g] has lo > hi.', f{j}, v(1), v(2));
+                end
+            elseif ~isscalar(v) || ~isfinite(v)
+                error('ramseyFitRobust: %s.%s must be one finite number.', kinds{k}, f{j});
+            end
+            U.(kinds{k}).(f{j}) = v;
+        end
+    end
+end
+
+function B = userBounds(B, U)
+% The default box with the user's limits, then fixed values, laid over it. Row k is P(k).
+    for k = 1:min(size(B, 1), numel(U.names))
+        nm = U.names{k};
+        if isfield(U.limits, nm)
+            v = U.limits.(nm);
+            if isfinite(v(1)); B(k,1) = v(1); end
+            if isfinite(v(2)); B(k,2) = v(2); end
+            if B(k,1) > B(k,2); B(k,:) = B(k,[2 1]); end    % one side overridden past the other
+        end
+        if isfield(U.fixed, nm)
+            B(k,:) = U.fixed.(nm);
+        end
+    end
+end
+
+% ======================================================================
+% THE PARAMETER TABLE AND THE FORMULA (for the window's parameter dialog)
+% ======================================================================
+
+function T = paramTable(o)
+% One row per parameter: the nonlinear ones (settable), then the linear ones per projection,
+% then the derived numbers. Row k of o.bounds / o.startVec is P(k) = delta, T2*, p, A.
+    T = struct('name', {}, 'label', {}, 'unit', {}, 'value', {}, 'err', {}, 'lo', {}, ...
+               'hi', {}, 'start', {}, 'fixed', {}, 'settable', {}, 'kind', {}, 'note', {});
+    T = addRow(T, o, 'T2star', 'T_2^*', 'us', o.T2star, o.T2starErr, 2, '');
+    if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
+        T = addRow(T, o, 'detuning', '\delta', 'MHz', o.detuning, o.detuningErr, 0, ...
+                   sprintf('signed: fringe - |phase ramp| (%g MHz)', o.virtualDetuning));
+        T = addRow(T, o, 'delta', '|\delta + f_v|', 'MHz', o.delta, o.deltaErr, 1, ...
+                   'the fringe: detuning + phase ramp');
+    else
+        T = addRow(T, o, 'delta', '|\delta|', 'MHz', o.delta, o.deltaErr, 1, ...
+                   'sign not measurable (virtualDetuning shows it)');
+    end
+    T = addRow(T, o, 'contrast', 'contrast', '%', 100*o.contrast, 100*o.contrastErr, 0, ...
+               'peak-to-peak at t = 0 over the baseline');
+    T = addRow(T, o, 'p', 'p', '', o.p, o.pErr, 3, 'stretch exponent');
+    if o.nHyperfine > 1
+        note = '';
+        if o.hyperfineFreed; note = 'freed by autoHyperfine'; end
+        T = addRow(T, o, 'A', 'A', 'MHz', o.A, o.AErr, 4, note);
+    end
+    for i = 1:o.traces
+        w = ketPlain(o.labels{i});
+        T = addRow(T, o, sprintf('amp%d', i), sprintf('a_{%d}', i), '', o.amp(i), NaN, -1, w);
+        T = addRow(T, o, sprintf('phi%d', i), sprintf('\\phi_{%d}', i), 'rad', o.phi(i), NaN, -1, w);
+        T = addRow(T, o, sprintf('baseline%d', i), sprintf('c_{0,%d}', i), '', o.baseline(i), NaN, -1, w);
+        T = addRow(T, o, sprintf('slope%d', i), sprintf('c_{1,%d}', i), '1/us', o.slope(i), NaN, -1, w);
+    end
+    if o.traces == 2
+        T = addRow(T, o, 'ampRatio', 'a_{|0>}/a_{|1>}', '', o.ampRatio, NaN, 0, 'should be -1');
+    end
+    for k = 1:numel(o.freqs)
+        T = addRow(T, o, sprintf('f%d', k), sprintf('f_{%d}', k), 'MHz', o.freqs(k), NaN, 0, ...
+                   'component frequency');
+    end
+    T = addRow(T, o, 'chi2', '\chi^2_\nu', '', o.chi2Reduced, NaN, 0, '');
+    T = addRow(T, o, 'residAutocorr', 'resid acf', '', o.residAutocorr, NaN, 0, '|.| > 0.4: structured');
+end
+
+function T = addRow(T, o, name, label, unit, value, err, k, note)
+% k > 0: nonlinear parameter P(k); 0: derived; -1: linear.
+    kinds = {'linear', 'derived', 'nonlinear'};
+    r = struct('name', name, 'label', label, 'unit', unit, 'value', value, 'err', err, ...
+               'lo', NaN, 'hi', NaN, 'start', NaN, 'fixed', false, 'settable', k > 0, ...
+               'kind', kinds{min(k, 1) + 2}, 'note', note);
+    B = o.bounds; P0 = o.startVec;
+    if k > 0 && k <= size(B, 1)
+        r.lo = B(k,1); r.hi = B(k,2);
+        r.fixed = B(k,1) == B(k,2);
+        if k <= numel(P0); r.start = P0(k); end
+        if r.fixed
+            r.note = 'fixed'; r.err = NaN;
+        elseif abs(value - B(k,1)) <= 1e-6*max(abs(B(k,1)), 1e-9)
+            r.note = strtrim([r.note ' at lower bound']);
+        elseif abs(value - B(k,2)) <= 1e-6*max(abs(B(k,2)), 1e-9)
+            r.note = strtrim([r.note ' at upper bound']);
+        end
+    elseif k > 0
+        % A held, not searched (no box): settable all the same -- limits.A frees it
+        r.start = value;
+        if isfield(o.opts.fixed, 'A')
+            r.fixed = true; r.note = 'fixed';
+        else
+            r.note = 'held, not fitted (limits free it)';
+        end
+    end
+    T(end+1) = r;
+end
+
+function F = formulaOf(o)
+    switch o.nHyperfine
+        case 3; mTxt = 'm = -1, 0, +1 (14N)';
+        case 2; mTxt = 'm = -1/2, +1/2 (15N)';
+        otherwise; mTxt = 'm = 0 (no hyperfine)';
+    end
+    F = {sprintf('y_i(t) = baseline_i + slope_i*t + amp_i * exp(-(t/T2star)^p) * (1/%d) * SUM_m cos(2*pi*(delta + m*A)*t + phi_i)', ...
+                 o.nHyperfine), ...
+         ['    ' mTxt ';  i = projection (' strjoin(cellfun(@ketPlain, o.labels, 'UniformOutput', false), ', ') ')'], ...
+         '    = baseline_i + slope_i*t + amp_i * exp(-(t/T2star)^p) * Bt(t) * cos(2*pi*delta*t + phi_i)', ...
+         '    Bt(t) = (1 + 2cos(2*pi*A*t))/3 for 14N, cos(pi*A*t) for 15N, 1 without hyperfine', ...
+         '    contrast = 2*|amp_1| / baseline_1'};
+    if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
+        F{end+1} = sprintf(['    phase ramp fv = %g MHz on the second pulse: delta = |detuning + fv|, so ' ...
+                            'detuning = delta - |fv| (signed)'], o.virtualDetuning);
+    else
+        F{end+1} = '    the sign of delta is absorbed by phi (not measurable without a phase ramp)';
+    end
+end
+
+function s = ketPlain(s)
+    s = strrep(strrep(s, '\rangle', '>'), '\langle', '<');
 end
 
 % ======================================================================
@@ -686,6 +1067,20 @@ function [P, moved] = nelderMead(fun, P0, B)
 % A compact Nelder-Mead with box constraints by clipping. Written out rather than calling
 % fminsearch so this file behaves identically in Octave, where it is parse-checked, and so
 % there is no question about which toolbox anything came from.
+%
+% A zero-width box (a FIXED parameter) is taken out of the simplex altogether: a simplex
+% whose step in that direction clips to zero is degenerate, and its other vertices then
+% stop exploring properly. The search runs over the free coordinates only.
+    P0 = clip(P0, B);
+    free = B(:,1)' < B(:,2)';
+    if ~all(free)
+        moved = false; P = P0;
+        if ~any(free); return; end
+        expand = @(q) subsasgnFree(P0, free, q);
+        [q, moved] = nelderMead(@(q) fun(expand(q)), P0(free), B(free, :));
+        P = expand(q);
+        return
+    end
     n = numel(P0);
     P0 = clip(P0, B);
     S = repmat(P0, n+1, 1);
@@ -724,6 +1119,10 @@ function [P, moved] = nelderMead(fun, P0, B)
     moved = (min(F) < f0 - 1e-12);
 end
 
+function P = subsasgnFree(P, free, q)
+    P(free) = q;
+end
+
 function x = clip(x, B)
     for i = 1:numel(x); x(i) = clipOne(x(i), B(i,:)); end
 end
@@ -736,7 +1135,7 @@ end
 % ERRORS
 % ======================================================================
 
-function [err, C] = paramErrors(P, lin, t, Y, w, A0, nH, fitA, chi2)
+function [err, C] = paramErrors(P, lin, t, Y, w, A0, nH, fitA, chi2, fixedP)
 % Numerical Jacobian over the FULL parameter vector -- the nonlinear ones and every linear
 % one -- then C = inv(J'WJ), Birge scaled by the reduced chi2 when that exceeds 1.
 %
@@ -768,20 +1167,22 @@ function [err, C] = paramErrors(P, lin, t, Y, w, A0, nH, fitA, chi2)
     % instead, below, which is the right tool for a parameter at a bound.
     sc = sqrt(sum((J.^2) .* wv, 1));
     good = sc > 1e-9 * max(sc);
-    s = nan(nTot, 1);
-    if any(good)
-        Jk = J(:, good);
-        M = Jk' * (Jk .* wv);
-        if rcond(M) > 1e-14
-            Ck = inv(M) * max(chi2, 1);
-            C = nan(nTot); C(good, good) = Ck;
-            s(good) = sqrt(abs(diag(Ck)));
-        end
+    % A FIXED parameter is not a free direction. Its column is perfectly well conditioned
+    % (the model still depends on it), so nothing above drops it -- and left in, it would
+    % hand its variance to the others: fixing p would make T2*'s error bar BIGGER.
+    if exist('fixedP', 'var') && ~isempty(fixedP)
+        good(find(fixedP(1:min(end, nP)))) = false;                          %#ok<FNDSB>
     end
+    [C, s] = safeCov(J, wv, good, chi2);
     err.delta = s(1); err.T2 = s(2); err.p = s(3);
     if fitA && nP >= 4; err.A = s(4); end
 
     % contrast = 2*hypot(a,b)/|c0| for the first trace: propagate through that.
+    %
+    % THIS CRASHED ONE FIT IN THREE NEAR ZERO DETUNING. C used to stay [] when the inversion
+    % failed, and g*C*g' then threw "Incorrect dimensions for matrix multiplication" -- from
+    % the error estimate, after the fit itself had worked. safeCov no longer fails that way,
+    % and only the entries the contrast depends on have to be finite here.
     i0 = nP;                       % linear block for trace 1 starts at i0+1
     c0 = lin(1,1); a = lin(1,3); b = lin(1,4);
     R = hypot(a, b);
@@ -790,7 +1191,44 @@ function [err, C] = paramErrors(P, lin, t, Y, w, A0, nH, fitA, chi2)
         g(i0+1) = -2*R/c0^2;
         g(i0+3) =  2*(a/R)/abs(c0);
         g(i0+4) =  2*(b/R)/abs(c0);
-        err.contrast = sqrt(abs(g * C * g'));
+        use = g ~= 0;
+        Cu = C(use, use);
+        if all(isfinite(Cu(:)))
+            err.contrast = sqrt(abs(g(use) * Cu * g(use)'));
+        end
+    end
+end
+
+function [C, s] = safeCov(J, wv, good, chi2)
+%SAFECOV inv(J'WJ) over the columns in good, Birge scaled; NaN where a column was dropped.
+%
+% Two things the plain inversion got wrong. First, rcond of the raw matrix mixes units -- a
+% detuning in MHz, a T2* in us, a baseline near 1, an amplitude near 0.01 -- so it could
+% report "singular" for a matrix that is fine once its columns are scaled; the columns are
+% normalised before the test and the scaling undone after. Second, a direction the data
+% really does not fix (delta a hair above 0, where the model is nearly even in delta) made
+% the whole inversion fail and every error vanish with it. Now the column that carries the
+% smallest eigen-direction is dropped and the rest inverted, one column at a time, so the
+% other parameters keep their error bars; the dropped one gets a profile error instead.
+    nTot = size(J, 2);
+    C = nan(nTot); s = nan(nTot, 1);
+    idx = find(good);
+    while ~isempty(idx)
+        Jk = J(:, idx);
+        sk = sqrt(sum((Jk.^2) .* wv, 1));
+        Js = Jk ./ sk;
+        Ms = Js' * (Js .* wv);
+        Ms = (Ms + Ms')/2;
+        if rcond(Ms) > 1e-12
+            Ck = (inv(Ms) ./ (sk' * sk)) * max(chi2, 1);
+            C(idx, idx) = Ck;
+            s(idx) = sqrt(abs(diag(Ck)));
+            return
+        end
+        [V, Dg] = eig(Ms);
+        [~, kMin] = min(diag(Dg));
+        [~, worst] = max(abs(V(:, kMin)));
+        idx(worst) = [];
     end
 end
 
@@ -834,6 +1272,37 @@ function e = profileError(k, P, t, Y, w, A0, nH, B)
         if last > 0
             if isnan(e); e = last; else; e = max(e, last); end
         end
+    end
+end
+
+function e = zeroDeltaLimit(P, t, Y, w, A0, nH, B)
+% 1-sigma reach of delta from 0: where the weighted SSR, with the cosine quadrature only (the
+% phase the delta = 0 fit found), rises by 1. See where it is called.
+    e = NaN;
+    ssr0 = ssrCosOnly(P, t, Y, w, A0, nH);
+    hi = B(1,2); step = 0.0004*max(hi, eps);
+    d = 0;
+    for it = 1:80
+        d = d + step;
+        if d > hi; return; end
+        Q = P; Q(1) = d;
+        if ssrCosOnly(Q, t, Y, w, A0, nH) - ssr0 >= 1
+            e = d; return
+        end
+        step = step * 1.25;
+    end
+end
+
+function s = ssrCosOnly(P, t, Y, w, A0, nH)
+    A = A0; if numel(P) >= 4; A = P(4); end
+    X = designAt(t, P(1), P(2), P(3), A, nH);
+    X = X(:, 1:3);
+    s = 0;
+    for i = 1:size(Y, 1)
+        wi = w(i, :)';
+        th = wls(X, Y(i,:)', wi);
+        r = Y(i,:)' - X*th;
+        s = s + sum(wi .* r.^2);
     end
 end
 
@@ -970,8 +1439,21 @@ function report(o)
     fprintf('model: %s, A = %.3f MHz%s, %d projection(s) fitted jointly\n', ...
             iso, o.A, eitherText(isfinite(o.AErr), sprintf(' +/- %.3f (fitted)', o.AErr), ' (fixed)'), ...
             o.traces);
+    u = userText(o.opts);
+    if ~isempty(u); fprintf('user settings: %s\n', u); end
     fprintf('\n  T2*         %8.3f +/- %.3f us\n', o.T2star, o.T2starErr);
-    fprintf('  detuning    %8.3f +/- %.3f MHz\n', o.delta, o.deltaErr);
+    if o.virtualDetuning ~= 0
+        fprintf('  detuning    %+8.3f +/- %.3f MHz   SIGNED: the fringe (%.3f) minus the %g MHz ramp\n', ...
+                o.detuning, o.detuningErr, o.delta, o.virtualDetuning);
+        if o.delta < 3*o.deltaErr
+            fprintf(['              *** the fringe is near zero, so the detuning is near -|ramp|:\n' ...
+                     '              the sign holds, but the ramp is doing nothing for the size.\n' ...
+                     '              Use a bigger |virtualDetuning| to measure it.\n']);
+        end
+    else
+        fprintf('  detuning    %8.3f +/- %.3f MHz   (|detuning|: virtualDetuning shows the sign)\n', ...
+                o.delta, o.deltaErr);
+    end
     fprintf('  contrast    %8.3f +/- %.3f %%\n', 100*o.contrast, 100*o.contrastErr);
     if isfinite(o.contrastErr) && o.contrastErr >= o.contrast
         fprintf(['              *** the error is as big as the value, so the fringe is NOT\n' ...
@@ -985,7 +1467,10 @@ function report(o)
                  '              the tau span.\n']);
     end
     fprintf('  components  %s MHz\n', numList(o.freqs, '%.3f'));
-    if o.delta < 3*o.deltaErr
+    if o.virtualDetuning ~= 0 && abs(o.detuning) < 3*o.detuningErr
+        fprintf(['              the detuning is consistent with ZERO: on resonance (the\n' ...
+                 '              fringe is the %g MHz ramp).\n'], o.virtualDetuning);
+    elseif o.virtualDetuning == 0 && o.delta < 3*o.deltaErr
         fprintf(['              the detuning is consistent with ZERO, so the oscillation you\n' ...
                  '              see is the %.3f MHz hyperfine beat alone. That is the expected\n' ...
                  '              on-resonance picture, not a problem.\n'], o.A);
@@ -1061,6 +1546,20 @@ function report(o)
     fprintf('\n');
 end
 
+function s = userText(opts)
+% The user's start / limits / fixed, in one line for the report ('' when there are none).
+    parts = {};
+    kinds = {'fixed', 'start', 'limits'};
+    for k = 1:numel(kinds)
+        if ~isfield(opts, kinds{k}) || ~isstruct(opts.(kinds{k})); continue; end
+        f = fieldnames(opts.(kinds{k}));
+        for j = 1:numel(f)
+            parts{end+1} = sprintf('%s %s = %s', kinds{k}, f{j}, mat2str(opts.(kinds{k}).(f{j}), 4)); %#ok<AGROW>
+        end
+    end
+    s = strjoin(parts, ';  ');
+end
+
 function s = numList(v, fmt)
     if isempty(v); s = '(none)'; return; end
     parts = cell(1, numel(v));
@@ -1110,11 +1609,13 @@ function drawIt(o)
     % the top and bottom of the axes: a confident-looking decay curve drawn from a number
     % that means nothing. Suppressed rather than clipped, because a clipped fiction is still
     % a fiction.
-    if isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast
-        D = exp(-(max(td,0)/max(o.T2star,eps)).^o.p);
-        base = lin(1,1) + lin(1,2)*td;
-        H(end+1) = S.envelope(axM, td, base + abs(o.amp(1))*D, base - abs(o.amp(1))*D);
-        L{end+1} = sprintf('envelope, T_2^* = %.2f \\mus', o.T2star);
+    % With the hyperfine in the model, the beat and the detuning get outlines of their own
+    % (see ENVELOPES): which of them looks like "the" envelope depends on which is slower.
+    % First projection only -- two sets of three outlines would bury the data.
+    Env = ramseyEnvelopesAt(o, td);
+    for k = 1:numel(Env)
+        H(end+1) = S.envelope(axM, td, Env(k).hi(1,:), Env(k).lo(1,:), Env(k).style); %#ok<AGROW>
+        L{end+1} = Env(k).name;                                                       %#ok<AGROW>
     end
     if o.nDown > 0
         H(end+1) = S.flag(axM, o.downTau, o.y(1, o.downIdx));
@@ -1189,14 +1690,27 @@ function r = rCeil(o)
 end
 
 function T = titleLines(o)
-    a = sprintf(['T_2^* = %.3f \\pm %.3f \\mus     detuning = %.3f \\pm %.3f MHz     ' ...
-                 'contrast = %.3f \\pm %.3f %%'], ...
-                o.T2star, o.T2starErr, o.delta, o.deltaErr, ...
+    fx = {};
+    if isfield(o, 'fixedNames'); fx = o.fixedNames; end
+    ramped = isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0;
+    if ramped
+        det = sprintf('detuning = %+.3f \\pm %.3f MHz', o.detuning, o.detuningErr);
+    else
+        det = sprintf('|detuning| = %s MHz', valErr(o.delta, o.deltaErr, ismember('delta', fx)));
+    end
+    a = sprintf('T_2^* = %s \\mus     %s     contrast = %.3f \\pm %.3f %%', ...
+                valErr(o.T2star, o.T2starErr, ismember('T2star', fx)), det, ...
                 100*o.contrast, 100*o.contrastErr);
-    bits = {sprintf('A = %.3f MHz%s', o.A, eitherText(o.hyperfineFreed, ' (fitted)', '')), ...
-            sprintf('p = %.2f', o.p), sprintf('\\chi^2_\\nu = %.2f', o.chi2Reduced), ...
+    aNote = eitherText(o.hyperfineFreed || (isfinite(o.AErr) && ~ismember('A', fx)), ' (fitted)', '');
+    if isfield(o.opts, 'fixed') && isfield(o.opts.fixed, 'A'); aNote = ' (fixed)'; end
+    bits = {sprintf('A = %.3f MHz%s', o.A, aNote), ...
+            sprintf('p = %.2f%s', o.p, eitherText(ismember('p', fx), ' (fixed)', '')), ...
+            sprintf('\\chi^2_\\nu = %.2f', o.chi2Reduced), ...
             sprintf('R^2 = %.3f of %.3f', rKept(o), rCeil(o)), ...
             sprintf('resid acf %+.2f', o.residAutocorr)};
+    if ramped
+        bits = [{sprintf('ramp %g MHz, fringe %.3f', o.virtualDetuning, o.delta)}, bits];
+    end
     if o.traces == 2
         bits{end+1} = sprintf('|0\\rangle/|1\\rangle = %+.2f', o.ampRatio);
     end
@@ -1204,6 +1718,14 @@ function T = titleLines(o)
         bits{end+1} = sprintf('%d down-weighted (may be off scale)', o.nDown);
     end
     T = {a, strjoin(bits, '     |     ')};
+end
+
+function s = valErr(v, e, isFixed)
+    if isFixed
+        s = sprintf('%.3f (fixed)', v);
+    else
+        s = sprintf('%.3f \\pm %.3f', v, e);
+    end
 end
 
 function [fAx, PA] = fringeSpectrum(o)

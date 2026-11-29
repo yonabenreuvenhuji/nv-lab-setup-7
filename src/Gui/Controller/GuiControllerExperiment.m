@@ -27,15 +27,19 @@ classdef GuiControllerExperiment < GuiController
             % to the screen.
             % Child classes can override this method
             obj.moveToMiddleOfScreen();
-            datacursormode(obj.figureWindow);
+            % No datacursormode here: it switched the window's data-cursor MODE on, and while
+            % any mode is on MATLAB turns zoom and pan off, so nothing in the plot could be
+            % moved. The plot has its own interactions now -- drag, scroll, hover tips and a
+            % toolbar (ExpPlotStyle.ensureInteractive).
         end
         
         function onClose(obj)
             % Callback. Things to run when need to close the GUI.
             
             exp = getObjByName(obj.expName);
+            ExpFitParams.closeFor(obj.expName);     % its parameter dialog, if open
 
-            if ~isempty(exp) 
+            if ~isempty(exp)
                 exp.checkGraphicAxes;   % Tell the Experiment that vAxes are no longer available for plotting
                 
                 if exp.isRunning

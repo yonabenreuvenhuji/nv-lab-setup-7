@@ -29,6 +29,8 @@ classdef ExpPlotStyle
         X_RAMSEY     = 'free evolution \tau  (\mus)'
         X_ECHO       = 'total evolution time  2\tau\timescycles  (\mus)'
         X_T1         = '\tau  (\mus)'
+
+        AUTOSCALE_TIP = 'Auto-scale: let go of the zoom and follow the data'
     end
 
     methods (Static)
@@ -111,6 +113,88 @@ classdef ExpPlotStyle
                 if all(isfinite(yl)) && span > 0
                     ylim(gAxes, [yl(1), yl(2) + 0.28*span]);
                 end
+            end
+        end
+
+        %% ---- interacting with the live plot
+        % Drag = pan, scroll = zoom, hover = data tip (click pins it), and a toolbar (top right,
+        % on hover) with export, pinned data tips, pan, zoom and AUTO-SCALE. No figure-wide mode:
+        % the window used to switch data-cursor mode on, and while any mode is on MATLAB turns
+        % zoom and pan off -- which is why nothing in the plot could be moved.
+        %
+        % A ZOOM SURVIVES THE NEXT AVERAGE. Every update redraws the series and puts the
+        % limits back to the sweep, so a zoom used to last until the average ended. Now
+        % noteUserLimits (before the redraw) compares the limits with the ones settleLimits
+        % set last time: different means the user moved them, and they are HELD until the
+        % auto-scale button lets go. Comparing is enough -- nothing else changes the limits
+        % between two updates -- and needs no callback on every pan step. Double-click
+        % restore is left out of the interactions: it restored MATLAB's idea of the original
+        % view, which is a stale one here, and it would then be held.
+
+        function noteUserLimits(gAxes)
+            if isempty(gAxes) || ~isgraphics(gAxes) || isempty(gAxes.Children); return; end
+            last = getappdata(gAxes, 'ExpLastLimits');
+            if numel(last) ~= 4; return; end
+            cur = [xlim(gAxes), ylim(gAxes)];
+            tol = 1e-9 * max([abs(last), abs(cur), 1]);
+            if any(abs(cur - last) > tol)
+                setappdata(gAxes, 'ExpHeldLimits', cur);
+            end
+        end
+
+        function settleLimits(gAxes)
+            % After a redraw: the held limits if the user zoomed, else the automatic ones,
+            % frozen either way (so the next noteUserLimits has something to compare with).
+            if isempty(gAxes) || ~isgraphics(gAxes); return; end
+            ExpPlotStyle.ensureInteractive(gAxes);
+            auto = [xlim(gAxes), ylim(gAxes)];
+            setappdata(gAxes, 'ExpAutoLimits', auto);
+            held = getappdata(gAxes, 'ExpHeldLimits');
+            lim = auto;
+            if numel(held) == 4 && all(isfinite(held)) && held(2) > held(1) && held(4) > held(3)
+                lim = held;
+            end
+            if all(isfinite(lim)) && lim(2) > lim(1) && lim(4) > lim(3)
+                xlim(gAxes, lim(1:2)); ylim(gAxes, lim(3:4));
+            end
+            setappdata(gAxes, 'ExpLastLimits', [xlim(gAxes), ylim(gAxes)]);
+        end
+
+        function releaseLimits(gAxes)
+            % Forget a held zoom (a new view, a new run).
+            if isempty(gAxes) || ~isgraphics(gAxes); return; end
+            if isappdata(gAxes, 'ExpHeldLimits'); rmappdata(gAxes, 'ExpHeldLimits'); end
+            if isappdata(gAxes, 'ExpLastLimits'); rmappdata(gAxes, 'ExpLastLimits'); end
+        end
+
+        function autoScale(gAxes)
+            % The toolbar's auto-scale: let go of the zoom and follow the data again.
+            if isempty(gAxes) || ~isgraphics(gAxes); return; end
+            if isappdata(gAxes, 'ExpHeldLimits'); rmappdata(gAxes, 'ExpHeldLimits'); end
+            auto = getappdata(gAxes, 'ExpAutoLimits');
+            if numel(auto) == 4 && all(isfinite(auto)) && auto(2) > auto(1) && auto(4) > auto(3)
+                xlim(gAxes, auto(1:2)); ylim(gAxes, auto(3:4));
+            else
+                axis(gAxes, 'auto');
+            end
+            setappdata(gAxes, 'ExpLastLimits', [xlim(gAxes), ylim(gAxes)]);
+        end
+
+        function ensureInteractive(gAxes)
+            % The toolbar and interactions, put back if a redraw reset the axes.
+            try
+                tb = gAxes.Toolbar;
+                if ~isempty(tb) && isvalid(tb) && ...
+                        ~isempty(findobj(tb.Children, 'Tooltip', ExpPlotStyle.AUTOSCALE_TIP))
+                    return
+                end
+                tb = axtoolbar(gAxes, {'export', 'datacursor', 'pan', 'zoomin', 'zoomout'});
+                axtoolbarbtn(tb, 'push', 'Icon', 'restoreview', 'Tooltip', ExpPlotStyle.AUTOSCALE_TIP, ...
+                    'ButtonPushedFcn', @(~, ~) ExpPlotStyle.autoScale(gAxes));
+                enableDefaultInteractivity(gAxes);
+                gAxes.Interactions = [panInteraction, zoomInteraction, dataTipInteraction];
+            catch
+                % older releases: no axes toolbar; the figure's own tools still work
             end
         end
 

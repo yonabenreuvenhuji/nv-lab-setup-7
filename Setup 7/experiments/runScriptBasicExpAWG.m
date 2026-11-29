@@ -4,6 +4,9 @@
 % Fits take one struct and return one struct: o = rabiFitRobust(struct('exp', b)).
 % o = b.fit is the same call, and also draws the fit on the experiment window and saves it
 % with the run (b.fit(struct('nFreq', 2)) for options; b.autoFit = 'end' fits every run).
+% When a fit struggles: b.fit(struct('start', struct('delta', 0.4), 'limits', struct('T2star',
+% [0.5 5]), 'fixed', struct('p', 2))) -- the same as the window's Parameters... dialog, which
+% lists every parameter by name with its error and the model's formula.
 % b.saveToFile saves a run that was not autosaved (shouldAutosave = false), fits included.
 
 %% Start of session
@@ -173,6 +176,9 @@ r.tau              = round(0.01 : 0.015 : 2.5, 3);  % us; ~30 points per hyperfi
 r.repeats          = 3000;
 r.averages         = 2;
 r.balancedSequence = 1;
+% r.virtualDetuning = 3;   % MHz: phase ramp on the 2nd pulse, so o.detuning has its SIGN.
+%                          % Check the sign convention once (AWGExpRamsey header): step the
+%                          % frequency up 0.5 MHz, o.detuning should rise 0.5; if it falls, use -3
 
 r.AWG.resetCommandCount; tId = tic;
 r.run;

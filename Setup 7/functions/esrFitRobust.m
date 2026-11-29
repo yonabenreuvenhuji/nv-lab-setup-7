@@ -115,7 +115,88 @@ function out = esrFitRobust(args)
 % depths, and BIC picks. A is FITTED inside hfSplitRange and only then compared with the
 % nitrogen values, so the 2-versus-3 decision is honest. out.lines stays one line per NV
 % transition either way; the multiplet is out.hyperfine, and the figure draws it.
-% hyperfine = true forces the test (still one line: crop with range), false skips it.
+% hyperfine = true (or 'test') runs the test even on a coarse grid and keeps the multiplet
+% only if it wins; 'force' fits it and USES it (below); false skips it.
+%
+% FORCE. hyperfine = 'force' fits the nitrogen multiplet -- 2 or 3 dips, or hfCount -- and
+% draws, reports and returns it as resolved whenever the fit itself is ok, whatever BIC
+% says. You asked for it, so it is not a test: confidence is 'forced'. The comparison with
+% the other counts is still made and stated ('forced 3 dips: 14N triplet, A = ...; BIC would
+% prefer 1 dip by 4.2'), because a forced multiplet the data do not support is worth
+% knowing about: its A is then a number the model was made to produce, not one the data
+% demanded. The isotope label still needs A within tolerance of 2.16 / 3.03.
+%
+% WHICH LINES. By default only a sweep with exactly one NV line is tested (crop with range).
+% hyperfineLines = [1 3] tests (or forces) the multiplet on those NV lines -- numbered as in
+% out.lines, ascending frequency -- however many lines there are. The intended flow: fit
+% once, look at the numbered lines, tick the ones to examine, refit. Each chosen line is
+% fitted in its OWN window with every OTHER component of the joint fit (the other NV lines,
+% the resonance) subtracted first, so line k's multiplet is not polluted by line k+1's
+% flank. The window is the default one around the line, cut at the midpoint to each
+% neighbouring NV line but never closer than max(FWHM, 2 A14N + 1.5, 6) MHz, so the
+% multiplet itself always fits. The neighbours are subtracted as the joint fit's single
+% Lorentzians; where a neighbour is itself a resolved multiplet that leaves wiggles, and the
+% midpoint cut is what keeps them out of the window. Two chosen lines closer than their
+% multiplets' extent (centres nearer than the mean of FWHM + 2 A14N) are NOT fitted together
+% -- there is no joint multi-multiplet model -- each is fitted with the other subtracted and
+% both carry a warning. A line number beyond the lines found is not an error: that line's
+% why says so and the report warns. 'auto' still needs the 0.6 MHz step; true / 'test' and
+% 'force' do not. out.hyperfine stays ONE struct (the first chosen line that was tested, so
+% the callers that read it keep working); out.hyperfineAll has one element per chosen line,
+% and the figure and curveAt splice in every resolved one.
+%
+% ===================================================================
+% YOUR PARAMETERS: start, limits, fixed
+% ===================================================================
+%
+% Three structs, name -> value, the same interface as the Rabi, Ramsey, echo and T1 fitters:
+%
+%   start   name -> scalar     replaces the automatic seed of that parameter, clipped into
+%                              its bounds; every other parameter keeps its own seed
+%   limits  name -> [lo hi]    replaces its bounds; NaN keeps that side's default; lo == hi
+%                              is the same as fixing it; lo > hi is an error
+%   fixed   name -> scalar     held at that value: out of the optimiser's free vector and out
+%                              of the covariance (err NaN), so a fixed parameter neither moves
+%                              nor inflates the others' errors
+%
+% fixed beats start and limits. Only what an optimiser searches can be set:
+%
+%   centreK, fwhmK, depthK         NV line K (MHz, MHz, depth in y units), K by frequency
+%   resCentre, resFwhm, resDepth   the resonance
+%   hfA                            the multiplet splitting A (MHz), on every tested line
+%   hfA1, hfA2, ...                the same on one NV line only (beats hfA there)
+%
+% The depths are in the line fit's Levenberg-Marquardt vector, so they can be set; the
+% baseline is reported but not settable (it enters linearly), as are the multiplet's depth
+% (solved linearly) and the field (derived). The multiplet's own f0 and width are searched
+% but follow the line, and are reported only. A fixed hfA is the same as hfSplitting (and
+% beats it); limits.hfA replaces hfSplitRange; start.hfA starts the grid at that A instead of
+% scanning all of hfSplitRange. An unknown name is an error that lists the settable ones.
+%
+% HOW LINE NAMES ARE MATCHED. The first pass is the ordinary fit, unchanged, with nothing
+% set: its lines, numbered 1..N in ascending frequency, are the numbers you saw. Then the
+% constraints are applied in a SECOND joint fit seeded from those lines:
+%
+%   - a line K whose centre is given (start, fixed, or a limits box) is matched BY VALUE: the
+%     found line nearest that value (or box), within max(pairTol, its FWHM), takes it. If
+%     none does, the value ADDS a line there: start.centre3 with two lines found means
+%     "there is a third line, start it here", and a start far from every found line places a
+%     new line rather than dragging another one across the spectrum;
+%   - a line K given only fwhmK / depthK constraints is the K-th of that seeded set.
+%
+% Matching by value is what keeps the names stable across refits. The output is sorted by
+% frequency like any other, so a line you added below line 1 IS line 1 in the result; the
+% next refit, sent with names taken from that result, still lands on the same lines because
+% their values are what match. When a constrained line comes out at another position than
+% its name, out.paramNotes says so; out.params always uses the result's own numbering.
+%
+% The second pass does NOT re-run the resonance search or the mirror / split / physics
+% refinement, so no refit can move a constrained line after its constraint is applied: the
+% line set is the first pass's plus the lines you added. A line you constrained is exempt
+% from the drop tests (depth, width, edge) -- you asserted it is there, and its depth and
+% error say how real it is -- while every other line must still pass them. If the second pass
+% fails, the fit fails with that reason rather than quietly returning the unconstrained one.
+% With start, limits and fixed all empty it does not run, and the result is the ordinary fit.
 %
 % ===================================================================
 % ERRORS
@@ -151,14 +232,17 @@ function out = esrFitRobust(args)
 %   resonance      'auto' | true | false | MHz                           (default 'auto')
 %   resonanceMinSpanMHz (80), resonanceMaxFwhmMHz ([] = the span),
 %   resonanceWidthRatio (1.3), resonanceSnr (5)
-%   hyperfine      'auto' | true | false                                 (default 'auto')
-%   hfCount        force 0-3 dips ([] = choose)
+%   hyperfine      'auto' | true ('test') | 'force' | false              (default 'auto')
+%   hyperfineLines NV line numbers, as in out.lines, to test or force the multiplet on
+%                  ([] = the one-line rule: exactly one NV line, 'auto' also step <= 0.6)
+%   hfCount        force 0-3 dips ([] = choose; with 'force', 2 or 3)
 %   hfShape        'auto' | 'lorentz' | 'gauss' | 'voigt' | 'pulse'      (default 'auto')
 %   hfDepths       'auto' | 'equal' | 'free'                             (default 'auto')
 %   hfSplitting    MHz, fix A instead of fitting it; hfSplitRange [1 5] MHz otherwise
 %   tau            us, pulse length for 'pulse' (default: read from the experiment)
 %   pulseRotationDeg   on-resonance rotation of that pulse (180)
 %   avgOutlierMad  passed to esrPullData (4)
+%   start, limits, fixed   structs, name -> value: see YOUR PARAMETERS     (struct())
 %   plotIt (true), verbose (true), showResid (false), yLabel, name, maxIter (200)
 %
 % ===================================================================
@@ -173,7 +257,23 @@ function out = esrFitRobust(args)
 %                  Bpar, projections, alignedAxisIdx, lineAxis, aligned, note, solve
 %   B, tiltDeg, D, solve   the same, at the top level
 %   hyperfine      tested, why, resolved, nDips, isotope, confidence, verdict, f0, splitting,
-%                  fwhm, depth (+Err), shape, lines, prob, candidates, modelAt, warnings
+%                  fwhm, depth (+Err), shape, lines, prob, candidates, modelAt, warnings,
+%                  lineIndex (the NV line it belongs to, NaN if untested), subtracted (the
+%                  other components taken out before the fit as f -> summed dip depth, or []).
+%                  With components subtracted, y, model and modelAt are the TOTAL over the
+%                  window (modelAt adds them back), while baseline, formula and candidates
+%                  describe the multiplet fit to the subtracted data.
+%   hyperfineAll   one element per chosen line: lineIndex plus every hyperfine field (the
+%                  same field set in every element). The one-line rule gives one element,
+%                  or none when nothing was tested.
+%   params         struct array, one per reported parameter in reading order (lines,
+%                  multiplets, field, resonance, baseline): name (the start/limits/fixed name,
+%                  or an id such as baseline0), label (TeX), unit, value, err (NaN if none or
+%                  fixed), lo, hi, start (as used; NaN for linear/derived), fixed, settable,
+%                  kind ('nonlinear' | 'linear' | 'derived'), note ('at lower bound', 'fixed',
+%                  'start set', 'added by you', 'multiplet resolved (14N)', ...)
+%   formula        cell of plain-text lines: the line and multiplet models in params' names
+%   paramNotes     cell of text: what the second pass did with start / limits / fixed
 %   model, modelAt, residual, baseline, xref, chi2Reduced, birge, refineLog
 %   f, y, e, repeats, averages, dropped, source, tau, opts
 %
@@ -193,10 +293,11 @@ function out = esrFitRobust(args)
         'splitGain', 0.9, 'widthGain', 0.75, 'physicsSeed', true, 'verboseRefine', false, ...
         'resonance', 'auto', 'resonanceMinSpanMHz', 80, 'resonanceMaxFwhmMHz', [], ...
         'resonanceWidthRatio', 1.3, 'resonanceSnr', 5, ...
-        'hyperfine', 'auto', 'hfCount', [], 'hfShape', 'auto', 'hfDepths', 'auto', ...
-        'hfSplitting', [], 'hfSplitRange', [1 5], 'tau', [], 'pulseRotationDeg', 180, ...
-        'avgOutlierMad', 4, 'plotIt', true, 'verbose', true, 'showResid', false, ...
-        'yLabel', '', 'name', '');
+        'hyperfine', 'auto', 'hyperfineLines', [], 'hfCount', [], 'hfShape', 'auto', ...
+        'hfDepths', 'auto', 'hfSplitting', [], 'hfSplitRange', [1 5], 'tau', [], ...
+        'pulseRotationDeg', 180, 'avgOutlierMad', 4, ...
+        'start', struct(), 'limits', struct(), 'fixed', struct(), ...
+        'plotIt', true, 'verbose', true, 'showResid', false, 'yLabel', '', 'name', '');
 
     if ~exist('args', 'var') || isempty(args); args = struct(); end
     if ~isstruct(args)
@@ -205,6 +306,7 @@ function out = esrFitRobust(args)
     end
     opts = withDefaults(args, DEFAULTS, 'esrFitRobust');
     checkOptions(opts);
+    PC = parseParamSpec(opts);     % start / limits / fixed, checked before any data is read
 
     % Rank-deficient solves are expected and handled (a line pushed between samples, a
     % degenerate multiplet candidate), so their warnings are noise. Restored on exit. Each is
@@ -269,19 +371,42 @@ function out = esrFitRobust(args)
     if opts.verbose && opts.verboseRefine && ~isempty(msgs)
         fprintf('  %s\n', msgs{:});
     end
-    hf = [];
+    % ---- your start / limits / fixed: the second pass (see YOUR PARAMETERS) ------
+    pnotes = {};
+    if PC.anyLine || PC.anyRes
+        [F2, msgs, pnotes] = constrainedFit(F, x, y, ee, noise, opts, PC, msgs);
+        out.refineLog = msgs; out.paramNotes = pnotes;
+        if F2.ok
+            F = F2;
+        elseif F.ok
+            % Not the unconstrained fit in its place: the caller asked for these values, and
+            % a result that silently ignored them would be read as honouring them.
+            out.why = sprintf('the fit with your start / limits / fixed failed: %s', F2.why);
+            out = failed(out); return
+        end
+    end
+
+    hf = []; hfAll = hfNone();
+    hfMode = hfModeOf(opts.hyperfine);
     if ~F.ok
         % A RESOLVED multiplet is exactly where the one-Lorentzian line search is weakest:
         % two 1 MHz lines sampled every 0.6 MHz are one or two points each, and the finder's
         % spike filter takes them for noise. The multiplet model does not need that search
         % (its start is a grid, and "no line" is one of its candidates), so where the
         % hyperfine is asked for -- or the step could resolve it -- it gets the sweep itself.
-        [F2, hf2] = multipletFallback(x, y, ee, tau, opts, K);
+        [F2, hf2] = multipletFallback(x, y, ee, tau, opts, K, PC);
         if F2.ok
             msgs{end+1} = sprintf(['the one-Lorentzian line search failed (%s); the multiplet ' ...
                                    'model found %s'], F.why, hf2.verdict);
             out.refineLog = msgs;
             F = F2; hf = hf2;
+            if strcmp(hfMode, 'force') || ~isempty(opts.hyperfineLines)
+                % The fallback only TESTED, to find the line at all; the stage below now
+                % runs the fit that was asked for (forced, or on the chosen lines) on it.
+                hf = [];
+            elseif hf.tested
+                hf.lineIndex = 1; hf = hfNorm(hf); hfAll = hf;
+            end
         end
     end
     if ~F.ok
@@ -291,7 +416,20 @@ function out = esrFitRobust(args)
     % ---- the field, and the hyperfine ------------------------------------------
     fld = fieldFrom(F, x, opts, K);
     if isempty(hf)
-        hf = hyperfineStage(x, y, ee, F, tau, opts, K);
+        [hf, hfAll] = hyperfineStage(x, y, ee, F, tau, opts, K, PC);
+    end
+    if PC.anyHf
+        % hfA / hfAk that reached no multiplet fit: said, not silently dropped.
+        tested = zeros(1, 0);
+        if ~isempty(hfAll); tested = [hfAll([hfAll.tested]).lineIndex]; end
+        if isempty(tested)
+            pnotes{end+1} = 'hfA settings unused: no multiplet was fitted';
+        end
+        for k = 1:numel(PC.hfLine)
+            if slotAny(PC.hfLine(k)) && ~isempty(tested) && ~any(tested == k)
+                pnotes{end+1} = sprintf('hfA%d unused: line %d had no multiplet fit', k, k); %#ok<AGROW>
+            end
+        end
     end
 
     % ---- assemble ----------------------------------------------------------------
@@ -306,16 +444,12 @@ function out = esrFitRobust(args)
     out.resonance = F.resonance;
     out.field = fld; out.solve = fld.solve;
     out.B = fld.B; out.tiltDeg = fld.tiltDeg; out.D = fld.D;
-    if hf.tested && hf.ok && ~isempty(hf.model)
-        % The multiplet's own R^2 and ceiling over its window, for the title when it is drawn.
-        ssH = max(sum((hf.y - mean(hf.y)).^2), eps);
-        hf.r2 = 1 - sum((hf.y - hf.model).^2) / ssH;
-        if haveErr
-            inW = x >= hf.window(1) & x <= hf.window(2);
-            hf.r2Ceiling = 1 - sum(ee(inW).^2) / ssH;
-        end
+    hf = hfStats(hf, x, ee, haveErr);
+    for i = 1:numel(hfAll)
+        hfAll(i) = hfStats(hfAll(i), x, ee, haveErr);
     end
     out.hyperfine = hf;
+    out.hyperfineAll = hfAll;
 
     out.f0 = [L.centre]; out.width = [L.fwhm]; out.contrast = [L.depth];
     out.coeffError = [[L.depthErr]; [L.centreErr]; [L.fwhmErr]]';
@@ -338,6 +472,12 @@ function out = esrFitRobust(args)
     end
     out.ok = true;
 
+    % For the experiment window's parameter dialog: every parameter with its error, bounds,
+    % start and whether it was fixed, and the model written in those names.
+    out.paramNotes = pnotes;
+    out.params = buildParams(out, F, opts, K);
+    out.formula = esrFormula(out, K);
+
     % For the experiment window (ExpFit): the curve the figure draws and the figure's title,
     % so the window shows the same fit as this figure. The handle keeps a copy of out without
     % the experiment object in it.
@@ -350,17 +490,32 @@ function out = esrFitRobust(args)
 end
 
 function yy = esrCurveAt(o, ff)
-% The fitted curve as drawIt draws it, as one row: the line model, with a resolved multiplet
-% spliced in over its window, and NaN at the window's edges so no vertical connector is drawn.
+% The fitted curve as drawIt draws it, as one row: the line model, with EVERY resolved
+% multiplet spliced in over its own window, and NaN at each window's edges so no vertical
+% connector is drawn. A multiplet fitted with its neighbours subtracted carries them back in
+% its modelAt, so the splice is the total curve there too.
     ff = ff(:);
     yy = o.modelAt(ff);
-    hf = o.hyperfine;
-    if hf.resolved
-        inW = ff >= hf.window(1) & ff <= hf.window(2);
-        yy(inW) = hf.modelAt(ff(inW));
+    H = hfResolved(o);
+    for i = 1:numel(H)
+        inW = ff >= H(i).window(1) & ff <= H(i).window(2);
+        yy(inW) = H(i).modelAt(ff(inW));
         yy(find(diff(inW)) + 1) = NaN;
     end
     yy = reshape(yy, 1, []);
+end
+
+function H = hfResolved(o)
+% The resolved multiplets, one per NV line that has one. Falls back to out.hyperfine for a
+% struct made before hyperfineAll existed.
+    if isfield(o, 'hyperfineAll') && ~isempty(o.hyperfineAll)
+        H = o.hyperfineAll([o.hyperfineAll.resolved]);
+    elseif o.hyperfine.resolved
+        H = o.hyperfine;
+        if ~isfield(H, 'lineIndex') || ~isfinite(H.lineIndex); H.lineIndex = 1; end
+    else
+        H = [];
+    end
 end
 
 % ======================================================================
@@ -435,6 +590,11 @@ function F = coreFit(x, y, ee, nv, res, opts, minDepthSigma, testRes)
 % parameters, and a significance test on them can fail while the dip in the data is plain.
 % Refits that carry an already-accepted resonance pass false too, so it is not lost to that
 % same degeneracy halfway through the refinement.
+%
+% nv.con / res.con (optional, from constrainedFit): the caller's limits and fixed values per
+% component, NaN where the default applies, and tag > 0 for a line the caller constrained.
+% Such a line is exempt from the drop tests below, and a fixed value leaves the optimiser's
+% free vector (gnFit). Without con every bound is the default and the fit is the plain one.
     if ~exist('testRes', 'var'); testRes = true; end
     F = blankFit();
     nB = opts.baselineOrder + 1;
@@ -443,6 +603,9 @@ function F = coreFit(x, y, ee, nv, res, opts, minDepthSigma, testRes)
     if numel(x) < nB + 6
         F.why = sprintf('only %d usable points', numel(x)); return
     end
+    con = conOf(nv, numel(nv.c));
+    rcon = conOf(res, double(~isempty(res)));
+    hasCon = conActive(con) || conActive(rcon);
     % The resonance's own ranges: centre up to 15% of the span outside the sweep, width up
     % to the span (or resonanceMaxFwhmMHz). Its depth test is the guard against it simply
     % duplicating the baseline: a component the polynomial can stand in for comes out with
@@ -471,8 +634,16 @@ function F = coreFit(x, y, ee, nv, res, opts, minDepthSigma, testRes)
             bd.cLo(end+1, 1) = rcLo; bd.cHi(end+1, 1) = rcHi;
             bd.gLo(end+1, 1) = rgLo; bd.gHi(end+1, 1) = rgHi;
         end
-        [p, C, chi2r, chi2, birge, resid, yhat, ok, why] = ...
-            gnFit(x, y, ee, cs, as, gs, nB, F.xref, bd, opts.maxIter);
+        fixMask = [];
+        if hasCon
+            % The caller's boxes over the defaults, fixed values as lo = hi. The resonance's
+            % row is the last one, matching bd.
+            cc = con;
+            if haveRes; cc = conCat(con, rcon); end
+            [bd, fixMask] = conBounds(bd, cc, nB);
+        end
+        [p, C, chi2r, chi2, birge, resid, yhat, ok, why, p0] = ...
+            gnFit(x, y, ee, cs, as, gs, nB, F.xref, bd, opts.maxIter, fixMask);
         if ~ok; F.why = why; return; end
         [A, c, g] = unpack(p, nB);
         eA = sqrt(max(diag(C(nB+1:3:end, nB+1:3:end)), 0));
@@ -510,6 +681,12 @@ function F = coreFit(x, y, ee, nv, res, opts, minDepthSigma, testRes)
         tooWide = 2*g(i) > min(span, opts.maxFwhmMHz);
         bad = (A(i) < minDepthSigma*eA(i)) | (c(i) < xLo) | (c(i) > xHi) | ...
               (2*g(i) < 1.5*dx) | tooWide | ~isfinite(A(i)) | ~isfinite(c(i));
+        if hasCon
+            % A line the caller placed or constrained is kept unless it diverged: they
+            % asserted it, and its depth and error say how real it is.
+            mine = con.tag(:) > 0;
+            bad(mine) = ~isfinite(A(mine)) | ~isfinite(c(mine)) | ~isfinite(g(mine));
+        end
         if ~any(bad); settled = true; break; end
         if nNV == 1
             F.why = sprintf(['the only line left does not survive its checks (centre %.1f ' ...
@@ -519,6 +696,7 @@ function F = coreFit(x, y, ee, nv, res, opts, minDepthSigma, testRes)
         end
         drop = find(bad, 1);
         c0(drop) = []; a0(drop) = []; g0(drop) = [];
+        con = conPick(con, setdiff(1:numel(con.tag), drop));
     end
     if ~settled
         F.why = 'the line set did not settle'; return
@@ -526,6 +704,9 @@ function F = coreFit(x, y, ee, nv, res, opts, minDepthSigma, testRes)
 
     % ---- assemble ----------------------------------------------------------------
     se = sqrt(max(diag(C), 0));
+    if ~isempty(fixMask)
+        se(fixMask) = NaN;              % fixed: no error, not a zero one
+    end
     n = nNV;
     idxA = nB + (1:3:3*n); idxC = nB + (2:3:3*n); idxG = nB + (3:3:3*n);
     An = A(1:n); cn = c(1:n); gn = g(1:n);
@@ -545,12 +726,24 @@ function F = coreFit(x, y, ee, nv, res, opts, minDepthSigma, testRes)
                    'outside', c(k) < xLo || c(k) > xHi, 'why', '');
     end
     F.lines = L; F.nLines = n;
-    F.centreCov = C(idxC, idxC);        % the whole point: sums and differences of centres
+    % The whole point: sums and differences of centres. A FIXED centre has zero variance
+    % here (it is exact by assertion), so splittings to it carry only the other line's.
+    F.centreCov = C(idxC, idxC);
     [F.splitting, F.splittingErr, F.pairMean, F.pairMeanErr] = pairTables(cn, F.centreCov);
     F.baseline = p(1:nB)';
+    F.baselineErr = se(1:nB)';
     F.chi2Reduced = chi2r; F.chi2 = chi2; F.birge = birge;
     F.residual = resid; F.model = yhat; F.nPar = numel(p);
+    if ~isempty(fixMask); F.nPar = sum(~fixMask); end
     F.resonance = R;
+    % What each component was started from, bounded by and held at, in output order, for
+    % out.params. con rows follow the seeds, which is the fitted order before the sort.
+    aLo = zeros(numel(p), 1); aHi = inf(numel(p), 1);
+    if isfield(bd, 'aLo'); aLo = bd.aLo; aHi = bd.aHi; end
+    F.lineInfo = compInfo(con, ord, n, p0, nB, bd, aLo, aHi, fixMask, 0);
+    if haveRes
+        F.resInfo = compInfo(rcon, 1, 1, p0, nB, bd, aLo, aHi, fixMask, n);
+    end
     % The model as a function, so a caller can draw it smooth or evaluate between points.
     % Baseline coefficients are ASCENDING powers of (f - xref), not polyval order, and every
     % component is SUBTRACTED, because they are dips.
@@ -567,11 +760,17 @@ function F = coreFit(x, y, ee, nv, res, opts, minDepthSigma, testRes)
     F.ok = true;
 end
 
-function [p, C, chi2r, chi2, birge, resid, yhat, ok, why] = ...
-            gnFit(x, y, ee, c0, a0, g0, nB, xr, bd, maxIter)
+function [p, C, chi2r, chi2, birge, resid, yhat, ok, why, p0] = ...
+            gnFit(x, y, ee, c0, a0, g0, nB, xr, bd, maxIter, fixMask)
 % Weighted Levenberg-Marquardt on the explicit model, analytic Jacobian. Hand-rolled rather
 % than through fit(): the covariance between line centres is an output this function
 % exists for, and confint does not provide it.
+%
+% fixMask (optional, logical over p): parameters held where clampP put them (bounds lo = hi).
+% They are taken out of the step AND out of the covariance -- their columns dropped, not
+% their errors zeroed afterwards -- so a fixed parameter neither moves nor inflates the
+% others' errors, and the dof counts only the free ones. p0 is the start as actually used,
+% after the clamp.
     ok = false; why = ''; C = []; chi2r = NaN; chi2 = NaN; birge = 1; resid = []; yhat = [];
     n = numel(c0);
     p = zeros(nB + 3*n, 1);
@@ -584,6 +783,10 @@ function [p, C, chi2r, chi2, birge, resid, yhat, ok, why] = ...
         p(nB + 3*k    ) = max(g0(k), eps);
     end
     p = clampP(p, nB, bd);
+    p0 = p;
+    if ~exist('fixMask', 'var') || isempty(fixMask); fixMask = false(size(p)); end
+    fr = ~fixMask(:);
+    allFree = all(fr);
 
     w = 1 ./ ee(:).^2;
     cost = @(pp) sum(w .* (y - modelOf(pp, x, nB, xr)).^2);
@@ -595,6 +798,7 @@ function [p, C, chi2r, chi2, birge, resid, yhat, ok, why] = ...
         JW = J .* w;
         H = J' * JW;
         gr = JW' * r;
+        if ~allFree; H = H(fr, fr); gr = gr(fr); end
         % Marquardt's column scaling: centres are ~2870 MHz and depths ~0.01, so the raw
         % normal matrix ran to rcond 1e-37. Solve in scaled variables, then unscale.
         sc = sqrt(max(diag(H), eps));
@@ -608,6 +812,7 @@ function [p, C, chi2r, chi2, birge, resid, yhat, ok, why] = ...
             catch
                 dp = Ds * (pinv(Hs + lambda*eye(size(Hs))) * gs);
             end
+            if ~allFree; dq = zeros(size(p)); dq(fr) = dp; dp = dq; end
             % EVERY parameter bounded on EVERY step. A centre left free escaped to
             % -22,034,007 MHz: outside the data its Lorentzian is zero, the cost drops, and
             % the step is accepted. Clamping beats a post-hoc check, because a diverged
@@ -628,7 +833,7 @@ function [p, C, chi2r, chi2, birge, resid, yhat, ok, why] = ...
 
     [yhat, J] = modelAndJac(p, x, nB, xr);
     resid = y - yhat;
-    dof = max(numel(x) - numel(p), 1);
+    dof = max(numel(x) - sum(fr), 1);
     chi2 = sum((resid ./ ee(:)).^2);
     chi2r = chi2 / dof;
     % TWO-SIDED Birge, floored: the sterr gives the shape, the residuals give the scale.
@@ -637,6 +842,7 @@ function [p, C, chi2r, chi2, birge, resid, yhat, ok, why] = ...
     end
     JW = J .* w;
     H = J' * JW;
+    if ~allFree; H = H(fr, fr); end
     sc = sqrt(max(diag(H), eps));
     Ds = diag(1 ./ sc);
     Hs = Ds * H * Ds;
@@ -645,6 +851,7 @@ function [p, C, chi2r, chi2, birge, resid, yhat, ok, why] = ...
     else
         C = Ds * (Hs \ eye(size(Hs))) * Ds * birge^2;
     end
+    if ~allFree; Cf = C; C = zeros(numel(p)); C(fr, fr) = Cf; end
     if ~all(isfinite(C(:)))
         why = 'covariance came out non-finite'; return
     end
@@ -654,6 +861,9 @@ end
 function p = clampP(p, nB, bd)
     iA = nB+1:3:numel(p); iC = nB+2:3:numel(p); iG = nB+3:3:numel(p);
     p(iA) = abs(p(iA));                                            % depth >= 0
+    if isfield(bd, 'aLo')                                          % the caller's depth box
+        p(iA) = min(max(p(iA), bd.aLo), bd.aHi);
+    end
     p(iG) = min(max(abs(p(iG)), bd.gLo), bd.gHi);                  % width in range
     p(iC) = min(max(p(iC), bd.cLo), bd.cHi);                       % centre in range
 end
@@ -1233,6 +1443,414 @@ function s = describeRefit(f2, take, why)
 end
 
 % ======================================================================
+% YOUR PARAMETERS: start / limits / fixed (see the header)
+% ======================================================================
+
+function PC = parseParamSpec(opts)
+% start / limits / fixed, read once and checked before anything is fitted, so a typo is an
+% error at once and not after a 25 s hyperfine test. Per NV line K (PC.line(K)), for the
+% resonance (PC.res) and for the multiplet splitting (PC.hfAll for hfA, PC.hfLine(k) for
+% hfAk) every quantity is a slot -- start, lo, hi, fixed, NaN where not given -- in YOUR
+% units: FWHM, not the half-width the line fit works in.
+    slot = struct('start', NaN, 'lo', NaN, 'hi', NaN, 'fixed', NaN);
+    comp = struct('c', slot, 'g', slot, 'a', slot);
+    PC = struct('anyLine', false, 'anyRes', false, 'anyHf', false, ...
+                'line', repmat(comp, 1, 0), 'res', comp, ...
+                'hfAll', slot, 'hfLine', repmat(slot, 1, 0));
+    kinds = {'start', 'limits', 'fixed'};
+    for ik = 1:numel(kinds)
+        kind = kinds{ik};
+        s = opts.(kind);
+        if isempty(s) && ~isstruct(s); continue; end
+        if ~isstruct(s) || ~isscalar(s)
+            error('esrFitRobust: %s must be a struct, name -> value (got a %s).', kind, class(s));
+        end
+        fn = fieldnames(s);
+        for i = 1:numel(fn)
+            nm = fn{i};
+            [where, q, k] = paramName(nm);
+            if isempty(where)
+                error('esrFitRobust: unknown parameter "%s" in %s. Settable here: %s.', ...
+                      nm, kind, settableText());
+            end
+            v = checkParamValue(s.(nm), nm, kind, q);
+            switch where
+                case 'line'
+                    while numel(PC.line) < k; PC.line(end+1) = comp; end
+                    PC.line(k).(q) = setSlot(PC.line(k).(q), kind, v);
+                    PC.anyLine = true;
+                case 'res'
+                    PC.res.(q) = setSlot(PC.res.(q), kind, v);
+                    PC.anyRes = true;
+                case 'hf'
+                    if k == 0
+                        PC.hfAll = setSlot(PC.hfAll, kind, v);
+                    else
+                        while numel(PC.hfLine) < k; PC.hfLine(end+1) = slot; end
+                        PC.hfLine(k) = setSlot(PC.hfLine(k), kind, v);
+                    end
+                    PC.anyHf = true;
+            end
+        end
+    end
+end
+
+function [where, q, k] = paramName(nm)
+% centreK / fwhmK / depthK -> ('line', c/g/a, K); resCentre / resFwhm / resDepth -> ('res',
+% c/g/a, 0); hfA -> ('hf', 'A', 0); hfAK -> ('hf', 'A', K). Anything else: where = ''.
+    where = ''; q = ''; k = 0;
+    t = regexp(nm, '^(centre|fwhm|depth)(\d+)$', 'tokens', 'once');
+    if ~isempty(t)
+        k = str2double(t{2});
+        if ~(k >= 1); return; end
+        where = 'line';
+        switch t{1}
+            case 'centre'; q = 'c';
+            case 'fwhm';   q = 'g';
+            otherwise;     q = 'a';
+        end
+        return
+    end
+    switch nm
+        case 'resCentre'; where = 'res'; q = 'c'; return
+        case 'resFwhm';   where = 'res'; q = 'g'; return
+        case 'resDepth';  where = 'res'; q = 'a'; return
+    end
+    t = regexp(nm, '^hfA(\d*)$', 'tokens', 'once');
+    if ~isempty(t)
+        if ~isempty(t{1})
+            k = str2double(t{1});
+            if ~(k >= 1); return; end
+        end
+        where = 'hf'; q = 'A';
+    end
+end
+
+function s = settableText()
+    s = ['centre1..centreN, fwhm1..fwhmN, depth1..depthN (NV line K in ascending frequency; ' ...
+         'a centre beyond the lines found adds a line), resCentre, resFwhm, resDepth (the ' ...
+         'resonance), hfA (the multiplet splitting, every tested line) and hfA1..hfAN (that ' ...
+         'NV line only)'];
+end
+
+function v = checkParamValue(v, nm, kind, q)
+    if ~(isnumeric(v) || islogical(v)) || ~isreal(v)
+        error('esrFitRobust: %s.%s must be numeric.', kind, nm);
+    end
+    v = double(v(:)');
+    switch kind
+        case {'start', 'fixed'}
+            if numel(v) ~= 1 || ~isfinite(v)
+                error('esrFitRobust: %s.%s must be one finite number.', kind, nm);
+            end
+        case 'limits'
+            if numel(v) ~= 2
+                error('esrFitRobust: limits.%s must be [lo hi] (NaN keeps that side''s default).', nm);
+            end
+            if all(isfinite(v)) && v(1) > v(2)
+                error('esrFitRobust: limits.%s = [%g %g] has lo > hi.', nm, v(1), v(2));
+            end
+    end
+    if strcmp(kind, 'fixed')
+        if any(strcmp(q, {'g', 'A'})) && v <= 0
+            error('esrFitRobust: fixed.%s = %g: a width or splitting must be > 0.', nm, v);
+        end
+        if strcmp(q, 'a') && v < 0
+            error('esrFitRobust: fixed.%s = %g: a depth is >= 0 (dips only).', nm, v);
+        end
+    end
+end
+
+function S = setSlot(S, kind, v)
+    switch kind
+        case 'start';  S.start = v;
+        case 'fixed';  S.fixed = v;
+        case 'limits'; S.lo = v(1); S.hi = v(2);
+    end
+end
+
+function fx = slotFixed(S)
+% fixed, or limits with lo == hi (the same thing); NaN when the quantity is free.
+    fx = S.fixed;
+    if ~isfinite(fx) && isfinite(S.lo) && S.lo == S.hi; fx = S.lo; end
+end
+
+function tf = slotAny(S)
+    tf = any(isfinite([S.start, S.lo, S.hi, S.fixed]));
+end
+
+function at = slotAnchor(S, xLo, xHi)
+% Where a slot puts a centre: fixed, else start, else the middle of the limits box (a
+% missing side is the sweep's edge). NaN if the slot says nothing about where.
+    box = slotBox(S, xLo, xHi);
+    at = mean(box);
+end
+
+function box = slotBox(S, xLo, xHi)
+    box = [NaN NaN];
+    fx = slotFixed(S);
+    if isfinite(fx)
+        box = [fx fx];
+    elseif isfinite(S.start)
+        box = [S.start S.start];
+    elseif isfinite(S.lo) || isfinite(S.hi)
+        box = [S.lo S.hi];
+        if ~isfinite(box(1)); box(1) = xLo; end
+        if ~isfinite(box(2)); box(2) = xHi; end
+    end
+end
+
+function [seed, lo, hi, fx, note] = slotApply(seed, S, scale)
+% A slot onto one parameter, in the line fit's units (scale 0.5 for a FWHM -> half-width).
+% fixed beats start and limits; lo/hi NaN keep coreFit's defaults.
+    lo = S.lo*scale; hi = S.hi*scale; fx = slotFixed(S)*scale; note = '';
+    if isfinite(fx)
+        seed = fx; lo = fx; hi = fx; note = 'fixed';
+        return
+    end
+    parts = {};
+    if isfinite(S.start); seed = S.start*scale; parts{end+1} = 'start set'; end
+    if isfinite(lo) || isfinite(hi); parts{end+1} = 'limits set'; end
+    note = strjoin(parts, ', ');
+end
+
+function [F2, msgs, notes] = constrainedFit(F, x, y, ee, noise, opts, PC, msgs)
+% THE SECOND PASS (see YOUR PARAMETERS in the header). The first pass's lines are the seeds;
+% each constraint is attached to the line it names -- by VALUE where a centre is given, so
+% names stay stable across refits, by position otherwise -- lines placed beyond the ones
+% found are added, and ONE joint fit is made. No resonance search and no refinement after
+% it: nothing may move a constrained line once its constraint is on.
+    notes = {};
+    xLo = min(x); xHi = max(x);
+    if F.ok
+        c = [F.lines.centre]; a = [F.lines.depth]; g = [F.lines.fwhm]/2;
+    else
+        c = zeros(1, 0); a = c; g = c;
+    end
+    n = numel(c);
+    [~, ~, ~, env] = findLines(x, y, opts, noise);
+
+    nK = numel(PC.line);
+    has = false(1, nK);
+    for K = 1:nK
+        has(K) = slotAny(PC.line(K).c) || slotAny(PC.line(K).g) || slotAny(PC.line(K).a);
+    end
+
+    % 1. A line whose centre is given is the found line nearest that value (or box), within
+    %    max(pairTol, its FWHM). Greedy on distance over all pairs, so two names cannot both
+    %    claim one line and the best match wins regardless of the order they were given in.
+    aK = zeros(1, 0); aBox = zeros(0, 2);
+    for K = find(has)
+        box = slotBox(PC.line(K).c, xLo, xHi);
+        if all(isfinite(box)); aK(end+1) = K; aBox(end+1, :) = box; end      %#ok<AGROW>
+    end
+    owner = zeros(1, n);
+    matched = false(1, numel(aK));
+    if n > 0 && ~isempty(aK)
+        Dm = inf(numel(aK), n);
+        for i = 1:numel(aK)
+            for j = 1:n
+                d = max([aBox(i, 1) - c(j), c(j) - aBox(i, 2), 0]);
+                if d <= max(opts.pairTol, 2*g(j)); Dm(i, j) = d; end
+            end
+        end
+        while true
+            [v, ij] = min(Dm(:));
+            if isempty(v) || ~isfinite(v); break; end
+            [i, j] = ind2sub(size(Dm), ij);
+            owner(j) = aK(i); matched(i) = true;
+            Dm(i, :) = Inf; Dm(:, j) = Inf;
+        end
+    end
+    % 2. The rest are NEW lines, seeded from the envelope like any seeded refit.
+    addC = zeros(1, 0); addA = addC; addG = addC; addK = addC;
+    for i = find(~matched)
+        at = min(max(mean(aBox(i, :)), xLo), xHi);
+        [c1, a1, g1] = seedStarts(x, y, at, env, noise);
+        if isempty(c1); continue; end
+        addC(end+1) = c1; addA(end+1) = a1; addG(end+1) = g1; addK(end+1) = aK(i); %#ok<AGROW>
+        notes{end+1} = sprintf('line %d (centre %.3f MHz) is not among the %d found: added there', ...
+                               aK(i), at, n);                                %#ok<AGROW>
+    end
+    sc = [c, addC]; sa = [a, addA]; sg = [g, addG]; sk = [owner, addK];
+    sAdd = [false(1, n), true(1, numel(addC))];
+    [sc, ord] = sort(sc); sa = sa(ord); sg = sg(ord); sk = sk(ord); sAdd = sAdd(ord);
+    % 3. A line named only through fwhmK / depthK is the K-th of that seeded set.
+    for K = find(has)
+        if any(aK == K); continue; end
+        if K > numel(sc)
+            notes{end+1} = sprintf(['fwhm%d / depth%d ignored: there are %d line(s) and no ' ...
+                'centre%d to place another'], K, K, numel(sc), K);           %#ok<AGROW>
+            continue
+        end
+        if sk(K) ~= 0
+            notes{end+1} = sprintf(['fwhm%d / depth%d ignored: line %d by frequency is the ' ...
+                'one you named centre%d'], K, K, K, sk(K));                  %#ok<AGROW>
+            continue
+        end
+        sk(K) = K;
+    end
+    if isempty(sc)
+        F2 = blankFit();
+        F2.why = 'no line found, and no centre given in start / fixed / limits to place one';
+        return
+    end
+    % 4. Each named line's box, in the line fit's units. An NV centre is held to the sweep:
+    %    outside it coreFit calls the fit diverged, and nothing there is measured anyway.
+    con = conBlank(numel(sc));
+    con.added = sAdd(:);
+    for i = find(sk > 0)
+        K = sk(i); S = PC.line(K);
+        con.tag(i) = K;
+        [sc(i), con.cLo(i), con.cHi(i), con.fc(i), con.nc{i}] = slotApply(sc(i), S.c, 1);
+        [sg(i), con.gLo(i), con.gHi(i), con.fg(i), con.ng{i}] = slotApply(sg(i), S.g, 0.5);
+        [sa(i), con.aLo(i), con.aHi(i), con.fa(i), con.na{i}] = slotApply(sa(i), S.a, 1);
+        if isfinite(con.fc(i)) && (con.fc(i) < xLo || con.fc(i) > xHi)
+            error('esrFitRobust: fixed.centre%d = %.3f MHz is outside the sweep (%.3f to %.3f MHz).', ...
+                  K, con.fc(i), xLo, xHi);
+        end
+        if isfinite(con.cLo(i)); con.cLo(i) = max(con.cLo(i), xLo); end
+        if isfinite(con.cHi(i)); con.cHi(i) = min(con.cHi(i), xHi); end
+        if (isfinite(con.cLo(i)) && con.cLo(i) > xHi) || (isfinite(con.cHi(i)) && con.cHi(i) < xLo)
+            error('esrFitRobust: limits.centre%d does not overlap the sweep (%.3f to %.3f MHz).', ...
+                  K, xLo, xHi);
+        end
+        if con.added(i); con.nc{i} = joinNotes({'added by you', con.nc{i}}); end
+    end
+    nv = starts(sc, sa, sg);
+    nv.con = con;
+
+    % 5. The resonance: the first pass's, or one placed where resCentre says.
+    res = [];
+    R = noResonance('');
+    if F.ok; R = F.resonance; end
+    if R.found; res = struct('c', R.centre, 'a', R.depth, 'g', R.fwhm/2); end
+    if PC.anyRes
+        S = PC.res;
+        if strcmp(resonanceMode(opts.resonance), 'off')
+            notes{end+1} = 'resCentre / resFwhm / resDepth ignored: resonance = false';
+        else
+            if isempty(res)
+                at = slotAnchor(S.c, xLo, xHi);
+                if isfinite(at)
+                    res = resonanceSeedAt(x, y, env, noise, at, 15);
+                    notes{end+1} = sprintf(['resonance: none was found; placed at %.3f MHz as ' ...
+                                            'resCentre says'], at);
+                else
+                    notes{end+1} = ['resFwhm / resDepth ignored: no resonance was found and no ' ...
+                                    'resCentre places one'];
+                end
+            end
+            if ~isempty(res)
+                rc = conBlank(1); rc.tag = -1;
+                [res.c, rc.cLo, rc.cHi, rc.fc, rc.nc{1}] = slotApply(res.c, S.c, 1);
+                [res.g, rc.gLo, rc.gHi, rc.fg, rc.ng{1}] = slotApply(res.g, S.g, 0.5);
+                [res.a, rc.aLo, rc.aHi, rc.fa, rc.na{1}] = slotApply(res.a, S.a, 1);
+                res.con = rc;
+            end
+        end
+    end
+
+    % 6. One joint fit. The resonance is carried, not re-tested (testRes = false).
+    F2 = coreFit(x, y, ee, nv, res, opts, opts.minDepthSigma, false);
+    if ~F2.ok; return; end
+    msgs{end+1} = sprintf(['constraints: second joint fit with your start / limits / fixed: ' ...
+                           '%d line(s), reduced chi2 %.2f'], F2.nLines, F2.chi2Reduced);
+    if F2.nLines < numel(sc)
+        notes{end+1} = sprintf(['%d unconstrained line(s) of the first pass did not survive ' ...
+            'the constrained fit (depth or width test) and were dropped'], numel(sc) - F2.nLines);
+    end
+    for k = 1:numel(F2.lineInfo)
+        Kk = F2.lineInfo(k).tag;
+        if Kk > 0 && Kk ~= k
+            notes{end+1} = sprintf(['your line %d came out as line %d in frequency order ' ...
+                '(%.3f MHz); out.params names it by that position'], Kk, k, F2.lines(k).centre); %#ok<AGROW>
+        end
+    end
+end
+
+function con = conBlank(n)
+% Per-component constraints for coreFit, all columns: tag (the line number you used, -1 for
+% the resonance, 0 = none), added (placed by you), the boxes (NaN = default) and fixed
+% values (NaN = free) in half-width units, and the notes for out.params.
+    z = nan(n, 1);
+    e = repmat({''}, n, 1);
+    con = struct('tag', zeros(n, 1), 'added', false(n, 1), 'cLo', z, 'cHi', z, ...
+                 'gLo', z, 'gHi', z, 'aLo', z, 'aHi', z, 'fc', z, 'fg', z, 'fa', z, ...
+                 'nc', {e}, 'ng', {e}, 'na', {e});
+end
+
+function con = conOf(s, n)
+    if ~isempty(s) && isstruct(s) && isfield(s, 'con')
+        con = s.con;
+    else
+        con = conBlank(n);
+    end
+end
+
+function tf = conActive(con)
+    tf = any(con.tag ~= 0) || ...
+         any(isfinite([con.cLo; con.cHi; con.gLo; con.gHi; con.aLo; con.aHi; ...
+                       con.fc; con.fg; con.fa]));
+end
+
+function c = conCat(a, b)
+    c = a;
+    fn = fieldnames(a);
+    for i = 1:numel(fn); c.(fn{i}) = [a.(fn{i}); b.(fn{i})]; end
+end
+
+function c = conPick(c, idx)
+    fn = fieldnames(c);
+    for i = 1:numel(fn); c.(fn{i}) = c.(fn{i})(idx); end
+end
+
+function [bd, fixMask] = conBounds(bd, cc, nB)
+% The caller's boxes over coreFit's default bounds; a fixed value becomes lo = hi AND leaves
+% the free vector. One side given past the other side's default: the given side wins (a
+% width ceiling below the sampling floor is honoured, as asked).
+    nC = numel(bd.cLo);
+    bd.aLo = zeros(nC, 1); bd.aHi = inf(nC, 1);
+    pairs = {'cLo', 'cHi'; 'gLo', 'gHi'; 'aLo', 'aHi'};
+    fx = {'fc', 'fg', 'fa'};
+    for r = 1:3
+        lo = pairs{r, 1}; hi = pairs{r, 2};
+        uL = cc.(lo); uH = cc.(hi);
+        m = isfinite(uL); bd.(lo)(m) = uL(m);
+        m = isfinite(uH); bd.(hi)(m) = uH(m);
+        bad = bd.(lo) > bd.(hi);
+        m = bad & isfinite(uL) & ~isfinite(uH); bd.(hi)(m) = bd.(lo)(m);
+        m = bad & isfinite(uH) & ~isfinite(uL); bd.(lo)(m) = bd.(hi)(m);
+        f = cc.(fx{r});
+        m = isfinite(f); bd.(lo)(m) = f(m); bd.(hi)(m) = f(m);
+    end
+    fixMask = false(nB + 3*nC, 1);
+    fixMask(nB + 3*(1:nC) - 2) = isfinite(cc.fa);
+    fixMask(nB + 3*(1:nC) - 1) = isfinite(cc.fc);
+    fixMask(nB + 3*(1:nC))     = isfinite(cc.fg);
+    if ~any(fixMask); fixMask = []; end
+end
+
+function I = compInfo(con, ord, n, p0, nB, bd, aLo, aHi, fixMask, off)
+% Start, bounds, fixed flags and notes of fitted components off+ord(1..n), in that order.
+    I = struct('tag', {}, 'added', {}, 'c0', {}, 'a0', {}, 'g0', {}, 'cLo', {}, 'cHi', {}, ...
+               'gLo', {}, 'gHi', {}, 'aLo', {}, 'aHi', {}, 'fixA', {}, 'fixC', {}, ...
+               'fixG', {}, 'nc', {}, 'ng', {}, 'na', {});
+    for k = 1:n
+        o = ord(k); q = off + o; j = nB + 3*(q - 1);
+        fx = false(1, 3);
+        if ~isempty(fixMask); fx = fixMask(j + (1:3))'; end
+        I(k).tag = con.tag(o); I(k).added = con.added(o);
+        I(k).c0 = p0(j+2); I(k).a0 = p0(j+1); I(k).g0 = p0(j+3);
+        I(k).cLo = bd.cLo(q); I(k).cHi = bd.cHi(q);
+        I(k).gLo = bd.gLo(q); I(k).gHi = bd.gHi(q);
+        I(k).aLo = aLo(q); I(k).aHi = aHi(q);
+        I(k).fixA = fx(1); I(k).fixC = fx(2); I(k).fixG = fx(3);
+        I(k).nc = con.nc{o}; I(k).ng = con.ng{o}; I(k).na = con.na{o};
+    end
+end
+
+% ======================================================================
 % THE FIELD
 % ======================================================================
 
@@ -1258,6 +1876,11 @@ function fld = fieldFrom(F, x, opts, K)
     end
     if n == 0; return; end
     c = [L.centre]; ce = [L.centreErr]; w = [L.fwhm];
+    if any(~isfinite(ce)) && any(isfinite(ce))
+        % A FIXED centre has no error (NaN): weigh it like a typical line here, not like the
+        % 1 MHz esrFieldSolve would give it.
+        ce(~isfinite(ce)) = median(ce(isfinite(ce)));
+    end
     if n >= 3
         sol = solveField(c, ce, x, opts);
         fld.solve = sol;
@@ -1310,13 +1933,71 @@ end
 % THE HYPERFINE
 % ======================================================================
 
-function hf = hyperfineStage(x, y, ee, F, tau, opts, K)
+function [hf, hfAll] = hyperfineStage(x, y, ee, F, tau, opts, K, PC)
+% The multiplet on the one line (the default rule) or on each chosen line (hyperfineLines).
+% hf is the scalar out.hyperfine; hfAll has one element per chosen line (lineIndex set).
+    m = hfModeOf(opts.hyperfine);
+    hfAll = hfNone();
+    if isempty(opts.hyperfineLines)
+        hf = hfOneLine(x, y, ee, F, tau, opts, K, PC, m);
+        if hf.tested
+            hf.lineIndex = 1; hf = hfNorm(hf); hfAll = hf;
+        end
+        return
+    end
+    if strcmp(m, 'off')
+        hf = hfBlank(); hf.why = 'switched off'; return
+    end
+    ks = unique(round(opts.hyperfineLines(:)'));
+    n = F.nLines; L = F.lines; dx = median(diff(x));
+    for k = ks
+        h = hfBlank(); h.lineIndex = k;
+        if k > n
+            % Not an error: the line numbers came from an earlier fit, and this one may have
+            % found fewer. Said here and in the report, and the other lines still get theirs.
+            h.why = sprintf(['line %d was chosen, but this fit found only %d NV line(s): ' ...
+                             'nothing to test there'], k, n);
+        elseif strcmp(m, 'auto') && dx > 0.6
+            h.why = sprintf(['not resolvable here: step %.2f MHz (needs <= 0.6; hyperfine = ' ...
+                             '''test'' or ''force'' tries anyway)'], dx);
+        else
+            h = hfOnChosenLine(x, y, ee, F, k, tau, opts, K, PC, m);
+        end
+        hfAll(end+1) = hfNorm(h);                                            %#ok<AGROW>
+    end
+    % Two chosen lines whose multiplets overlap are not fitted jointly (there is no
+    % multi-multiplet model): each had the other subtracted as ONE Lorentzian, so a resolved
+    % neighbour's sub-lines can leak into it. Both are told.
+    t = find([hfAll.tested]);
+    for a = 1:numel(t)
+        for b = a+1:numel(t)
+            i = t(a); j = t(b);
+            ki = hfAll(i).lineIndex; kj = hfAll(j).lineIndex;
+            d = abs(L(ki).centre - L(kj).centre);
+            ext = (L(ki).fwhm + L(kj).fwhm)/2 + 2*K.A14N;
+            if d < ext
+                w = sprintf(['lines %d and %d overlap (%.1f MHz apart, under the %.1f MHz ' ...
+                    'their multiplets span): each was fitted with the other subtracted as one ' ...
+                    'Lorentzian, not jointly, so their sub-lines can leak into each other'], ...
+                    ki, kj, d, ext);
+                hfAll(i).warnings{end+1} = w; hfAll(j).warnings{end+1} = w;
+            end
+        end
+    end
+    % The scalar keeps today's meaning for the callers that read it: the first chosen line
+    % that was tested, or the first chosen line (with its why) when none was.
+    it = find([hfAll.tested], 1);
+    if isempty(it); it = 1; end
+    hf = hfAll(it);
+end
+
+function hf = hfOneLine(x, y, ee, F, tau, opts, K, PC, m)
+% The default rule: exactly one NV line, and on 'auto' a step that can resolve it.
     hf = hfBlank();
-    m = triMode(opts.hyperfine, 'hyperfine');
     if strcmp(m, 'off'); hf.why = 'switched off'; return; end
     if F.nLines ~= 1
         hf.why = sprintf(['%d NV lines in the sweep -- the multiplet test needs exactly one ' ...
-                          '(crop with range)'], F.nLines);
+                          '(crop with range, or choose lines with hyperfineLines)'], F.nLines);
         return
     end
     L = F.lines(1);
@@ -1330,10 +2011,100 @@ function hf = hyperfineStage(x, y, ee, F, tau, opts, K)
     % A window around the line: the multiplet model has one baseline and no resonance.
     half = max([5*L.fwhm, 4*K.A15N + 2*L.fwhm, 12]);
     in = x >= L.centre - half & x <= L.centre + half;
-    hf = hfRun(x(in), y(in), ee(in), tau, opts, K);
+    hf = hfRun(x(in), y(in), ee(in), tau, opts, K, hfControl(opts, PC, 1, m));
 end
 
-function hf = hfRun(xs, ys, es, tau, opts, K)
+function h = hfOnChosenLine(x, y, ee, F, k, tau, opts, K, PC, m)
+% Line k's multiplet in its own window, with every OTHER component of the joint fit (the
+% other NV lines and the resonance) subtracted first. The window is the default one, cut at
+% the midpoint to each neighbouring NV line but never closer than hmin to line k, so the
+% multiplet itself always fits inside it; the neighbours' tails that remain are what the
+% subtraction removes. The returned y, model and modelAt are the TOTAL again (the subtracted
+% components added back), so drawing and curveAt need not know.
+    L = F.lines; Lk = L(k); ck = Lk.centre;
+    half = max([5*Lk.fwhm, 4*K.A15N + 2*Lk.fwhm, 12]);
+    hmin = max([Lk.fwhm, 2*K.A14N + 1.5, 6]);
+    lo = ck - half; hi = ck + half;
+    others = setdiff(1:numel(L), k);
+    for j = others
+        mid = (L(j).centre + ck)/2;
+        if L(j).centre < ck
+            lo = max(lo, min(mid, ck - hmin));
+        else
+            hi = min(hi, max(mid, ck + hmin));
+        end
+    end
+    in = x >= lo & x <= hi;
+    xs = x(in); ys = y(in);
+    R = F.resonance;
+    sub = [];
+    if ~isempty(others) || R.found
+        Lo = L(others);
+        sub = @(ff) dipsAt(ff, Lo, R);
+        ys = ys + sub(xs);
+    end
+    h = hfRun(xs, ys, ee(in), tau, opts, K, hfControl(opts, PC, k, m));
+    h.lineIndex = k;
+    if ~isempty(sub) && h.tested
+        h.subtracted = sub;
+        h.y = y(in);
+        if ~isempty(h.model); h.model = h.model - sub(xs); end
+        if ~isempty(h.modelAt)
+            Mk = h.modelAt;
+            h.modelAt = @(ff) Mk(ff) - sub(ff);
+        end
+    end
+end
+
+function d = dipsAt(ff, L, R)
+% The summed depth of the given dips (positive), same shape as ff: what y lost to them.
+    sz = size(ff);
+    u = ff(:);
+    d = zeros(size(u));
+    for k = 1:numel(L)
+        g = L(k).fwhm/2;
+        d = d + L(k).depth * g^2 ./ ((u - L(k).centre).^2 + g^2);
+    end
+    if R.found
+        g = R.fwhm/2;
+        d = d + R.depth * g^2 ./ ((u - R.centre).^2 + g^2);
+    end
+    d = reshape(d, sz);
+end
+
+function c = hfControl(opts, PC, k, m)
+% What the multiplet fit of NV line k is told: forced or tested, and A fixed (hfSplitting
+% or fixed.hfA / hfAk), boxed (hfSplitRange or limits.hfA / hfAk) or started (start.hfA /
+% hfAk). The per-line name beats hfA, slot by slot; fixed beats both start and limits.
+    c = struct('force', strcmp(m, 'force'), 'splitting', opts.hfSplitting, ...
+               'splitRange', opts.hfSplitRange, 'startA', NaN);
+    S = PC.hfAll;
+    if k >= 1 && k <= numel(PC.hfLine)
+        T = PC.hfLine(k);
+        fn = {'start', 'lo', 'hi', 'fixed'};
+        for i = 1:numel(fn)
+            if isfinite(T.(fn{i})); S.(fn{i}) = T.(fn{i}); end
+        end
+    end
+    fx = slotFixed(S);
+    if isfinite(fx)
+        c.splitting = fx; return
+    end
+    if isfinite(S.lo) || isfinite(S.hi)
+        r = c.splitRange;
+        if isfinite(S.lo); r(1) = S.lo; end
+        if isfinite(S.hi); r(2) = S.hi; end
+        % One side given past the other side's default: keep a 1 MHz box on the given side
+        % (lo = hi would leave the LM no room, and lo == hi given outright is fixed above).
+        if r(1) >= r(2)
+            if isfinite(S.lo); r(2) = r(1) + 1; else; r(1) = max(r(2) - 1, 0.05); end
+        end
+        c.splitRange = r;
+    end
+    if isfinite(S.start); c.startA = S.start; end
+end
+
+function hf = hfRun(xs, ys, es, tau, opts, K, ctl)
     hf = hfBlank();
     if numel(xs) < 12
         hf.why = sprintf('only %d points around the line', numel(xs)); return
@@ -1341,30 +2112,38 @@ function hf = hfRun(xs, ys, es, tau, opts, K)
     bo = opts.baselineOrder;
     if max(xs) - min(xs) < 60; bo = min(bo, 1); end     % order 2 eats a line in a narrow window
     ho = struct('nLines', opts.hfCount, 'nLinesList', [1 2 3], 'shape', lower(opts.hfShape), ...
-                'depths', lower(opts.hfDepths), 'splitting', opts.hfSplitting, ...
-                'splitRange', opts.hfSplitRange, 'baselineOrder', bo, ...
+                'depths', lower(opts.hfDepths), 'splitting', ctl.splitting, ...
+                'splitRange', ctl.splitRange, 'baselineOrder', bo, ...
                 'maxFwhmMHz', opts.maxFwhmMHz, 'pulseRotationDeg', opts.pulseRotationDeg, ...
-                'maxIter', opts.maxIter);
+                'maxIter', opts.maxIter, 'startA', ctl.startA, 'force', ctl.force);
     R = hfSelect(xs, ys, es, tau, ho, K);
     hf = copyFields(hf, R);
     hf.tested = true; hf.ok = R.ok; hf.why = R.why;
     hf.window = [min(xs) max(xs)];
     hf.f = xs; hf.y = ys;
-    hf.resolved = R.ok && R.nDips >= 2 && ~strcmp(R.isotope, 'unknown') && ...
-                  ~strcmp(R.confidence, 'ambiguous');
+    if ctl.force
+        % Asked for, so used: drawn and reported whenever the fit itself is ok. The isotope
+        % label and the verdict still say what the data think of it.
+        hf.resolved = R.ok && R.nDips >= 1;
+    else
+        hf.resolved = R.ok && R.nDips >= 2 && ~strcmp(R.isotope, 'unknown') && ...
+                      ~strcmp(R.confidence, 'ambiguous');
+    end
 end
 
-function [F, hf] = multipletFallback(x, y, ee, tau, opts, K)
+function [F, hf] = multipletFallback(x, y, ee, tau, opts, K, PC)
 % When the line search failed: the multiplet model over the whole sweep, if the hyperfine
 % is asked for, or on 'auto' if the step could resolve it. A multiplet it finds becomes ONE
 % transition line -- out.lines keeps its meaning -- with the centre and depth of the
 % multiplet and the FWHM of its envelope, and the model, residual and chi2 are the
-% multiplet's.
+% multiplet's. Under 'force' this is still a TEST (is there a line at all?); the forced fit
+% is then made on the line it found, by the caller.
     F = blankFit(); hf = hfBlank();
-    m = triMode(opts.hyperfine, 'hyperfine');
+    m = hfModeOf(opts.hyperfine);
+    if strcmp(m, 'force'); m = 'on'; end
     if strcmp(m, 'off') || (strcmp(m, 'auto') && median(diff(x)) > 0.6); return; end
     if max(x) - min(x) > 80; return; end      % a wide sweep has other lines: not one multiplet
-    hf = hfRun(x, y, ee, tau, opts, K);
+    hf = hfRun(x, y, ee, tau, opts, K, hfControl(opts, PC, 1, m));
     if ~hf.ok || ~(hf.nDips >= 1); return; end
 
     ff = linspace(min(x), max(x), 8000)';
@@ -1416,6 +2195,15 @@ function R = hfSelect(x, y, ee, tau, ho, K)
     else
         Ns = unique([0, ho.nLines]);
     end
+    % 'force': the winner is taken from the nitrogen counts (2, 3) or hfCount, but 0 and 1
+    % dip are fitted too, so the verdict can say what BIC would have chosen.
+    force = isfield(ho, 'force') && ho.force;
+    allowed = [2 3];
+    if force
+        if ~isempty(ho.nLines); allowed = ho.nLines; end
+        Ns = unique([0, 1, allowed]);
+        if isempty(ho.nLines); Ns = unique([0, ho.nLinesList(:)', allowed]); end
+    end
     freeFromStart = strcmp(ho.depths, 'free');
     tryFree = strcmp(ho.depths, 'auto');
     vars = [];
@@ -1461,7 +2249,11 @@ function R = hfSelect(x, y, ee, tau, ho, K)
     R.prob = nan(1, 4);
     R.prob([cands.nDips] + 1) = pr;
 
-    if isempty(ho.nLines)
+    if force
+        idx = find(ismember([cands.nDips], allowed));
+        [~, j] = min(bic(idx));
+        iw = idx(j);
+    elseif isempty(ho.nLines)
         [~, iw] = min(bic);
     else
         iw = find([cands.nDips] == ho.nLines, 1);
@@ -1503,7 +2295,7 @@ function R = hfSelect(x, y, ee, tau, ho, K)
         case 2; R.isotope = ternary(abs(R.splitting - K.A15N) <= tolA, '15N', 'unknown');
         case 3; R.isotope = ternary(abs(R.splitting - K.A14N) <= tolA, '14N', 'unknown');
     end
-    if ~isempty(ho.nLines)
+    if ~isempty(ho.nLines) || force
         R.confidence = 'forced';
     elseif ~isfinite(gap) || gap > 10
         R.confidence = 'decisive';
@@ -1516,8 +2308,13 @@ function R = hfSelect(x, y, ee, tau, ho, K)
     end
     R.runnerUp = [];
     if ~isempty(iRun); R.runnerUp = cands(iRun); end
-    R.verdict = verdictText(R, gap, K.A14N, K.A15N);
+    R.verdict = verdictText(R, gap, K.A14N, K.A15N, force);
     R.warnings = collectWarnings(R, final, D, K.A14N, K.A15N);
+    if force && isfinite(gap) && gap < 0
+        R.warnings{end+1} = sprintf(['forced: BIC prefers %s by %.1f -- the multiplet is ' ...
+            'drawn because it was asked for, not because the data demand it'], ...
+            dipName(R.runnerUp.nDips), -gap);
+    end
     R.ok = true;
 end
 
@@ -1527,13 +2324,14 @@ function F = fitCandidate(D, N, shp, freeDepths, opts, P, th0)
                'm', hfOffsets(N), 'names', {{}}, 'theta', [], 'lo', [], 'hi', [], ...
                'beta', [], 'chi2', Inf, 'yhat', [], 'k', D.nB, 'chi2Reduced', NaN, ...
                'bic', NaN, 'dBic', NaN, 'prob', NaN, 'params', struct(), ...
-               'modelAt', []);
+               'modelAt', [], 'th0', []);
     [F.names, F.lo, F.hi, hs] = thetaSpec(D, N, shp, opts, P);
     if N > 0
         if isempty(th0)
             th0 = gridStart(D, F, opts, P);
         end
         th0 = min(max(th0(:), F.lo(:)), F.hi(:));
+        F.th0 = th0;                       % the start as used, for out.params
         rfun = @(th) vpResid(th, D, F, opts, P);
         F.theta = lmBounded(rfun, th0, F.lo(:), F.hi(:), hs(:), opts.maxIter);
     end
@@ -1577,6 +2375,10 @@ function th0 = gridStart(D, F, opts, P)
     iA = find(strcmp(names, 'A'));
     iE = find(strcmp(names, 'eta'));
     As = NaN;  if ~isempty(iA); As = F.lo(iA):0.05:F.hi(iA); end
+    if ~isempty(iA) && isfield(opts, 'startA') && isfinite(opts.startA)
+        % start.hfA: the grid finds f0 and w AT that A; the LM then frees A from there.
+        As = min(max(opts.startA, F.lo(iA)), F.hi(iA));
+    end
     ets = NaN; if ~isempty(iE); ets = [0 0.5 1]; end
     best = Inf;
     th0 = (F.lo + F.hi)/2;
@@ -1750,6 +2552,7 @@ function R = finalNumbers(D, F, opts, P)
                        abs(F.theta(j) - F.hi(j)) < 1e-9*max(1, abs(F.hi(j)));
     end
     R.thetaNames = F.names;
+    R.thetaLo = F.lo; R.thetaHi = F.hi; R.thetaStart = F.th0;   % for out.params
 
     R.f0 = NaN; R.f0Err = NaN; R.splitting = NaN; R.splittingErr = NaN;
     R.fwhm = NaN; R.fwhmErr = NaN; R.widthParam = NaN; R.widthParamErr = NaN;
@@ -1942,7 +2745,8 @@ function s = paramStruct(F, D, opts)
     s.f0 = f0; s.w = w; s.A = A; s.eta = eta;
 end
 
-function t = verdictText(o, gap, A14N, A15N)
+function t = verdictText(o, gap, A14N, A15N, force)
+    if ~exist('force', 'var'); force = false; end
     switch o.nDips
         case 0
             t = 'no line in this window';
@@ -1957,7 +2761,15 @@ function t = verdictText(o, gap, A14N, A15N)
             t = sprintf('%d dips: %s, A = %.3f +- %.3f MHz', o.nDips, lab, ...
                         o.splitting, o.splittingErr);
     end
-    if isfinite(gap) && ~strcmp(o.confidence, 'forced')
+    if force
+        % hyperfine = 'force': what was fitted, and what BIC would have chosen instead.
+        t = ['forced ' t];
+        if isfinite(gap) && gap < 0
+            t = sprintf('%s; BIC would prefer %s by %.1f', t, dipName(o.runnerUp.nDips), -gap);
+        elseif isfinite(gap)
+            t = sprintf('%s; BIC agrees (dBIC %.1f over %s)', t, gap, dipName(o.runnerUp.nDips));
+        end
+    elseif isfinite(gap) && ~strcmp(o.confidence, 'forced')
         t = sprintf('%s  [%s: dBIC %.1f over %s]', t, o.confidence, gap, ...
                     dipName(o.runnerUp.nDips));
     elseif strcmp(o.confidence, 'forced')
@@ -2069,7 +2881,54 @@ function hf = hfBlank()
         'prob', nan(1, 4), 'depthTest', struct('pEqual', NaN, 'used', ''), ...
         'model', [], 'residual', [], 'modelAt', [], 'formula', '', 'params', [], ...
         'cov', [], 'chi2Reduced', NaN, 'birge', NaN, 'baseline', [], 'xref', NaN, ...
-        'window', [NaN NaN], 'f', [], 'y', [], 'r2', NaN, 'r2Ceiling', NaN);
+        'window', [NaN NaN], 'f', [], 'y', [], 'r2', NaN, 'r2Ceiling', NaN, ...
+        'atBound', [], 'thetaNames', {{}}, 'thetaLo', [], 'thetaHi', [], 'thetaStart', [], ...
+        'degenerate', false, 'peak', NaN, 'lineIndex', NaN, 'subtracted', []);
+    % Every field finalNumbers and hfSelect can set is listed above, so a tested and an
+    % untested result have the SAME field set and stack into out.hyperfineAll.
+end
+
+function h = hfNone()
+% An empty hyperfineAll with the full field set.
+    h = hfBlank();
+    h = h([]);
+end
+
+function h = hfNorm(h)
+% The canonical field set and order, so elements concatenate whatever filled them.
+    t = hfBlank();
+    fn = fieldnames(t);
+    for i = 1:numel(fn)
+        if ~isfield(h, fn{i}); h.(fn{i}) = t.(fn{i}); end
+    end
+    try; h = orderfields(h, t); catch; end
+end
+
+function h = hfStats(h, x, ee, haveErr)
+% The multiplet's own R^2 and ceiling over its window, for the title when it is drawn.
+    if h.tested && h.ok && ~isempty(h.model)
+        ssH = max(sum((h.y - mean(h.y)).^2), eps);
+        h.r2 = 1 - sum((h.y - h.model).^2) / ssH;
+        if haveErr
+            inW = x >= h.window(1) & x <= h.window(2);
+            h.r2Ceiling = 1 - sum(ee(inW).^2) / ssH;
+        end
+    end
+end
+
+function m = hfModeOf(v)
+% 'auto' | 'on' (true, 'test', 'on') | 'off' | 'force'.
+    if ischar(v) || (isstring(v) && isscalar(v))
+        s = lower(char(v));
+        if strcmp(s, 'force'); m = 'force'; return; end
+        if strcmp(s, 'test');  m = 'on';    return; end
+    end
+    try
+        m = triMode(v, 'hyperfine');
+    catch
+        error(['esrFitRobust: hyperfine must be ''auto'', ''force'', true / ''test'' or ' ...
+               'false.']);
+    end
 end
 
 function s = hfLabel(hf)
@@ -2201,11 +3060,13 @@ function out = emptyOut(opts)
         'f0', NaN, 'width', NaN, 'contrast', NaN, 'SNR', NaN, 'coeffError', nan(1, 3), ...
         'r2', NaN, 'r2Ceiling', NaN, 'resonance', noResonance(''), ...
         'field', blankField(0), 'solve', struct('ok', false, 'why', 'not attempted'), ...
-        'B', NaN, 'tiltDeg', NaN, 'D', NaN, 'hyperfine', hfBlank(), 'refineLog', {{}}, ...
+        'B', NaN, 'tiltDeg', NaN, 'D', NaN, 'hyperfine', hfBlank(), ...
+        'hyperfineAll', hfNone(), 'refineLog', {{}}, ...
         'centreCov', [], 'splitting', [], 'splittingErr', [], 'pairMean', [], ...
         'pairMeanErr', [], 'baseline', [], 'xref', NaN, 'chi2Reduced', NaN, 'birge', NaN, ...
         'residual', [], 'model', [], 'modelAt', [], 'f', [], 'y', [], 'e', [], ...
-        'repeats', 1, 'averages', 1, 'dropped', [], 'source', '', 'tau', [], 'opts', opts);
+        'repeats', 1, 'averages', 1, 'dropped', [], 'source', '', 'tau', [], ...
+        'params', paramNone(), 'formula', {{}}, 'paramNotes', {{}}, 'opts', opts);
 end
 
 function F = blankFit()
@@ -2213,7 +3074,7 @@ function F = blankFit()
         'centreCov', [], 'splitting', [], 'splittingErr', [], 'pairMean', [], ...
         'pairMeanErr', [], 'baseline', [], 'xref', NaN, 'chi2Reduced', NaN, 'chi2', NaN, ...
         'birge', NaN, 'residual', [], 'model', [], 'modelAt', [], 'nPar', 0, ...
-        'resonance', noResonance(''));
+        'resonance', noResonance(''), 'baselineErr', [], 'lineInfo', [], 'resInfo', []);
 end
 
 function R = noResonance(why)
@@ -2245,9 +3106,11 @@ function report(o, K)
     fprintf('%6s %17s %14s %15s %8s\n', 'line', 'centre (MHz)', 'FWHM (MHz)', 'depth (%)', 'SNR');
     for i = 1:numel(L)
         sn = NaN; if numel(o.SNR) >= i; sn = o.SNR(i); end
-        fprintf('%6d %9.3f+-%-7.3f %6.2f+-%-5.2f %7.3f+-%-5.3f %8.1f  %s\n', i, ...
-                L(i).centre, L(i).centreErr, L(i).fwhm, L(i).fwhmErr, ...
-                100*L(i).depth, 100*L(i).depthErr, sn, lineTag(fld, i));
+        fprintf('%6d %s %s %s %8.1f  %s\n', i, ...
+                pmRow(L(i).centre, L(i).centreErr, '%9.3f', '%-7.3f', 7), ...
+                pmRow(L(i).fwhm, L(i).fwhmErr, '%6.2f', '%-5.2f', 5), ...
+                pmRow(100*L(i).depth, 100*L(i).depthErr, '%7.3f', '%-5.3f', 5), ...
+                sn, lineTag(fld, i));
     end
     if R.found
         where = '';
@@ -2282,11 +3145,49 @@ function report(o, K)
         fprintf('       %s\n', fld.note);
     end
 
+    hm = hfModeOf(o.opts.hyperfine);
+    if isempty(o.opts.hyperfineLines)
+        hfReport(hf, 'hyperfine', hm);
+    else
+        % One block per chosen line; a line number beyond the lines found is a WARNING here.
+        for i = 1:numel(o.hyperfineAll)
+            h = o.hyperfineAll(i);
+            if h.lineIndex > numel(L)
+                fprintf('hyperfine, line %d: WARNING -- %s\n', h.lineIndex, h.why);
+            else
+                hfReport(h, sprintf('hyperfine, line %d', h.lineIndex), 'on');
+            end
+        end
+    end
+
+    % What was held, what hit a bound, and what the second pass did with your names.
+    P = o.params;
+    if ~isempty(P)
+        fx = P([P.fixed]);
+        if ~isempty(fx)
+            parts = cell(1, numel(fx));
+            for i = 1:numel(fx); parts{i} = sprintf('%s = %.6g', fx(i).name, fx(i).value); end
+            fprintf('held fixed: %s\n', strjoin(parts, ', '));
+        end
+        nb = {};
+        for i = 1:numel(P)
+            if ~isempty(strfind(P(i).note, 'bound'))                          %#ok<STREMP>
+                nb{end+1} = sprintf('%s (%s)', P(i).name, P(i).note);        %#ok<AGROW>
+            end
+        end
+        if ~isempty(nb); fprintf('on a bound: %s\n', strjoin(nb, ', ')); end
+    end
+    for i = 1:numel(o.paramNotes)
+        fprintf('       constraints: %s\n', o.paramNotes{i});
+    end
+end
+
+function hfReport(hf, head, hm)
     if hf.tested
         if ~hf.ok
-            fprintf('hyperfine: test failed (%s)\n', hf.why);
+            fprintf('%s: test failed (%s)\n', head, hf.why);
         else
-            fprintf('hyperfine: %s\n', hf.verdict);
+            fprintf('%s: %s\n', head, hf.verdict);
             if hf.nDips >= 1
                 fprintf('       f0 %.3f +- %.3f MHz, FWHM %.3f +- %.3f MHz (%s)', ...
                         hf.f0, hf.f0Err, hf.fwhm, hf.fwhmErr, hf.shape);
@@ -2299,8 +3200,8 @@ function report(o, K)
                 fprintf('       NOTE: %s\n', hf.warnings{i});
             end
         end
-    elseif strcmp(triMode(o.opts.hyperfine, 'hyperfine'), 'on')
-        fprintf('hyperfine: not tested -- %s\n', hf.why);
+    elseif any(strcmp(hm, {'on', 'force'}))
+        fprintf('%s: not tested -- %s\n', head, hf.why);
     end
 end
 
@@ -2333,11 +3234,15 @@ function drawIt(o)
     H = []; Lg = {};
     H(end+1) = S.data(ax, o.f, o.y, o.e, S.col.s1);  Lg{end+1} = 'measured';
     ff = linspace(min(o.f), max(o.f), 4000)';
-    yy = esrCurveAt(o, ff)';                      % the multiplet spliced in, if resolved
+    yy = esrCurveAt(o, ff)';                      % every resolved multiplet spliced in
     fitLabel = 'fit';
-    hf = o.hyperfine;
-    if hf.resolved
-        fitLabel = sprintf('fit (%s)', hfLabel(hf));
+    HR = hfResolved(o);
+    if numel(HR) == 1 && o.nLines == 1
+        fitLabel = sprintf('fit (%s)', hfLabel(HR));
+    elseif numel(HR) == 1
+        fitLabel = sprintf('fit (%s on line %d)', hfLabel(HR), HR.lineIndex);
+    elseif numel(HR) > 1
+        fitLabel = sprintf('fit (multiplets on lines %s)', numList([HR.lineIndex], '%d', ', '));
     end
     R = o.resonance;
     if R.found
@@ -2353,11 +3258,21 @@ function drawIt(o)
     yl = ylim(ax);
     tickTop = yl(1) + 0.05*(yl(2) - yl(1));
     hAl = [];
-    if hf.resolved
-        pos = [hf.lines.centre]; al = false(size(pos));
-    else
-        pos = [o.lines.centre];  al = o.field.aligned;
-        if numel(al) ~= numel(pos); al = false(size(pos)); end
+    % Per NV line: the sub-line positions of its resolved multiplet, or its own centre (in
+    % the aligned colour when it is on the aligned axis).
+    alAll = o.field.aligned;
+    if numel(alAll) ~= o.nLines; alAll = false(1, o.nLines); end
+    rIdx = zeros(1, 0);
+    if ~isempty(HR); rIdx = [HR.lineIndex]; end
+    pos = zeros(1, 0); al = false(1, 0);
+    for k = 1:o.nLines
+        j = find(rIdx == k, 1);
+        if ~isempty(j)
+            pk = [HR(j).lines.centre];
+            pos = [pos, pk]; al = [al, false(size(pk))];                     %#ok<AGROW>
+        else
+            pos(end+1) = o.lines(k).centre; al(end+1) = alAll(k);            %#ok<AGROW>
+        end
     end
     for i = 1:numel(pos)
         if al(i)
@@ -2399,7 +3314,35 @@ end
 function T = esrTitle(o)
 % Two lines: a third is clipped above a residual panel. The first carries the RESULT --
 % the multiplet, the field, or the line -- the second how well it fits, and the resonance.
-    fld = o.field; hf = o.hyperfine; L = o.lines;
+    fld = o.field; L = o.lines;
+    HR = hfResolved(o);
+    if numel(HR) > 1 || (numel(HR) == 1 && numel(L) > 1)
+        % Multiplets on chosen lines of a multi-line sweep: one compact entry per line, and
+        % the second row is the JOINT fit's statistics, since several windows are drawn.
+        parts = cell(1, numel(HR));
+        for i = 1:numel(HR)
+            h = HR(i);
+            if h.nDips >= 2
+                parts{i} = sprintf('line %d %s:  A = %.3f \\pm %.3f,  f_0 = %.2f MHz', ...
+                    h.lineIndex, hfLabel(h), h.splitting, h.splittingErr, h.f0);
+            else
+                parts{i} = sprintf('line %d %s:  f_0 = %.2f MHz', h.lineIndex, hfLabel(h), h.f0);
+            end
+        end
+        a = strjoin(parts, '     ');
+        b = sprintf('R^2 = %.4f of %.4f     |     \\chi^2_\\nu = %.2f     |     %d points', ...
+                    o.r2, o.r2Ceiling, o.chi2Reduced, numel(o.f));
+        if strcmp(fld.kind, 'vector')
+            b = sprintf('%s     |     |B| = %.2f G', b, fld.B);
+        end
+        if o.resonance.found
+            b = sprintf('%s     |     resonance %.1f MHz', b, o.resonance.centre);
+        end
+        T = {a, b};
+        return
+    end
+    hf = o.hyperfine;
+    if ~isempty(HR); hf = HR; end
     if hf.resolved
         a = sprintf(['%s:   A = %.3f \\pm %.3f MHz     f_0 = %.3f \\pm %.3f MHz     ' ...
                      'FWHM = %.2f \\pm %.2f MHz'], hfLabel(hf), hf.splitting, ...
@@ -2408,9 +3351,10 @@ function T = esrTitle(o)
         a = sprintf(['|B| = %.2f G     tilt from the aligned axis = %.2f^\\circ     ' ...
                      'D = %.2f MHz     %d lines'], fld.B, fld.tiltDeg, fld.D, numel(L));
     elseif numel(L) == 1
-        a = sprintf(['f_0 = %.3f \\pm %.3f MHz     FWHM = %.2f \\pm %.2f MHz     ' ...
-                     'depth = %.3f \\pm %.3f %%'], L.centre, L.centreErr, L.fwhm, ...
-                    L.fwhmErr, 100*L.depth, 100*L.depthErr);
+        % A fixed parameter has no error (NaN): it says "fixed" instead of "\pm NaN".
+        a = sprintf('f_0 = %s MHz     FWHM = %s MHz     depth = %s %%', ...
+                    pmTeX(L.centre, L.centreErr, '%.3f'), pmTeX(L.fwhm, L.fwhmErr, '%.2f'), ...
+                    pmTeX(100*L.depth, 100*L.depthErr, '%.3f'));
         if strcmp(fld.kind, 'zero'); a = ['zero field:   ' a]; end
     elseif strcmp(fld.kind, 'pair')
         a = sprintf('one pair:   B_{||} = %.2f G     D = %.2f MHz     lines at %s MHz', ...
@@ -2432,13 +3376,270 @@ function T = esrTitle(o)
     T = {a, b};
 end
 
+function s = pmTeX(v, e, fmt)
+    if isnan(e)
+        s = sprintf([fmt ' (fixed)'], v);
+    else
+        s = sprintf([fmt ' \\pm ' fmt], v, e);
+    end
+end
+
+function s = pmRow(v, e, fv, fe, w)
+% One "value+-err" cell of the report's line table, "value fixed" when held.
+    if isnan(e)
+        s = sprintf([fv '  %-' num2str(w) 's'], v, 'fixed');
+    else
+        s = sprintf([fv '+-' fe], v, e);
+    end
+end
+
+% ======================================================================
+% THE PARAMETER LIST AND THE FORMULA (the experiment window's parameter dialog)
+% ======================================================================
+
+function P = paramNone()
+    P = struct('name', {}, 'label', {}, 'unit', {}, 'value', {}, 'err', {}, 'lo', {}, ...
+               'hi', {}, 'start', {}, 'fixed', {}, 'settable', {}, 'kind', {}, 'note', {});
+end
+
+function P = addParam(P, name, label, unit, value, err, lo, hi, start, fixed, settable, kind, note)
+% One row, every field always present. A nonlinear value within 1e-6 (relative) of a bound
+% it was not fixed at is flagged: its error then means little, and the box may be wrong.
+    fixed = logical(fixed);
+    if fixed
+        err = NaN;
+        if isempty(strfind(note, 'fixed')); note = joinNotes({'fixed', note}); end %#ok<STREMP>
+    end
+    if strcmp(kind, 'nonlinear') && ~fixed && isfinite(value)
+        if isfinite(lo) && abs(value - lo) <= 1e-6*max(abs(lo), 1)
+            note = joinNotes({note, 'at lower bound'});
+        elseif isfinite(hi) && abs(value - hi) <= 1e-6*max(abs(hi), 1)
+            note = joinNotes({note, 'at upper bound'});
+        end
+    end
+    P(end+1) = struct('name', name, 'label', label, 'unit', unit, 'value', value, ...
+                      'err', err, 'lo', lo, 'hi', hi, 'start', start, 'fixed', fixed, ...
+                      'settable', logical(settable), 'kind', kind, 'note', note);
+end
+
+function P = buildParams(o, F, opts, K)
+% Every reported parameter, in reading order: the NV lines (centre, FWHM, depth each), each
+% resolved multiplet, the field, the resonance, the baseline. lo / hi / start are what the
+% fit actually used; NaN where a parameter is solved linearly or derived.
+    P = paramNone();
+    L = o.lines;
+    I = F.lineInfo;
+    haveI = isstruct(I) && numel(I) == numel(L);
+    HR = hfResolved(o);
+    rIdx = zeros(1, 0);
+    if ~isempty(HR); rIdx = [HR.lineIndex]; end
+    for k = 1:numel(L)
+        if haveI; Ik = I(k); else; Ik = infoNone(); end
+        nc = Ik.nc;
+        j = find(rIdx == k, 1);
+        if ~isempty(j); nc = joinNotes({nc, sprintf('multiplet resolved (%s)', isoText(HR(j)))}); end
+        P = addParam(P, sprintf('centre%d', k), sprintf('f_{%d}', k), 'MHz', L(k).centre, ...
+                     L(k).centreErr, Ik.cLo, Ik.cHi, Ik.c0, Ik.fixC, true, 'nonlinear', nc);
+        P = addParam(P, sprintf('fwhm%d', k), sprintf('\\Gamma_{%d}', k), 'MHz', L(k).fwhm, ...
+                     L(k).fwhmErr, 2*Ik.gLo, 2*Ik.gHi, 2*Ik.g0, Ik.fixG, true, 'nonlinear', Ik.ng);
+        P = addParam(P, sprintf('depth%d', k), sprintf('C_{%d}', k), '', L(k).depth, ...
+                     L(k).depthErr, Ik.aLo, Ik.aHi, Ik.a0, Ik.fixA, true, 'nonlinear', Ik.na);
+    end
+
+    % Multiplets. Named hfA / hfF0 / ... under the one-line rule, hfA2 / hfF02 / ... (the NV
+    % line's number) when lines were chosen, so a name never depends on what resolved.
+    perLine = ~isempty(opts.hyperfineLines);
+    for i = 1:numel(HR)
+        h = HR(i); k = h.lineIndex;
+        sfx = ''; lsf = '';
+        if perLine; sfx = sprintf('%d', k); lsf = sprintf(',%d', k); end
+        nm = h.thetaNames;
+        if h.nDips >= 2
+            iA = find(strcmp(nm, 'A'));
+            if isempty(iA)          % A held: hfSplitting, or fixed.hfA / hfAk
+                P = addParam(P, ['hfA' sfx], ['A_{hf' lsf '}'], 'MHz', h.splitting, NaN, ...
+                             h.splitting, h.splitting, h.splitting, true, true, 'nonlinear', ...
+                             sprintf('fixed; multiplet resolved (%s)', isoText(h)));
+            else
+                P = addParam(P, ['hfA' sfx], ['A_{hf' lsf '}'], 'MHz', h.splitting, ...
+                             h.splittingErr, pickV(h.thetaLo, iA), pickV(h.thetaHi, iA), ...
+                             pickV(h.thetaStart, iA), false, true, 'nonlinear', ...
+                             sprintf('multiplet resolved (%s)', isoText(h)));
+            end
+        end
+        iF = find(strcmp(nm, 'f0'));
+        P = addParam(P, ['hfF0' sfx], ['f_{hf' lsf '}'], 'MHz', h.f0, h.f0Err, ...
+                     pickV(h.thetaLo, iF), pickV(h.thetaHi, iF), pickV(h.thetaStart, iF), ...
+                     false, false, 'nonlinear', sprintf('multiplet centre (%s)', h.confidence));
+        iW = find(strcmp(nm, 'w'));
+        if strcmp(h.shape, 'pulse')
+            P = addParam(P, ['hfFwhm' sfx], ['\Gamma_{hf' lsf '}'], 'MHz', h.fwhm, h.fwhmErr, ...
+                         NaN, NaN, NaN, false, false, 'derived', sprintf(['sub-line FWHM: the ' ...
+                         'pulse response with %.3f MHz inhomogeneous width'], h.widthParam));
+        else
+            P = addParam(P, ['hfFwhm' sfx], ['\Gamma_{hf' lsf '}'], 'MHz', h.fwhm, h.fwhmErr, ...
+                         pickV(h.thetaLo, iW), pickV(h.thetaHi, iW), pickV(h.thetaStart, iW), ...
+                         false, false, 'nonlinear', sprintf('sub-line FWHM, %s shape', h.shape));
+        end
+        dn = 'common sub-line depth';
+        if strcmp(h.depthTest.used, 'free'); dn = 'mean of the free sub-line depths'; end
+        P = addParam(P, ['hfDepth' sfx], ['C_{hf' lsf '}'], '', h.depth, h.depthErr, ...
+                     NaN, NaN, NaN, false, false, 'linear', dn);
+    end
+
+    fld = o.field;
+    switch fld.kind
+        case 'vector'
+            P = addParam(P, 'B', '|B|', 'G', fld.B, NaN, NaN, NaN, NaN, false, false, ...
+                         'derived', 'esrFieldSolve: the exact Hamiltonian fitted to the centres');
+            P = addParam(P, 'tilt', '\theta_B', 'deg', fld.tiltDeg, NaN, NaN, NaN, NaN, ...
+                         false, false, 'derived', 'from the aligned <111> axis');
+            P = addParam(P, 'D', 'D', 'MHz', fld.D, NaN, NaN, NaN, NaN, false, false, ...
+                         'derived', '');
+        case 'pair'
+            eS = NaN; eM = NaN;
+            if size(o.splittingErr, 1) >= 2
+                eS = o.splittingErr(1, 2)/(2*K.gamma); eM = o.pairMeanErr(1, 2);
+            end
+            P = addParam(P, 'Bpar', 'B_{||}', 'G', fld.Bpar, eS, NaN, NaN, NaN, false, false, ...
+                         'derived', 'one pair: |B| >= B_par');
+            P = addParam(P, 'D', 'D', 'MHz', fld.D, eM, NaN, NaN, NaN, false, false, ...
+                         'derived', 'the pair''s mean');
+        case 'zero'
+            P = addParam(P, 'D', 'D', 'MHz', fld.D, L(1).centreErr, NaN, NaN, NaN, false, ...
+                         false, 'derived', 'zero field: the one line');
+    end
+
+    R = o.resonance;
+    if R.found
+        Ir = F.resInfo;
+        if ~isstruct(Ir) || isempty(Ir); Ir = infoNone(); end
+        where = '';
+        if R.outside; where = 'centre outside the sweep'; end
+        P = addParam(P, 'resCentre', 'f_{res}', 'MHz', R.centre, R.centreErr, Ir.cLo, ...
+                     Ir.cHi, Ir.c0, Ir.fixC, true, 'nonlinear', joinNotes({Ir.nc, where}));
+        P = addParam(P, 'resFwhm', '\Gamma_{res}', 'MHz', R.fwhm, R.fwhmErr, 2*Ir.gLo, ...
+                     2*Ir.gHi, 2*Ir.g0, Ir.fixG, true, 'nonlinear', Ir.ng);
+        P = addParam(P, 'resDepth', 'C_{res}', '', R.depth, R.depthErr, Ir.aLo, Ir.aHi, ...
+                     Ir.a0, Ir.fixA, true, 'nonlinear', Ir.na);
+    end
+
+    b = o.baseline;
+    be = F.baselineErr;
+    if numel(be) ~= numel(b); be = nan(size(b)); end
+    for j = 1:numel(b)
+        u = '';
+        if j == 2; u = '1/MHz'; elseif j > 2; u = sprintf('1/MHz^%d', j-1); end
+        P = addParam(P, sprintf('baseline%d', j-1), sprintf('b_{%d}', j-1), u, b(j), be(j), ...
+                     NaN, NaN, NaN, false, false, 'linear', ...
+                     sprintf('coefficient of (f - xref)^%d, xref = %.3f MHz', j-1, o.xref));
+    end
+end
+
+function I = infoNone()
+    I = struct('tag', 0, 'added', false, 'c0', NaN, 'a0', NaN, 'g0', NaN, 'cLo', NaN, ...
+               'cHi', NaN, 'gLo', NaN, 'gHi', NaN, 'aLo', NaN, 'aHi', NaN, 'fixA', false, ...
+               'fixC', false, 'fixG', false, 'nc', '', 'ng', '', 'na', '');
+end
+
+function v = pickV(a, i)
+    v = NaN;
+    if ~isempty(i) && numel(a) >= i; v = a(i); end
+end
+
+function s = isoText(h)
+    switch h.isotope
+        case {'14N', '15N'}; s = h.isotope;
+        otherwise;           s = sprintf('%d dips', h.nDips);
+    end
+end
+
+function s = joinNotes(c)
+    c = c(~cellfun(@isempty, c));
+    s = strjoin(c, '; ');
+end
+
+function T = esrFormula(o, K)
+% The model in plain text, in out.params' names: what the dialog shows for debugging.
+    nB = numel(o.baseline);
+    base = 'baseline0';
+    for j = 2:nB
+        if j == 2
+            base = [base ' + baseline1*(f - xref)'];                       %#ok<AGROW>
+        else
+            base = sprintf('%s + baseline%d*(f - xref)^%d', base, j-1, j-1);
+        end
+    end
+    s = sprintf('y(f) = %s - SUM_{k=1..%d} depthk * L(f; centrek, fwhmk)', base, o.nLines);
+    if o.resonance.found; s = [s ' - resDepth * L(f; resCentre, resFwhm)']; end
+    T = {s, 'L(f; c, w) = 1 / (1 + (2*(f - c)/w)^2): a unit-depth Lorentzian of FWHM w', ...
+         sprintf(['xref = %.4f MHz (the mean swept frequency); NV lines k = 1..%d in ' ...
+                  'ascending frequency'], o.xref, o.nLines)};
+    switch o.field.kind
+        case 'vector'
+            T{end+1} = sprintf(['B, tilt, D: esrFieldSolve fit of the exact NV Hamiltonian ' ...
+                                '(Bx, By, Bz, D) to centre1..centre%d'], o.nLines);
+        case 'pair'
+            T{end+1} = sprintf(['Bpar = |centre2 - centre1| / (2 * %.4f MHz/G),  ' ...
+                                'D = (centre1 + centre2)/2'], K.gamma);
+        case 'zero'
+            T{end+1} = 'D = centre1 (zero field: the one line sits at D)';
+    end
+    HR = hfResolved(o);
+    perLine = ~isempty(o.opts.hyperfineLines);
+    for i = 1:numel(HR)
+        h = HR(i); k = h.lineIndex;
+        sfx = '';
+        if perLine; sfx = sprintf('%d', k); end
+        sub = '';
+        if ~isempty(h.subtracted)
+            sub = ', the joint fit''s other components subtracted first and added back after';
+        end
+        bt = 'c0';
+        for j = 2:numel(h.baseline)
+            bt = sprintf('%s + c%d*(f - %.4f)%s', bt, j-1, h.xref, ternary(j > 2, sprintf('^%d', j-1), ''));
+        end
+        switch h.nDips
+            case 3;    mList = '-1, 0, +1';
+            case 2;    mList = '-1/2, +1/2';
+            otherwise; mList = '0';
+        end
+        T{end+1} = sprintf(['multiplet on line %d (%.2f to %.2f MHz%s): y(f) = %s - hfDepth%s ' ...
+                            '* SUM_{m = %s} S(f - hfF0%s - m*hfA%s)'], k, h.window(1), ...
+                           h.window(2), sub, bt, sfx, mList, sfx, sfx);          %#ok<AGROW>
+        switch h.shape
+            case 'lorentz'
+                T{end+1} = sprintf('  S(u) = 1 / (1 + (2u/hfFwhm%s)^2)', sfx);       %#ok<AGROW>
+            case 'gauss'
+                T{end+1} = sprintf('  S(u) = exp(-4 ln2 (u/hfFwhm%s)^2)', sfx);      %#ok<AGROW>
+            case 'voigt'
+                T{end+1} = sprintf(['  S(u) = eta/(1 + (2u/w)^2) + (1 - eta) exp(-4 ln2 ' ...
+                    '(u/w)^2), eta = %.3f, w = hfFwhm%s'], h.eta, sfx);              %#ok<AGROW>
+            case 'pulse'
+                T{end+1} = sprintf(['  S(u) = the square-pulse response (tau = %.3f us) ' ...
+                    'convolved with a Gaussian of FWHM %.3f MHz, normalised to peak 1; ' ...
+                    'hfFwhm%s is the FWHM of the result'], h.tau, h.widthParam, sfx); %#ok<AGROW>
+        end
+        if strcmp(h.depthTest.used, 'free')
+            T{end+1} = sprintf(['  free depths: each sub-line has its own depth; hfDepth%s ' ...
+                                'is their mean'], sfx);                              %#ok<AGROW>
+        end
+        T{end+1} = '  c0, c1, ...: the window''s own baseline (not listed in params)'; %#ok<AGROW>
+    end
+end
+
 % ======================================================================
 % SMALL HELPERS
 % ======================================================================
 
 function checkOptions(opts)
     triMode(opts.field, 'field'); triMode(opts.refine, 'refine');
-    triMode(opts.hyperfine, 'hyperfine'); resonanceMode(opts.resonance);
+    hfModeOf(opts.hyperfine); resonanceMode(opts.resonance);
+    hl = opts.hyperfineLines;
+    if ~isempty(hl) && (~isnumeric(hl) || any(~isfinite(hl(:))) || any(hl(:) < 1) || ...
+                        any(hl(:) ~= round(hl(:))))
+        error('esrFitRobust: hyperfineLines must be NV line numbers (positive integers).');
+    end
     if ~any(strcmpi(opts.hfDepths, {'auto', 'equal', 'free'}))
         error('esrFitRobust: hfDepths must be ''auto'', ''equal'' or ''free''.');
     end
