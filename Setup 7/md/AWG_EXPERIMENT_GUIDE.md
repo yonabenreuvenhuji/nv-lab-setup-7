@@ -3,11 +3,11 @@
 For a session building a new AWG experiment (an Echo variant, a new pulse train, ...) from this
 guide plus an experiment idea. Background and the reasons behind each rule: `AWG_REBUILD.md`.
 
-**Status (2026-11-28).** The engine (`src/Experiment/ExperimentAWGWalk.m`) and its contract below
-exist and are tested offline. Worked examples: `AWGExpRabi` (section 8, the one to copy from) and
+**Status (2026-11-29).** The engine (`src/Experiment/ExperimentAWGWalk.m`) and its contract below
+exist, are tested offline, and run Rabi in the lab. Worked examples: `AWGExpRabi` (section 8, the
+one to copy from), `AWGExpESR` and `AWGExpESRPulsed` (section 9), and
 `Setup 7/tests/awg/AwgTestSweep.m` (minimal, test-only). **Do not copy walk code from
-`AWGExpESR`, `AWGExpESRPulsed`, `AWGExpRamsey` or `AWGExpEcho`:** they still predate the engine and
-are being moved onto it.
+`AWGExpRamsey` or `AWGExpEcho`:** they still predate the engine and are being moved onto it.
 
 ## 1. What the engine does for you
 
@@ -83,7 +83,9 @@ already set. It must:
 2. add the waveforms with `obj.AWG.AddWaveformByPoints(samples)` or
    `obj.AWG.AddWaveformByFunction(f, duration, ...)`, keeping the returned indices. Scale by
    `obj.AWG.MaxNormPowerAllowed(c)`; write the relative phase of the outputs into the waveform
-   with `obj.channelPhaseRadians()`; every waveform is at least `obj.AWG.MIN_WAVEFORM_LENGTH`
+   with `obj.channelPhaseRadians()`; for `timeDelay`, `obj.channelsDifference()` (one frequency)
+   or `obj.delayPads(f)` (a frequency sweep) give each output's zero pad and the remaining phase;
+   every waveform is at least `obj.AWG.MIN_WAVEFORM_LENGTH`
    (2400) samples (`obj.AWG.minWaveformDuration` in us). Reuse one waveform with a repeat count
    rather than building one per point wherever the physics allows: uploads are the slow part;
 3. return `plan`, a struct with whatever `awgBlock` needs (waveform indices, repeat counts per
@@ -112,9 +114,14 @@ The pulse generator's `Sequence` for **one repeat**. Called after the load, so b
 sweep values as loaded. It must:
 - set `obj.detectionPeriodsPerRepeat` (an even number: windows come in (signal, reference) pairs);
 - start each AWG block with `S.addEvent(obj.AWG.TRIG_DURATION, [{'trigger'}, gate])`, where
-  `gate = obj.mwGateChannels()` (the MW switch channels of the outputs in use);
+  `gate = obj.mwGateChannels()` (the MW switch channels of the outputs in use; none when
+  `driveMWSwitches` is false);
 - hold the MW gate open long enough for the **longest** point: `max(obj.tau)`, never `tau(end)`;
-- with the photodiode digitizer, keep `detectionDuration == referenceDetectionDuration`.
+- with the photodiode digitizer, keep `detectionDuration == referenceDetectionDuration`;
+- **end on a plain event**: no nickname, no trigger, no detector (normally the last laser
+  initialisation). The engine moves the last ~1.4 us of it to the front of the repeat, so that
+  the pulse generator's delay correction never wraps a pulse around the repeat; a wrapped trigger
+  gives each `pg.run` one extra trigger (AWG_REBUILD.md, phase 3, R10).
 
 ### `x = sweepAxis(obj)` and `getTotalNumberOfParams(obj)`
 The sweep values for the plot's x axis, and their number.
@@ -208,3 +215,27 @@ In the lab:
   calibration). It keeps Rabi's pulse sequence and block, and overrides `buildWaveforms` (one pulse
   pair per configuration, in the `residue` slot with `nBase = 0`), `awgLoadParts` (Rabi's parts plus
   its own) and `sweepAxis` (the configuration index).
+
+## 9. Two more examples: `AWGExpESR` and `AWGExpESRPulsed`
+
+Both sweep frequency, so each point needs its own waveform; read them for these patterns.
+
+- **A frequency sweep** (both): `buildWaveforms` sets `SampleRate = MAX_SAMPLE_RATE` (no duration
+  has to fit the sample grid), takes the pads and per-frequency phases from `delayPads(f)`, and
+  builds one waveform per frequency and output. No snapping, so no `applyPlan`.
+- **A long burst from a short waveform** (CW ESR): one segment of whole MW cycles
+  (`seamlessCycles`: the loop seam is smallest) repeated `round(burst / segment)` times in the
+  block, `[pad, segment x n]`. Uploads stay small whatever the window.
+- **A setting limited by another** (CW ESR): `mwPadding` is capped by `delayBetweenDetections`.
+  `awgLoadParts` holds the value actually used (`effectiveMwPadding`), so changing either setting
+  reloads; `pulseSequence` prints it when the cap applies.
+- **A sequence laid out in absolute time** (pulsed ESR): `buildTimeline` (static, no hardware)
+  returns intervals; `pulseSequence` lays them on an empty `Sequence` with
+  `addEventAtGivenTime` and calls `repairSequence`. The repeat ends on laser only, as the lead-in
+  needs.
+- **A view without hardware** (pulsed ESR): `sequenceView` computes what a plot needs the way
+  `prepare` would (including `choosePassesPerRun(repeatUs)`), and the plot itself lives in
+  `Setup 7/functions/pulsedEsrSequencePlot.m`, not in the class.
+- **A different reduction across averages** (both): they override `getRatioDistributionValues`
+  with `ratioAcrossAverages` (the ratio per average first, then combined), which the engine's
+  `publishSignal` calls.

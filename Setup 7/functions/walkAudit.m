@@ -630,7 +630,6 @@ function e = buildESR(freqs, walk, P, opts)
     e.detectionDuration = opts.esrDetectionUs;
     e.referenceDetectionDuration = e.detectionDuration;
     e.frequency = freqs;
-    e.useSequenceJump = false;                    % never both
     e.useSequenceWalk = walk;
     if walk
         e.passesPerRun       = P;

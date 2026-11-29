@@ -38,7 +38,8 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
     %                                         sets detectionPeriodsPerRepeat
     %   x = sweepAxis(obj)                    the sweep values, for the x axis
     % and getTotalNumberOfParams (public). Optional: applyPlan, classicPointSetup,
-    % publishSignal.
+    % publishSignal, alternateSignal. Helpers: mwGateChannels, channelPhaseRadians,
+    % delayPads (timeDelay for waveforms at several frequencies).
 
     properties
         useSequenceWalk = true          % false: classic, one point at a time
@@ -49,6 +50,7 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
         maxDigitizerSegments = 32000    % detection windows per pg.run (accepted in the Ramsey walk)
         maxDigitizerSamples = 6.1e6     % samples per input per pg.run (CW ESR runs 404 x 150 us = 6.06e6)
         maxRunSeconds = 30              % longest pg.run
+        driveMWSwitches = true          % false: never open the MW switches (diagnostic: does the switch gate?)
     end
 
     properties (SetAccess = protected)
@@ -138,6 +140,12 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
             if ~isnumeric(v) || ~isscalar(v) || v <= 0; obj.sendError('maxRunSeconds must be a positive number of seconds'); end
             obj.maxRunSeconds = v;
         end
+
+        function set.driveMWSwitches(obj, v)
+            if ~ValidationHelper.isTrueOrFalse(v); obj.sendError('driveMWSwitches must be true or false'); end
+            obj.driveMWSwitches = logical(v);
+            obj.changeFlag = true;              % the data mean something else
+        end
     end
 
     %% Hooks a subclass may override
@@ -182,10 +190,37 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
         function names = mwGateChannels(obj)
             % The pulse generator's MW switch channels for the outputs in use (plus 'AWG' when
             % AWGorSRSswitch). From activeChannels, so it always matches the AWG output.
+            % None when driveMWSwitches is false.
             switches = {'MW', 'MW2'};
             names = switches(obj.activeChannels);
             if obj.AWGorSRSswitch
                 names{end+1} = 'AWG';
+            end
+            if ~obj.driveMWSwitches
+                names = {};
+                fprintf('MW switches NOT driven (driveMWSwitches = false): only the AWG''s zeros gate the MW.\n');
+            end
+        end
+
+        function [pad, phase] = delayPads(obj, freqMHz)
+            % timeDelay for waveforms at several frequencies, at the current sample rate. The
+            % later output (1 when timeDelay > 0, else 2) gets a zero pad longer by the
+            % whole-sample part of |timeDelay| and the remainder as a phase per frequency.
+            %   pad     1 x nChannels, us (at least minWaveformDuration)
+            %   phase   nChannels x numel(freqMHz), rad (subtract it: cos(w*t - phase))
+            % channelsDifference does the same for one frequency.
+            awg = obj.AWG;
+            S = awg.SampleRate;
+            nCh = obj.nChannels;
+            minWave = awg.minWaveformDuration;
+            dAbs = abs(obj.timeDelay);
+            dWhole = floor(dAbs * S) / S;
+            later = 1 + (obj.timeDelay <= 0);
+            pad = minWave * ones(1, nCh);
+            phase = zeros(nCh, numel(freqMHz));
+            if dAbs > 0 && later <= nCh
+                pad(later) = minWave + dWhole;
+                phase(later, :) = 2*pi*freqMHz(:)' * (dAbs - dWhole);
             end
         end
 
@@ -226,15 +261,19 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
             n = (obj.getTotalNumberOfParams() + obj.walkWarmupTriggers) * obj.passesPerRunUsed;
         end
 
-        function [P, nRuns] = choosePassesPerRun(obj)
+        function [P, nRuns] = choosePassesPerRun(obj, repeatUs)
             % The largest number of passes one pg.run can hold: no more than repeats, the
             % digitizer's windows and samples, and maxRunSeconds. Then the same number of runs
             % with the passes spread evenly, so the last run does not play passes nobody uses.
-            pg = getObjByName(PulseGenerator.NAME);
+            % repeatUs: one repeat's length (default: the pulse generator's sequence).
             spcm = getObjByName(Spcm.NAME);
+            if nargin < 2
+                pg = getObjByName(PulseGenerator.NAME);
+                repeatUs = pg.sequenceDuration();
+            end
             blocks = obj.getTotalNumberOfParams() + obj.walkWarmupTriggers;
             windowsPerPass = obj.detectionPeriodsPerRepeat * blocks;
-            passSeconds = blocks * pg.sequenceDuration() * 1e-6;
+            passSeconds = blocks * repeatUs * 1e-6;
             if ~isempty(obj.passesPerRun)
                 P = min(obj.passesPerRun, obj.repeats);
             else

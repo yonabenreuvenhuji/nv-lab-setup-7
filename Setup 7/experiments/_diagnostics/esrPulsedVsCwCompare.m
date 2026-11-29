@@ -404,7 +404,6 @@ function S = settingsFromJson(opts)
     % CW window: the run script's "ESR window" cell, verbatim in effect.
     cw = esrWindowPick(struct('jsonLocation', opts.jsonLocation, 'quiet', true));
     S.cwWin  = cw.detectionDuration;
-    S.cwInit = min(cw.laserInit, max(10, floor(S.cwWin + 2*cw.gap)));
     S.cwGap  = cw.gap;
 
     if opts.quick
@@ -467,8 +466,8 @@ function printPlan(S, opts)
             BooleanHelper.ifTrueElse(isempty(opts.center), 'json frequency', 'given'), S.piTime, S.amp0);
     fprintf('pulsed readout: window %.2f us, laser %.1f us, lastDelay %.3f us; repeat ~%.1f us\n', ...
             S.det, S.init, S.lastDelay, pRep);
-    fprintf('CW (esrWindowPick): window %g us, laserInit %g us, gap %g us; repeat %.0f us\n', ...
-            S.cwWin, S.cwInit, S.cwGap, cwRep);
+    fprintf('CW (esrWindowPick): window %g us, gap %g us, MW padding AWGExpESR.mwPadding; repeat %.0f us\n', ...
+            S.cwWin, S.cwGap, cwRep);
     fprintf(['CW powers %s dBm | pulsed amplitudes %s dBm, each: a Rabi (%d taus over ~%g ' ...
              'oscillations) -> measured pi -> spectrum\n'], mat2str(opts.cwAmplitudes), ...
             mat2str(opts.pulseAmplitudes), opts.rabiPoints, opts.rabiPeriods);
@@ -547,15 +546,11 @@ function sp = runCw(S, opts, freqs, amp, label, seconds)
     a.amplitude = amp;
     a.detectionDuration = S.cwWin;
     a.referenceDetectionDuration = S.cwWin;
-    a.laserInitializationDuration = S.cwInit;
     a.repeats = passes;
     a.averages = K;
     a.isTracking = 0;
     a.useSequenceWalk = true;
-    a.useSequenceJump = false;
-    a.useFgen = false;
     a.driveMWSwitches = true;
-    a.randomizeFrequencyOrder = true;
     a.newOrderEveryAverage = true;
     a.passesPerRun = cwPasses(passes, N, S.cwWin, opts.maxDigitizerSamples);
     sp = runAndCollect(a, 'cw', label, freqs, repUs, passes, ...
@@ -586,7 +581,6 @@ function sp = runPulsed(S, opts, freqs, c, label, seconds)
     p.averages = K;
     p.isTracking = 0;
     p.useSequenceWalk = c.walk;
-    p.randomizeFrequencyOrder = true;
     p.newOrderEveryAverage = c.walk;
     p.passesPerRun = [];
     sp = runAndCollect(p, 'pulsed', label, freqs, repUs, passes, ...

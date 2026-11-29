@@ -321,7 +321,9 @@ each run got exactly its triggers (11.1).
    **Done offline 2026-11-29** (section 10, phase 3): the 4 Rabi goldens match (3 with the
    intended gate change), walk equals classic point for point; `AWGExpMwQuadrature` ported.
    Lab check pending: the run script's Rabi cells and `rabiWalkCompare`.
-4. ESR and pulsed ESR, same golden test.
+4. ESR and pulsed ESR, same golden test. **Done offline 2026-11-29** (section 10, phase 4): the 4
+   ESR goldens match (the CW ones with the intended burst change), walk equals classic point for
+   point. Lab check pending: the run script's ESR cells and the padding check.
 5. Ramsey, Echo, T1.
 6. Call sites: run scripts, `setup7Session`, calibrations, diagnostics that still apply.
 7. Lab: the run script cell by cell against earlier results, with a per-`pg.run` time breakdown.
@@ -356,7 +358,7 @@ Decisions (user, 2026-11-28):
   after lab run 3: **not rebuilt**. It can be made correct, but a jump takes ~0.6 s to land (measured
   by polling, not just `*OPC?`), so per point it is far slower than walk (11.1).
 - CW ESR padding (6.1 item 8), decided 2026-11-28 (user: "pick the setting you think is good"),
-  to be built in phase 4:
+  **built in phase 4** (ES1):
   - A new ESR property `mwPadding`, in µs, **default 5**. The AWG burst becomes
     `detectionDuration + mwPadding`, rounded to whole looped segments as now.
     `laserInitializationDuration` no longer affects CW ESR.
@@ -541,6 +543,79 @@ points with |0> and |1> exchanged. The run script's T1 cell says "doesn't work y
 point, which a slow network reply can exceed. The retry worked every time. A floor (e.g. 2 s)
 would stop it; that is outside the AWG code.
 
+**Second lab run, with the lead-in (2026-11-29): walk works.** The user had changed the run
+script's coarse cell to -16 dBm and 0 to 1 us (100 taus, 300 repeats, 2 averages, the json's
+3.15 us windows), so that it covers the fine cell's drive.
+
+| Run | Walk numbers | Fit |
+|---|---|---|
+| Coarse cell | 4 runs x 75 passes per average; 5.9 and 7.2 s per average; 0 retries, 0 re-arms; position checks 0.03-0.06 s per average | f 14.926 +- 0.004 MHz, contrast 0.800 +- 0.004 %, pi 35.6 ns, R^2 0.998 |
+| Fine cell (33 taus, 3000 repeats) | 11 runs x 273 passes; 15.3 and 16.4 s per average; 0 retries | f 14.842 +- 0.006 MHz, contrast 0.820 +- 0.002 %, pi 35.1 ns, R^2 0.9997 |
+| `rabiWalkCompare` classic (99 taus 0.02-1 us, 300 repeats, 2 averages, 0.3 us windows) | 125.3 s, 35768 commands; 13 Pulse Streamer timeouts, all retried | f 14.878, contrast 1.260 %, pi 35.58 ns, chi2 1.79 |
+| `rabiWalkCompare` walk, same settings | 15.9 s (7.9x faster), 589 commands; 2 runs x 150 passes; 0 retries | f 14.926, contrast 1.232 %, pi 35.79 ns, chi2 1.29 |
+
+*Walk against classic.* Contrast within 2.4 sigma (-2%) and pi time within 2.1 sigma (+0.2 ns).
+The frequency differs by 0.048 MHz (0.3%), which the script calls 6.4 sigma. That sigma uses each
+fit's statistical error only (photon noise inside one run, 0.005 MHz, i.e. 0.03%); it says
+nothing about what changes from run to run. Two facts bear on it:
+- the two walk runs at -16 dBm over 0-1 us (coarse cell, `rabiWalkCompare` walk), minutes apart
+  and with different windows, agree to 0.001 MHz; classic, run between them, is the odd one out;
+- walk and classic upload the same waveforms and are proven offline to file every point
+  identically, and with `constantTime` the MW switch is open for the same time in both. What
+  differs physically is only the order of the repeats (classic: one tau 300 times in a row, then
+  a re-arm; walk: interleaved) and the classic run taking 2 minutes instead of 16 s.
+So it is either drift during the classic run or a real ordering effect of ~0.3% in the drive. One
+classic-then-walk pair cannot tell the two apart. Interleaving (classic, walk, classic, walk) and
+measuring the scatter between runs of the same kind would. In practice a 0.3% drive difference is a
+0.1 ns pi-time difference: under two AWG samples (62.5 ps each), and a rotation error of
+~0.003 pi, which costs a pi pulse ~2e-5 in fidelity.
+
+*Cost of a new order every average, measured.* 1.3-1.6 s per average (the sequence uploads in
+0.14 s; the rest is the first arm after assigning the new sequence). The estimate in section 9 was
+0.1-0.5 s. On the coarse cell (6 s averages) that is ~20%; on longer averages it shrinks. The
+alternative (several orders preloaded in one sequence, no re-arm per average) would remove it.
+
+*Also:* the AWG took 6 s to settle a 564-step upload right after classic had loaded 198 sequences
+(deleting many sequences is slow on the instrument).
+
+### Phase 4: CW ESR and pulsed ESR on the engine (2026-11-29)
+
+`AWGExpESR` (CW) and `AWGExpESRPulsed` are now subclasses of `ExperimentAWGWalk`: 224 lines (from
+1791) and 468 lines (from 1490, of which 309 lines of plotting moved to
+`Setup 7/functions/pulsedEsrSequencePlot.m`). They keep the physics: the CW burst and its
+6-event sequence, the pulsed timeline (`buildTimeline`, unchanged) and pulse waveform, the
+pulsed helpers (`amplitudeForPulse`, `rotationDegrees`, `expectedLinewidth`, `reportTiming`). The
+run script's cells, `calibFieldSurvey` and `calibCoilMatrix` use them unchanged (checked: every
+property they set or read exists).
+
+| # | Change | Why | Data impact |
+|---|---|---|---|
+| ES1 | CW burst = `detectionDuration + mwPadding`, a new property (default 5 us), capped at `delayBetweenDetections - 2` and never under 1 us; `prepare` prints it when the cap applies and records it in `mwPaddingUsed`. `laserInitializationDuration` no longer affects CW ESR: `setCwWindow` leaves it alone, `esrSafeInit` is not called, and `esrWindowPick` is given the padding as its `laserInit` (its hard limit is then 0 or less, so the window is 10 x tauPol as before: 150 us) | 6.1 item 8; the decision in section 9 | **lab check needed.** Lab (gap 10 us): the burst ends 5 us after the signal window instead of 46 us (36 us into the reference window). Goldens: the burst repeat counts (`awgIntendedChanges`, computed from the golden's own segments; 1 us of padding there, as the simulated detector has no gap) |
+| ES2 | Both classes set the AWG to its full rate (16 GS/s) before building | they built at whatever rate the previous experiment left (Rabi's `ChangeSampleRate` moves it), so the upload depended on what ran before, and the cache key needed the rate | none in the goldens (run at 16 GS/s). The MW frequency was always exact; only the segment lengths depended on it |
+| ES3 | `timeDelay`: the later output's zero pad gets the whole samples of `|timeDelay|` and the remainder becomes a phase per frequency (`delayPads`, the pulsed class's arithmetic, now in the engine for both) | CW ESR delayed output 1 for both signs (6.1 item 9) and had no sub-sample part | none at `timeDelay = 0` (json) |
+| ES4 | CW block `[pad (trigger), segment x n]` in both modes: the old walk layout. Classic had a third step, a trailing zero that played nothing useful (the sequence goes back to the pad, which waits for the trigger); that waveform is no longer uploaded (405 -> 404 waveforms on the zero-field cell) | one block for both modes (E10) | none |
+| ES5 | Removed from CW ESR, by decision (section 9) or unused (6.3): jump mode, FGEN mode and `ensureInstrumentMode`, `mirrorSweepAround` (with `freqMirrored`, `isSingleMeasurement`, the mirrored `signalParam2`), `mode`, `temp`, `calculatePhase`, `randomizeFrequencyOrder` (walk always draws a random order), `burstTargetDuration`, `walkCompactSteps`, `armCheckEvery`, the constructor's name argument (used only by the deleted forks), ~340 lines of property essays | clutter | none |
+| ES6 | Pulsed ESR: the walk, cache and classic code is the engine's; removed `randomizeFrequencyOrder`, `lastVisitOrder`, `ensureInstrumentMode` and the `exist('ratioAcrossAverages')` fallback. `passesPerRun`, `maxDigitizerSegments`, `maxRunSeconds`, `walkWarmupTriggers`, `newOrderEveryAverage`, `channelPhase` and `driveMWSwitches` keep their names (now the engine's). The plot moved out: `p.plotPulsedSequence` stays and calls `pulsedEsrSequencePlot(p, p.sequenceView())`; `sequenceView` computes what it draws as `prepare` would, without hardware | 6.2, plan in section 7 | none |
+| ES7 | Passes per `pg.run` from the engine budget (E8) for both | 6.2: CW used 1 by hand, pulsed 32000 x 1.5/window segments and 10 s | run script, pulsed cell (201 points, 300 passes, 3.15 us windows): 9 runs of 37 (333 played) -> 7 runs of 43 (301). CW cells: still 1 pass per run (one pass of 201 points with 150 us windows is 6.06 M samples, at the digitizer budget), but the stop + `Run` before every run (~0.1 s, `resyncEveryPass`) is now a position check (~10-15 ms): about 25 s less per average on the narrow cell (300 runs) |
+| ES8 | Pulsed ESR sets `referenceDetectionDuration` only when it differs from `detectionDuration` | 6.1 item 12: the spurious "parameters changed" dialog on resume and after tracking | none |
+| ES9 | From the engine, for CW ESR: loaded (or found in the cache) on every prepare, outputs `activeChannels`, classic re-arms with `Run` | 6.1 items 4 and 11, 6.2 | prevents wrong data |
+| ES10 | Engine: `driveMWSwitches` (both ESR classes had it; `mwGateChannels` returns no switch when false), `delayPads`, `choosePassesPerRun(repeatUs)` (the plot's estimate without the pulse generator) | shared | none |
+| ES11 | Both ESR classes keep their ratio across averages (per average first, then combined: `ratioAcrossAverages`) by overriding `getRatioDistributionValues`, as before; Rabi keeps Experiment's | unchanged behaviour | none |
+| ES12 | `walkAudit` no longer sets `useSequenceJump`; `esrPulsedVsCwCompare` no longer sets the removed flags, and its CW arm no longer sets the old 46 us padding through `laserInitializationDuration` (it runs CW ESR with `mwPadding`, as the run script does) | they would fail on the removed properties | the comparison's CW arm uses the new padding |
+
+**Broken by phase 4, until phase 6** (they set removed properties): `esrFgenValidate`,
+`esrJumpUnscramble`, `esrJumpValidate` (FGEN and jump modes are gone), `esrWalkCacheCheck`,
+`esrWalkFindCeiling`, `esrWalkValidate` (`useSequenceJump`, `walkCompactSteps`).
+
+**Lab check.** On the lab PC after `git pull` and `setup7Session`:
+1. The run script's three CW ESR cells and the pulsed ESR cell. Each average prints one
+   `Walk average` line; retries should be 0 or rare. The fits (`esrFitRobust`) should agree with
+   earlier runs; CW ESR should be faster (no re-arm per run).
+2. The padding (ES1): the narrow CW cell as it is, then again with `a.mwPadding = 1;`. The signal
+   (`With MW` in the alternate view) must not change. If the reference (`Without MW`) changes,
+   MW leaks through the closed switch while the burst still plays, and the shorter padding is
+   the better one.
+
 ### Offline test bench (`Setup 7/tests/awg/`)
 
 | File | What |
@@ -553,8 +628,8 @@ would stop it; that is outside the AWG code.
 | `golden/*.mat` | The records of the **pre-rebuild** code (cab337c driver + classes), 236 KB. |
 | `captureGoldens.m` + `legacy/` | How the goldens were made: the cab337c driver with its transport replaced by `AwgScpiModel`, and a `range()` stand-in. Run once; kept until the rebuild is done. `legacy/` must never be on the path outside `captureGoldens` (it shadows the real dummy driver and `range`); `matlabUpgradeCheck` skips it. |
 | `compareGoldens.m`, `awgCompareRecords.m` | Run every configuration on the current code and list the differences from its golden. |
-| `awgIntendedChanges.m` | The deliberate differences per configuration, applied to the golden before comparing (phase 3: the Rabi gate). |
-| `testAwgClasses.m` | Per class on the engine: walk equals classic point for point, the second run hits the cache, the data save. Rabi and `AWGExpMwQuadrature` so far. |
+| `awgIntendedChanges.m` | The deliberate differences per configuration, applied to the golden before comparing (phase 3: the Rabi gate and the lead-in; phase 4: the CW burst). |
+| `testAwgClasses.m` | Per class on the engine: walk equals classic point for point, the second run hits the cache, the data save. Rabi, `AWGExpMwQuadrature`, CW ESR (also: the padding follows the gap, a new gap reloads) and pulsed ESR (also: the sequence plot draws). |
 | `testAwgDriver.m` | 11 unit tests of the driver on the dummy. |
 | `AwgTestSweep.m` | Test-only experiment on the engine: point i plays x(i) repeats of a short cosine, so every point reads differently on the simulated detector. Options switch on snapping, split blocks, extra triggers, long blocks. |
 | `testWalkEngine.m` | 10 engine tests against a classic run of the same experiment (each point measured on its own, so it cannot be misfiled): walk data per point, two outputs, a lost trigger caught and the run redone, repeated failures stop the run, cache hit with the outputs switched back on, snapped values hit the cache, split blocks upload the same steps, passes per run within budget, a trigger-count mismatch refused, the step limit refused. |
@@ -577,7 +652,8 @@ How to run (fresh MATLAB each; this PC has R2026b without toolboxes, which is en
 | Phase 2 engine (`testWalkEngine`) | 10/10 pass. The tests catch breakage: data unscrambled the wrong way round differ from the reference by 4e-3, and without the position check a lost trigger goes unnoticed and leaves 1.6e-3 in the data (threshold 1e-12) | with Rabi on it (phase 3) |
 | Real transport (`visadev` I/O methods) | cannot be tested here | **`labDriverCheck` 2026-11-28, three runs: pass** (driver class, upload arrives, empty error queue, arms to state 1, `EnsureRunning` does not re-arm). Numbers in 11.1 |
 | Sequencer position and forced jumps (`labDriverCheck` check 5) | runs end to end on the model (the dummy pulse generator does not trigger the model, so its checks fail offline by design) | **run 3: pass.** `SCSTep?` names the parked step ([1 3 1 3]); an IMM jump lands on step 1 and waits, but takes ~0.6 s (11.1) |
-| Phase 3 Rabi on the engine | goldens: 12/12 (the 3 walk Rabis with the intended gate change only); `testAwgClasses` 3/3; `testWalkEngine` 10/10 with the save check | **pending**: run-script Rabi cells, `rabiWalkCompare` |
+| Phase 3 Rabi on the engine | goldens: 12/12 (the 4 Rabis with the intended changes only); `testAwgClasses` 3/3; `testWalkEngine` 10/10 with the save check | **2026-11-29: works** after the lead-in fix: 0 retries, fits R^2 0.998-0.9997, 7.9x faster than classic. Walk vs classic: contrast 2.4 sigma, pi 2.1 sigma, f 0.3% (6.4 statistical sigma; drift or an ordering effect, unresolved) |
+| Phase 4 CW and pulsed ESR on the engine | goldens 12/12 (the 3 CW ESRs with the intended burst change only; without it all 402 point-channels differ, so the test sees it); `testAwgClasses` 8/8; `testWalkEngine` 10/10 | pending: the run script's ESR cells and the padding check |
 | A real run on the new driver | - | the run script's cells, compared with earlier results |
 
 ### 11.1 Lab results: position, jumps, and why the overhaul's jump mode failed
