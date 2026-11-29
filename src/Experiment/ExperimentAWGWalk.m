@@ -589,13 +589,13 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
                         break
                     catch err
                         st.retries = st.retries + 1;
-                        fprintf('Walk run %d of %d failed (try %d): %s\n', r, nRuns, trial, err.message);
+                        fprintf('Walk run %d of %d failed (try %d): %s\n', r, nRuns, trial, obj.shortMessage(err));
                         try spcm.stopExperimentCount; catch; end
                         try
                             awg.Stop(); awg.Run();          % the next try starts on block 1
                             st.rearms = st.rearms + 1;
                         catch err2
-                            fprintf('  re-arming failed too: %s\n', err2.message);
+                            fprintf('  re-arming failed too: %s\n', obj.shortMessage(err2));
                         end
                     end
                 end
@@ -632,11 +632,20 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
                 st.seconds, st.runSeconds, st.positionSeconds, st.newOrderSeconds, st.retries, st.rearms);
         end
 
+        function msg = shortMessage(~, err)
+            % The error's message without a stack trace (a Java exception's message carries
+            % its whole trace)
+            lines = strtrim(splitlines(string(err.message)));
+            lines = lines(lines ~= "" & ~startsWith(lines, "at "));
+            msg = char(strjoin(lines(1:min(2, end)), ' '));
+        end
+
         function checkWalkPosition(obj)
             % After a pg.run every active channel must be parked on step 1: the run then
-            % received exactly its triggers. The reading can trail pg.run by ~150 ms, so it is
-            % polled for up to POSITION_TIMEOUT. Without a step query the check is skipped and
-            % performWalk re-arms before every run instead.
+            % received exactly its triggers (walk, and classic, whose blocks with two halves
+            % would otherwise swap them unnoticed). The reading can trail pg.run by ~150 ms, so
+            % it is polled for up to POSITION_TIMEOUT. Without a step query the check is
+            % skipped (and performWalk re-arms before every run instead).
             awg = obj.AWG;
             t = tic;
             for ch = obj.activeChannels
@@ -676,6 +685,7 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
                         end
                         obj.AWG.Run();                      % an assign stops the AWG
                         data = obj.getRawData(pg, spcm);
+                        obj.checkWalkPosition();            % exactly its triggers (two per repeat with two halves)
                         [sig, err] = obj.processData(data);
                         obj.signal(:, i, obj.currIter) = sig;
                         obj.sterr(:, i, obj.currIter) = err;
@@ -691,7 +701,7 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
                         end
                         break
                     catch e
-                        fprintf('Point %d failed (try %d): %s\n', i, trial, e.message);
+                        fprintf('Point %d failed (try %d): %s\n', i, trial, obj.shortMessage(e));
                         try spcm.stopExperimentCount; catch; end
                     end
                 end
