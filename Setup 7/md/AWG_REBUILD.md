@@ -727,10 +727,51 @@ code without the class (`testEchoWalk` copies `blockFor` with its `fix`, `testRa
    `Walk average` line; retries should be 0 or rare. The fits should agree with earlier runs.
    Echo prints its snapped tau grid; XY8's longest points now have their full pulse train
    inside the gate (RE2), and 7 of its points their full free evolution (RE3, at 2820.6 MHz).
-2. The AWG T1 cell. Expected: the |0> trace flat, the |1> trace decaying, `t1FitRobust`
-   reporting a T1 (it could not before: half the points had the traces swapped).
+2. The AWG T1 cell. Expected: the no-pulse trace (rows 1-2) brighter at short tau and
+   falling, the pi trace (rows 3-4) dimmer and rising, the two meeting at long tau (both may
+   also drift together, which the difference cancels). Not "|0> flat": after a dark wait the
+   ms=0 population relaxes toward the mixture too.
 3. Optionally `AWGExpRamsey` with `useSequenceWalk = false` at the same settings, to compare
    walk with classic, as `rabiWalkCompare` did for Rabi.
+
+**First lab run (2026-11-29).** The run script's new cells (section 10's json values).
+
+| Cell | Walk numbers | Fit |
+|---|---|---|
+| Ramsey (167 taus, 3000 passes, 2 averages) | 108 runs x 28 passes, 159-165 s per average; 0 retries | T2* 0.668 +- 0.044 us; detuning 1.694 MHz (the json frequency is not the central hyperfine line); A freed to 2.219 MHz; \|0>/\|1> amplitude -1.056 |
+| Echo, Hahn (60 taus, base 0.500339 us) | 26 runs x 77 passes, 101-103 s; 1 Pulse Streamer connect timeout, retried | T2 224 us (extrapolated: the sweep is 118 us); 13C revival period 49.2 us (B = 38.0 G) |
+| Echo, XY8 (94 taus, base 0.150247 us) | 40 runs x 50 passes, 244-266 s; 1 connect timeout and 1 digitizer timeout on the retry, both retried | stretched decay 36.5 us, p = 2.27; likely the 13C resonances XY8 picks up, not T2 |
+| T1 (12 taus, 3000 repeats, 6 averages, classic) | 769 s; AWG parked on step 1 afterwards | `t1FitRobust`: "no measurable decay" (see below) |
+
+*T1: the data are consistent with T1 of about 5-7 ms, the fit is not.* At 100 us the two traces
+differ by 0.9% (the Rabi contrast); by 6 ms by 0.3%; both also fall by about 1.5% together
+(a dark-time effect such as the NV charge state, common to both halves). The brighter trace
+falls more, as the no-pulse trace must (it moves by 2/3 of the contrast, the pi trace by 1/3
+the other way). `t1FitRobust` decides which trace is \|0> with `t1Contrast`'s rule "the trace
+that varies more is \|1>, \|0> is the flat control", which is backwards for this physics, so it
+labelled the traces the other way round and found no T1. The class's rows are as documented:
+`SCSTep?` = 1 after the run (no odd extra trigger), and on the data `signalParam.value(1)` =
+0.9944 > `signalParam2.value(1)` = 0.9855.
+
+*Ramsey, Echo and XY8 show |0> brighter at short tau too, and that is right.* Their \|1>
+projection ends with a pi/2 in phase with the first: two pi/2 in phase make a pi (Ramsey), and
+X90-Y180-X90 or X90-XY8-X90 also end in ms = -1 (Echo), so \|1> is dim while the coherence
+lasts, \|0> bright, and both meet at the mixture. Their fitters take the order from the class's
+fields, and the fitted amplitude ratios (-1.056, -0.978, -1.015) are the -1 that says so.
+
+**T1 fit fixed (2026-11-29, outside the AWG code).**
+
+| File | Change | Why |
+|---|---|---|
+| `t1Contrast.m` | \|0> is the trace brighter over the first quarter of the taus (> 3 sigma; otherwise the field order, signalParam = \|0>, and `confident` false). Was: the trace that varies less | the old rule is backwards: \|0> moves by 2/3 of the contrast, \|1> by 1/3 |
+| `t1FitRobust.m` | With both traces it fits \|0> - \|1> = C exp(-(tau/T1)^p) with the plateau fixed at zero; the mean of the two is fitted on its own (for the curves, and `commonChange` / `commonFromSpin` in the report). One trace: as before, its own plateau. The "flat \|0> control" (`flatnessSigma`) is gone | the difference relaxes to zero by physics and cancels whatever moves both halves (charge state, laser); the free plateau was what made short sweeps unreliable |
+| `testT1Fit.m` | synthetic data from the physics above, with a common drift; 11 checks, including lab-shaped data | the old data had a flat \|0>, so they tested the wrong model |
+
+Offline: `testT1Fit` 11/11 (lab-shaped data, T1 5500 us injected: 5159 +- 249 us back; a 1.5%
+common drift moves T1 by 0.3 sigma; the error bar now tracks the scatter at 0.8 T1 of reach,
+0.73x, where the free-plateau fit understated it 3x), `testT1Gate` and `testFitPlots` pass. A
+drift that multiplies both traces also scales their difference, so it does not cancel
+exactly: 5% of it moved T1 by 2.6%.
 
 ### Offline test bench (`Setup 7/tests/awg/`)
 

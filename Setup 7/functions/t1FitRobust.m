@@ -1,141 +1,69 @@
 function out = t1FitRobust(args)
-%T1FITROBUST Robust NV T1 fit: stretched exponential with the exponent fitted, and a second
-%component only if the data pays for it.
+%T1FITROBUST Robust NV T1 fit: the |0> - |1> difference, a stretched exponential decaying to
+%zero, with the exponent fitted and a second component only if the data pays for it.
 %
 %   out = t1FitRobust(struct('exp', t))
 %   out = t1FitRobust(struct('exp', t, 'model', 'double'))
-%   out = t1FitRobust(struct('t', tau, 'y', y, 'e', e))        % plain vectors
-%   out = t1FitRobust(struct('t', tau, 'y', Y, 'e', E))        % Y is 2xN: |0> and |1>
+%   out = t1FitRobust(struct('t', tau, 'y', Y, 'e', E))        % Y is 2xN: |0> then |1>
+%   out = t1FitRobust(struct('t', tau, 'y', y, 'e', e))        % one trace
 %
-% ONE STRUCT IN, ONE STRUCT OUT -- the fifth fitter on the convention shared with
-% ramseyFitRobust, rabiFitRobust, esrFitRobust and echoFitRobust. The data rides in the same
-% struct as the options and everything comes back in `out`, with out.ok saying whether to
-% believe it. Self-contained: no Curve Fitting Toolbox, no lab fitting helpers. The figure comes
-% from fitStyle so all five look the same.
+% One struct in, one struct out, as ramseyFitRobust, rabiFitRobust, esrFitRobust and
+% echoFitRobust; out.ok says whether to believe it. No toolboxes. The figure comes from fitStyle.
 %
 % ===================================================================
-% WHAT A T1 IS, AND WHY IT NEEDS ITS OWN FITTER
+% THE PHYSICS, AND THE MODEL
 % ===================================================================
 %
-% AWGExpT1 publishes TWO traces and they play different roles, which is not true of any of the
-% other four experiments. The |1> trace relaxes; the |0> trace is a CONTROL that should not move
-% at all. So the fit is not two views of one signal -- it is a signal and its null.
+% AWGExpT1 measures two projections after the laser has polarised the NVs into ms = 0 and a
+% dark wait tau: |0> (no pulse) and |1> (a pi pulse first, into ms = -1). In the dark both relax
+% toward the same thermal mixture of the three states. With p0(tau) the population of ms = 0 and
+% D(tau) the relaxation (D(0) = 1, D(inf) = 0):
 %
-%       y_0(t) = c_0 + a_0 * D(t)        a_0 should come back at ZERO
-%       y_1(t) = c_1 + a_1 * D(t)        a_1 is the contrast
+%       |0>:  p0 = 1/3 + 2/3 D        the brighter trace, FALLING by 2/3 of the contrast
+%       |1>:  p0 = 1/3 - 1/3 D        the dimmer trace, RISING by 1/3 of it
 %
-% with D(t) shared. That structure turns the control into a number: out.flatnessSigma is a_0
-% divided by its own error, and it should be under about 3. A |0> trace that decays as well means
-% something common-mode is moving -- laser power, tracking, charge state -- and the T1 from the
-% same fit is then measuring that too. No amount of care in the fitting fixes it, which is why
-% the fit reports it rather than absorbing it.
+% so neither trace is flat, and their difference is exactly
 %
-% (If only one trace is given, that control is simply unavailable. The fit still works; the
-% report says the control is missing, and it is worth knowing that it is.)
+%       |0> - |1>  =  C * D(tau)      decaying to ZERO
 %
-% ===================================================================
-% THE MODEL, AND WHY p IS FITTED
-% ===================================================================
+% with C the optical contrast between ms = 0 and ms = +-1. That difference is what is fitted:
+%   - its plateau is zero by physics and is not a free parameter, which removes the plateau-
+%     amplitude-T1 ridge that makes a free-plateau fit of a short sweep unreliable;
+%   - anything common to both halves cancels in it: the NV charge state changing in the dark,
+%     laser power, tracking. On this setup both traces fall together by about 1.5% over 6 ms.
+% The mean of the two traces is fitted separately (its own stretched exponential), only to draw
+% the traces and to report how much they move together (out.commonChange) and how much of that
+% spin relaxation alone explains (C/6 of the decay, out.commonFromSpin).
+%
+% With one trace only (doubleMeasurement off, or useProjection 'one' / 'zero') nothing can be
+% cancelled: that trace is fitted with its own plateau, and the report says so.
 %
 %       D(t) = exp(-(t/T1)^p)                                   'stretched'  (default)
 %       D(t) = w*exp(-t/T1fast) + (1-w)*exp(-t/T1slow)          'double'
 %
-% p is FITTED, bounds 0.3 to 3, not pinned at 1. A single exponential is what T1 relaxation is
-% for one two-level system with one bath, and p is how the data says otherwise:
+% p is fitted, bounds 0.3 to 3: p = 1 is one rate; p < 1 a distribution of rates (p = 0.5 the
+% classic spin-bath signature); p > 1 is hard to arrange for a T1 and wants explaining.
+% Rates add (1/T1 = sum of the channels' rates), so out.ratePerUs is the number to compare
+% between runs and the one t1GateTest's leak rate adds to. When p moves between runs, compare
+% out.coherenceArea = T1*gamma(1+1/p) rather than T1.
 %
-%   p = 1     one rate. The textbook case, and what a clean single NV should give.
-%   p < 1     a DISTRIBUTION of rates -- several relaxation channels, or one that fluctuates
-%             over the run. p = 0.5 is the classic signature of a spin bath with a spread of
-%             couplings. This is the common departure and it is worth knowing about, because a
-%             single exponential forced onto it returns a T1 that depends on where the sweep
-%             stopped.
-%   p > 1     relaxation that is SLOWER than exponential at short times, which for a T1 is
-%             hard to arrange physically. Suspect a common-mode drift, or a plateau the sweep
-%             never reached, before believing it.
+% THE SECOND COMPONENT (model 'auto') must beat the stretched fit on all of: the weighted SSR
+% drops by more than 9; the two constants differ by more than 2x; the fast weight is more than
+% 3 sigma from 0 and from 1. On a short noisy sweep a stretched p < 1 and two exponentials are
+% nearly the same curve, so being refused is the normal outcome.
 %
-% RATES, NOT TIMES, ARE WHAT ADD. Relaxation channels combine as 1/T1 = sum of rates, so when
-% comparing runs -- or asking what a gate leak cost -- the rate is the quantity to work in. The
-% report gives both, and out.ratePerUs is directly comparable with the leak rate t1GateTest
-% measures: that whole test exists because an open microwave switch adds to exactly this number.
-%
-% AND T1 ALONE IS NOT COMPARABLE ACROSS RUNS WHEN p HAS MOVED, for the same reason as in
-% echoFitRobust. out.coherenceArea = T1*gamma(1+1/p) is the shape-independent figure of merit;
-% compare that when p changes.
-%
-% ===================================================================
-% THE SECOND COMPONENT, AND WHY IT IS GUARDED
-% ===================================================================
-%
-% A stretched exponential with p < 1 and a sum of two exponentials describe the same physics --
-% more than one rate -- and on a sweep of twenty noisy points they are very nearly the same
-% curve. Which means a two-component fit will almost always improve the residual slightly, and
-% will almost always return two time constants with confident-looking error bars.
-%
-% So with model = 'auto' the stretched fit is the null and the double has to beat it on all
-% three of:
-%
-%   1. the weighted SSR drops by more than 9 -- 3 sigma for the one extra parameter (double has
-%      three nonlinear parameters against stretched's two);
-%   2. the two time constants differ by more than a factor of 2. Closer than that and they are
-%      not two components, they are one component and a fitting artefact;
-%   3. the fast component's weight w is more than 3 sigma from zero AND more than 3 sigma from
-%      one. Either bound means the second component is not there.
-%
-% All three are reported pass or fail, so a refused second component is visible. The default is
-% 'stretched' rather than 'auto', because a two-component T1 is a claim worth making
-% deliberately.
-%
-% ===================================================================
-% THE LONG END IS WHERE A T1 FIT GOES WRONG
-% ===================================================================
-%
-% Not the short end. A T1 sweep that stops before the plateau leaves the baseline c_i and the
-% amplitude a_i free to trade against T1 along a ridge, and the fit will pick a point on that
-% ridge and quote an error bar for it. The symptoms are a T1 comparable to or larger than the
-% sweep and an error bar that looks fine.
-%
-% Two numbers are reported for it. out.spanOverT1 is how many T1s the sweep covers -- under
-% about 2 and the plateau is an extrapolation. out.plateauSigma is how far the LAST quarter of the
-% POINTS sits from the fitted plateau, in sigma of that mean.
-%
-% AND THE ERROR BAR DOES NOT KNOW. This is the part worth stating precisely, because the obvious
-% assumption is wrong in a way that makes a truncated T1 look better than it is. Measured in
-% testT1Fit's t4 over ten noise realisations of a 2500 us T1:
-%
-%       reach       median T1    quoted error    actual scatter    ratio
-%       0.8 T1        2399           561              1635          2.9
-%       1.6 T1        2473           378               294          0.8
-%       3.6 T1        2465           107                75          0.7
-%       8.0 T1        2517            71                56          0.8
-%
-% The fitted VALUE is barely biased even at 0.8 T1 -- 4% low. What fails is the uncertainty: the
-% quoted error understates the real scatter by about three times, because the likelihood has a
-% long ridge along which the plateau, the amplitude and T1 trade, and an unlucky draw lands far
-% along that ridge while still reporting the local curvature it happens to sit in. Past about
-% 1.6 T1 of reach the quoted error tracks the scatter properly.
-%
-% So spanOverT1 is the number to act on, and it is warned about separately for exactly this
-% reason. A T1 with a 20% error bar on a sweep reaching 0.8 T1 is not a 20% measurement.
-%
-% ===================================================================
-% ROBUSTNESS
-% ===================================================================
-%
-% Tukey bisquare re-weighting (IRLS, 4.685 sigma), same as the other four. On a T1 the points
-% that need it are the ones the classic path dilutes toward no contrast, and on this experiment
-% they are especially hard to see by eye: a diluted point sits at the PLATEAU, which is where
-% half the sweep already is, so it hides in the flat part instead of standing out. The report
-% names how many were down-weighted and at which tau.
+% ROBUSTNESS. Tukey bisquare re-weighting (IRLS, 4.685 sigma, up to three passes) on the fitted
+% trace; the report names the down-weighted taus.
 %
 % ===================================================================
 % OPTIONS  (defaults in brackets)
 % ===================================================================
 %
 %   exp []                  an AWGExpT1, or
-%   t, y, e []              vectors; y may be 1xN or 2xN
+%   t, y, e []              vectors; y may be 2xN (|0>, |1>) or 1xN
 %   model ['stretched']     'stretched' | 'double' | 'auto'
 %   pFixed []               fix the stretch exponent (1 for a plain exponential)
-%   useProjection ['both']  'both' | 'one' | 'zero'
+%   useProjection ['both']  'both' (fit |0> - |1>) | 'one' (|1> alone) | 'zero' (|0> alone)
 %   robust [true]           Tukey bisquare re-weighting
 %   tMin [], tMax []        window in tau
 %   nGridT1 [30]            T1 grid points
@@ -146,20 +74,22 @@ function out = t1FitRobust(args)
 % OUT
 % ===================================================================
 %
-%   ok, why                 did it work, and if not why
+%   ok, why, measured       did it work; is there a decay at all
 %   T1, T1Err               microseconds
-%   ratePerUs, rateErr      1/T1. THE additive quantity -- comparable with t1GateTest's r
+%   ratePerUs, rateErr      1/T1
 %   p, pErr, pMeaning       stretch exponent and what it implies
-%   coherenceArea           T1*gamma(1+1/p), the shape-independent figure of merit
-%   contrast, contrastErr   |a| over the plateau, for the |1> trace
-%   flatnessSigma           a(|0>) over its error. THE CONTROL. Should be under 3.
+%   coherenceArea           T1*gamma(1+1/p)
+%   contrast, contrastErr   C over the traces' level (two traces), or |a|/plateau (one)
+%   joint                   true when |0> - |1> was fitted
+%   common                  the mean's fit (P, plateau, amp), two traces only
+%   commonChange            how much the mean falls over the sweep, fraction of its level
+%   commonFromSpin          the part of that spin relaxation explains (C/6 of the decay)
 %   doubleUsed, T1fast, T1slow, weight, doubleTest
 %   spanOverT1, plateauSigma, decayErrorBars
-%   residAutocorr, chi2Reduced, r2, r2Ceiling, r2Kept, r2CeilingKept
-%   plateau, amp                per projection
-%   t, y, e, model, resid, weights, nDown, downIdx, downT, traces, labels
-%   gateOpenUs              the gate dose the run was taken at, if the object carried it
-%   coeffError              [T1Err, contrastErr, pErr]
+%   residAutocorr, chi2Reduced, r2, r2Ceiling, r2Kept, r2CeilingKept   (of the fitted trace)
+%   t, y, e, model, resid   per projection (rows |0>, |1>)
+%   fit                     the fitted trace: y, e, model, resid
+%   nDown, downIdx, downT, traces, labels, gateOpenUs, coeffError [T1Err, contrastErr, pErr]
 
     DEFAULTS = struct('exp', [], 't', [], 'y', [], 'e', [], ...
         'model', 'stretched', 'pFixed', [], 'useProjection', 'both', 'robust', true, ...
@@ -209,7 +139,7 @@ function out = t1FitRobust(args)
     if isempty(E) || all(~isfinite(E(:))); E = ones(size(Y)); end
     if ~isequal(size(E), size(Y)); E = repmat(median(E(isfinite(E) & E>0)), size(Y)); end
 
-    [Y, E, labels, ctlRow] = pickProjections(Y, E, opts.useProjection);
+    [Y, E, labels] = pickProjections(Y, E, opts.useProjection);
 
     tMin = opts.tMin; if isempty(tMin); tMin = 0; end
     tMax = opts.tMax; if isempty(tMax); tMax = Inf; end
@@ -226,31 +156,41 @@ function out = t1FitRobust(args)
     span = max(t) - min(t);
 
     % ================================================================
-    % THE FIT
+    % THE FITTED TRACE: |0> - |1> (plateau zero), or the one trace given
     % ================================================================
-    fitP = isempty(opts.pFixed); pFix = opts.pFixed;
-    w0 = 1 ./ E.^2;
+    joint = nT == 2;
+    if joint
+        Yf = Y(1,:) - Y(2,:);
+        Ef = sqrt(E(1,:).^2 + E(2,:).^2);
+        zeroPlateau = '0';
+    else
+        Yf = Y; Ef = E; zeroPlateau = '';
+    end
+    kindS = ['stretched' zeroPlateau];
+    kindD = ['double' zeroPlateau];
 
-    S = fitStretched(t, Y, w0, span, opts, fitP, pFix);
-    P = S.P; kind = 'stretched';
+    fitP = isempty(opts.pFixed); pFix = opts.pFixed;
+    w0 = 1 ./ Ef.^2;
+
+    S = fitStretched(t, Yf, w0, span, opts, fitP, pFix, kindS);
+    P = S.P; kind = kindS;
     test = struct('tried', false, 'dSSR', NaN, 'threshold', 9, 'ratio', NaN, ...
                   'wSigma', NaN, 'failed', '', 'accepted', false);
 
     % ---- the second component, on PLAIN weights ---------------------------
-    % Before any robust re-weighting, for the same reason echoFitRobust compares its comb on
-    % plain weights: Tukey weights derived from one of two competing models delete the points
-    % that distinguish them, and the null hypothesis should not get to choose the data.
+    % Before any robust re-weighting: Tukey weights derived from one of two competing models
+    % delete the points that distinguish them.
     if ~strcmp(opts.model, 'stretched')
         test.tried = true;
-        [~, ~, ssrS] = chiOf(P, t, Y, w0, 'stretched');
-        Dbl = fitDouble(t, Y, w0, span, opts, P);
+        [~, ~, ssrS] = chiOf(P, t, Yf, w0, kindS);
+        Dbl = fitDouble(t, Yf, w0, span, P, kindD);
         if isempty(Dbl)
             test.failed = 'no two-component fit converged on this span';
         else
-            [~, linD, ssrD] = chiOf(Dbl.P, t, Y, w0, 'double');
+            [~, linD, ssrD] = chiOf(Dbl.P, t, Yf, w0, kindD);
             test.dSSR = ssrS - ssrD;
             test.ratio = max(Dbl.P(1), Dbl.P(2)) / max(min(Dbl.P(1), Dbl.P(2)), eps);
-            [errD, ~] = paramErrors(Dbl.P, linD, t, Y, w0, 'double', true, 1);
+            [errD, ~] = paramErrors(Dbl.P, linD, t, Yf, w0, kindD, true, 1);
             test.wSigma = min(abs(Dbl.P(3)), abs(1 - Dbl.P(3))) / max(errD.w, eps);
             fails = {};
             if ~(test.dSSR > test.threshold)
@@ -270,7 +210,7 @@ function out = t1FitRobust(args)
                                         'the two components is not there'], test.wSigma);
             end
             if isempty(fails) || strcmp(opts.model, 'double')
-                P = Dbl.P; kind = 'double'; test.accepted = true;
+                P = Dbl.P; kind = kindD; test.accepted = true;
                 if ~isempty(fails)
                     test.failed = ['FORCED by model = ''double'' despite: ' strjoin(fails, '; ')];
                 end
@@ -280,38 +220,25 @@ function out = t1FitRobust(args)
         end
     end
 
-    % ---- robust re-weighting, ITERATED, on the model that was chosen -------
-    % Three IRLS passes rather than one, and the reason is worth writing down because one pass
-    % looked fine until it was inspected.
-    %
-    % The weights come from the residuals of the CURRENT fit, and with a single pass that is the
-    % unweighted fit -- which is the one the outlier has already distorted. On a 24-point log
-    % sweep with one point diluted to no contrast, that first fit is pulled hard enough that the
-    % whole short-tau end sits more than 3.3 sigma out, so ten points get flagged instead of one.
-    % The refit was fine (chi2 0.90, R^2 0.999 on the kept points) but the REPORT said ten points
-    % were down-weighted, which reads as a broken run.
-    %
-    % Iterating fixes it: after the first refit the model is right, the residuals are honest, and
-    % the second pass flags the one point that is actually bad. Three passes is the standard
-    % number for a bisquare and it converges well before that here.
+    % ---- robust re-weighting, iterated, on the model that was chosen -------
+    % Up to three passes: the first pass's weights come from the fit the outlier distorted, so
+    % they flag too many points; after one refit the residuals are honest.
     w = w0; nDown = 0; downIdx = [];
     if opts.robust
         for pass = 1:3
-            [~, lin] = chiOf(P, t, Y, w, kind);
-            R = (Y - modelOf(P, t, lin, kind)) ./ E;
+            [~, lin] = chiOf(P, t, Yf, w, kind);
+            R = (Yf - modelOf(P, t, lin, kind)) ./ Ef;
             s = 1.4826 * median(abs(R(:) - median(R(:))));
             if ~(s > 0); break; end
             u = R / (4.685 * s);
             bw = (abs(u) < 1) .* (1 - u.^2).^2;
-            % bw < 0.25 is |residual| > 3.31 sigma. The WEIGHTING tapers smoothly from zero
-            % either way; this number only decides what gets NAMED an outlier and ringed.
-            newIdx = find(any(bw < 0.25, 1));
+            newIdx = find(any(bw < 0.25, 1));       % |residual| > 3.31 sigma: named and ringed
             w = w0 .* max(bw, 1e-3);
-            if strcmp(kind, 'stretched')
-                S = fitStretched(t, Y, w, span, opts, fitP, pFix);
+            if startsWith(kind, 'stretched')
+                S = fitStretched(t, Yf, w, span, opts, fitP, pFix, kind);
                 P = S.P;
             else
-                P = nelderMead(@(Q) chiOf(Q, t, Y, w, 'double'), P, boundsFor('double', span, fitP, pFix));
+                P = nelderMead(@(Q) chiOf(Q, t, Yf, w, kind), P, boundsFor(kind, span, fitP, pFix));
             end
             converged = isequal(newIdx, downIdx);
             downIdx = newIdx; nDown = numel(downIdx);
@@ -319,124 +246,105 @@ function out = t1FitRobust(args)
         end
     end
 
-    [chi2, lin] = chiOf(P, t, Y, w, kind);
-    M = modelOf(P, t, lin, kind);
-    resid = Y - M;
+    [chi2, lin] = chiOf(P, t, Yf, w, kind);
+    Mf = modelOf(P, t, lin, kind);
+    residF = Yf - Mf;
 
     % ================================================================
     % PARAMETERS
     % ================================================================
     o = struct();
-    o.kind = kind; o.doubleUsed = strcmp(kind, 'double'); o.doubleTest = test;
+    o.kind = kind; o.doubleUsed = startsWith(kind, 'double'); o.doubleTest = test;
+    o.joint = joint; o.fitLin = lin;
     o.T1fast = NaN; o.T1slow = NaN; o.weight = NaN;
     if o.doubleUsed
         Tf = min(P(1), P(2)); Ts = max(P(1), P(2));
         wf = P(3); if P(1) > P(2); wf = 1 - P(3); end
         o.T1fast = Tf; o.T1slow = Ts; o.weight = wf;
-        % The reported T1 for a two-component decay is the AMPLITUDE-WEIGHTED mean lifetime,
-        % which is the integral of D and therefore the only single number that reproduces the
-        % total area. Quoting the slow constant alone is the usual shortcut and it overstates
-        % the coherence by however much weight sits in the fast one.
+        % The amplitude-weighted mean lifetime: the integral of D, the one number that
+        % reproduces the total area.
         o.T1 = wf*Tf + (1-wf)*Ts;
         o.p = 1;
     else
         o.T1 = P(1); o.p = P(2);
     end
-    o.plateau = zeros(1, nT); o.amp = zeros(1, nT);
-    for i = 1:nT
-        o.plateau(i) = lin(i, 1);
-        o.amp(i)     = lin(i, 2);
-    end
-    % The |1> trace is the one that moves. With both projections present that is the second row
-    % once pickProjections has ordered them; with one, it is the only row.
-    sigRow = nT; if nT == 1; sigRow = 1; end
-    o.contrast = abs(o.amp(sigRow)) / max(abs(o.plateau(sigRow)), eps);
 
-    [err, cov] = paramErrors(P, lin, t, Y, w, kind, fitP, chi2);
+    [err, cov] = paramErrors(P, lin, t, Yf, w, kind, fitP, chi2);
     B = boundsFor(kind, span, fitP, pFix);
-    o.T1Err = pickErr(err.T1, profileError(1, P, t, Y, w, kind, B), 20*span);
+    o.T1Err = pickErr(err.T1, profileError(1, P, t, Yf, w, kind, B), 20*span);
     o.pErr  = NaN;
     if ~o.doubleUsed && fitP
-        o.pErr = pickErr(err.p, profileError(2, P, t, Y, w, kind, B), 3);
+        o.pErr = pickErr(err.p, profileError(2, P, t, Yf, w, kind, B), 3);
     end
-    o.contrastErr = err.contrast;
     o.cov = cov;
 
-    % RATES. 1/T1 is what adds when relaxation channels combine, so it is the quantity to
-    % compare between runs and the one t1GateTest's leak rate is measured in.
+    % ---- the two traces: their mean, and each one ----------------------------
+    o.common = []; o.commonChange = NaN; o.commonFromSpin = NaN;
+    if joint
+        m = (Y(1,:) + Y(2,:)) / 2;
+        wm = 4 ./ Ef.^2;
+        Sm = fitStretched(t, m, wm, span, opts, true, [], 'stretched');
+        [~, linM] = chiOf(Sm.P, t, m, wm, 'stretched');
+        o.common = struct('P', Sm.P, 'plateau', linM(1), 'amp', linM(2));
+        level = linM(1);
+        mFit = commonAt(o.common, t);
+        M = [mFit + Mf/2; mFit - Mf/2];
+        o.contrast = lin(1) / max(abs(level), eps);
+        o.contrastErr = err.amp / max(abs(level), eps);
+        [~, iFirst] = min(t); [~, iLast] = max(t);
+        o.commonChange = (mFit(iFirst) - mFit(iLast)) / max(abs(level), eps);
+        o.commonFromSpin = (Mf(iFirst) - Mf(iLast)) / 6 / max(abs(level), eps);
+    else
+        M = Mf;
+        o.contrast = abs(lin(2)) / max(abs(lin(1)), eps);
+        o.contrastErr = err.contrast;
+    end
+
+    % RATES add when relaxation channels combine.
     o.ratePerUs = 1/max(o.T1, eps);
     o.rateErr   = o.T1Err / max(o.T1^2, eps);
     o.coherenceArea = o.T1 * gamma(1 + 1/max(o.p, 0.05));
     o.pMeaning = pMeaningOf(o.p, o.pErr, fitP, o.doubleUsed);
 
-    % ---- THE CONTROL: is the |0> trace flat -------------------------------
-    o.flatnessSigma = NaN; o.controlPresent = false; o.controlTestable = false;
-    if nT == 2 && ~isempty(ctlRow)
-        o.controlPresent = true;
-        ampErr = err.ampPerTrace(ctlRow);
-        % GUARD THE DIVISION. max(NaN, eps) returns eps -- max ignores NaN -- so a
-        % non-computable amplitude error turned this into abs(amp)/2.2e-16 and printed a
-        % flatness of 1.07e17 sigma, with "*** THE CONTROL IS MOVING ***" under it. On a run
-        % whose fit was degenerate in every direction. That is the worst kind of wrong: a
-        % fabricated alarm on data that could not support any statement at all, and it looked
-        % like the most confident line in the report.
-        %
-        % An amplitude error that is not computable is itself the finding -- it means the fit
-        % has no curvature in that direction -- so the control is reported as NOT TESTABLE
-        % rather than as passing or failing.
-        if isfinite(ampErr) && ampErr > 0
-            o.flatnessSigma = abs(o.amp(ctlRow)) / ampErr;
-            o.controlTestable = true;
-        end
-    end
-
     % ---- did the sweep reach the plateau ---------------------------------
     o.spanOverT1 = span / max(o.T1, eps);
-    % The last quarter of the POINTS, not of the range. A T1 sweep is log-spaced over two or
-    % three decades, so the last quarter of the range holds one or two points and the check
-    % silently never ran -- which is worse than a wrong answer, because nothing was printed.
+    % The last quarter of the POINTS (a log sweep puts one or two in the last quarter of the
+    % range). Two traces: does |0> - |1> sit at zero there, as both relax to one mixture?
     nLate = max(3, ceil(n/4));
     late = false(1, n); late(max(1, n-nLate+1):n) = true;
     o.plateauSigma = NaN;
     if sum(late) >= 3
-        r1 = resid(sigRow, late); e1 = E(sigRow, late);
+        r1 = residF(late); e1 = Ef(late);
         wv = 1./e1.^2;
         mu = sum(wv.*r1)/sum(wv);
         o.plateauSigma = mu / max(sqrt(1/sum(wv)), eps);
     end
-    o.decayErrorBars = (max(M(sigRow,:)) - min(M(sigRow,:))) / max(median(E(sigRow,:)), eps);
+    o.decayErrorBars = (max(Mf) - min(Mf)) / max(median(Ef), eps);
 
+    % ---- quality of the fitted trace ---------------------------------------
     o.chi2Reduced = chi2;
-    yAll = Y(:); eAll = E(:); rAll = resid(:);
-    o.r2 = 1 - sum(rAll.^2)/max(sum((yAll - mean(yAll)).^2), eps);
-    o.r2Ceiling = 1 - sum(eAll.^2)/max(sum((yAll - mean(yAll)).^2), eps);
+    o.r2 = 1 - sum(residF.^2)/max(sum((Yf - mean(Yf)).^2), eps);
+    o.r2Ceiling = 1 - sum(Ef.^2)/max(sum((Yf - mean(Yf)).^2), eps);
     o.r2Kept = o.r2; o.r2CeilingKept = o.r2Ceiling;
     if nDown > 0
-        m = true(1, n); m(downIdx) = false;
-        rk = resid(:, m); yk = Y(:, m); ek = E(:, m);
-        o.r2Kept = 1 - sum(rk(:).^2)/max(sum((yk(:) - mean(yk(:))).^2), eps);
-        o.r2CeilingKept = 1 - sum(ek(:).^2)/max(sum((yk(:) - mean(yk(:))).^2), eps);
+        k = true(1, n); k(downIdx) = false;
+        o.r2Kept = 1 - sum(residF(k).^2)/max(sum((Yf(k) - mean(Yf(k))).^2), eps);
+        o.r2CeilingKept = 1 - sum(Ef(k).^2)/max(sum((Yf(k) - mean(Yf(k))).^2), eps);
     end
-    o.residAutocorr = lag1(resid ./ max(E, eps));
+    o.residAutocorr = lag1(residF ./ max(Ef, eps));
 
-    % IS THERE A MEASUREMENT HERE AT ALL. Three independent ways for the answer to be no, and
-    % any one of them is enough: the fitted decay does not clear the noise, the contrast is not
-    % separable from zero, or T1 has no computable error bar. When this is false the report and
-    % the figure LEAD with it, because the first version led with "T1 = 9.798e+04 +/- NaN us"
-    % on a run that measured nothing -- putting the least trustworthy number on the page in the
-    % largest type.
+    % IS THERE A MEASUREMENT AT ALL: the decay clears the noise, T1 has an error bar, and the
+    % contrast is separable from zero. When not, the report and the figure lead with that.
     o.measured = o.decayErrorBars >= 5 && isfinite(o.T1Err) && ...
-                 isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast;
-    % And the single most informative statement about a run like that, which a negative R^2 says
-    % only obliquely: sum(sterr^2) exceeding the total variance of the data means the quoted
-    % error bars are BIGGER than everything that happens in the trace.
+                 isfinite(o.contrastErr) && o.contrastErr < 0.5*abs(o.contrast);
     o.errorBarsExceedSpread = o.r2Ceiling < 0;
 
-    o.t = t; o.y = Y; o.e = E; o.model = M; o.resid = resid;
+    o.t = t; o.y = Y; o.e = E; o.model = M; o.resid = Y - M;
+    o.fit = struct('y', Yf, 'e', Ef, 'model', Mf, 'resid', residF);
     o.weights = w; o.nDown = nDown; o.downIdx = downIdx; o.downT = t(downIdx);
-    o.labels = {labels{:}};                                              %#ok<CCAT1>
+    o.labels = labels;
     o.traces = nT; o.spanUs = span; o.tMin = tMin; o.tMax = tMax; o.nDropped = nDrop;
-    o.ctlRow = ctlRow; o.sigRow = sigRow; o.gateOpenUs = gateOpenUs;
+    o.gateOpenUs = gateOpenUs;
     o.pFitted = fitP && ~o.doubleUsed;
     o.ok = true; o.why = '';
     o.coeffError = [o.T1Err, o.contrastErr, o.pErr];
@@ -455,17 +363,30 @@ function out = t1FitRobust(args)
 end
 
 function M = t1CurveAt(o, tt)
-% The fitted model at any tau, one row per projection -- what drawIt draws.
-    M = modelOf(paramVec(o), reshape(tt, 1, []), [o.plateau(:), o.amp(:)], o.kind);
+% The fitted curves at any tau, one row per projection: with two traces |0> = mean + d/2 and
+% |1> = mean - d/2, d the fitted |0> - |1>.
+    tt = reshape(tt, 1, []);
+    d = modelOf(paramVec(o), tt, o.fitLin, o.kind);
+    if o.joint
+        m = commonAt(o.common, tt);
+        M = [m + d/2; m - d/2];
+    else
+        M = d;
+    end
+end
+
+function m = commonAt(c, tt)
+    m = c.plateau + c.amp * decayOf(c.P, tt, 'stretched');
 end
 
 % ======================================================================
 % MODEL
 % ======================================================================
+% kind: 'stretched' or 'double'; a trailing '0' fixes the plateau at zero (the |0> - |1> fit).
 
 function D = decayOf(P, t, kind)
     tt = max(t, 0);
-    if strcmp(kind, 'double')
+    if startsWith(kind, 'double')
         Ta = max(P(1), eps); Tb = max(P(2), eps); wf = min(max(P(3), 0), 1);
         D = wf*exp(-tt/Ta) + (1-wf)*exp(-tt/Tb);
     else
@@ -474,18 +395,20 @@ function D = decayOf(P, t, kind)
 end
 
 function X = designAt(P, t, kind)
-% [1, D]. The plateau and the amplitude are linear in the model, so they are solved exactly at
-% every step of the search rather than being given a starting guess -- which is what stops the
-% amplitude and the baseline settling into one of the many pairs that describe a truncated decay
-% equally well.
+% [1, D], or [D] with the plateau fixed at zero. The linear parameters are solved exactly at
+% every step of the search.
     D = decayOf(P, t, kind);
-    X = [ones(numel(t),1), D(:)];
+    if endsWith(kind, '0')
+        X = D(:);
+    else
+        X = [ones(numel(t),1), D(:)];
+    end
 end
 
 function [chi2, lin, ssr] = chiOf(P, t, Y, w, kind)
     X = designAt(P, t, kind);
     nT = size(Y, 1);
-    lin = zeros(nT, 2); s = 0; ndof = 0;
+    lin = zeros(nT, size(X, 2)); s = 0; ndof = 0;
     for i = 1:nT
         wi = w(i,:)';
         [th, nUsed] = wls(X, Y(i,:)', wi);
@@ -525,7 +448,7 @@ function s = pMeaningOf(p, pErr, fitP, isDouble)
         s = 'held fixed -- an assumption, not a measurement'; return
     end
     if p < 0.35;  s = 'ON ITS LOWER BOUND -- a very wide spread of rates, or the model is wrong'; return; end
-    if p > 2.95;  s = 'ON ITS UPPER BOUND -- for a T1 that is hard to arrange physically; suspect a common-mode drift'; return; end
+    if p > 2.95;  s = 'ON ITS UPPER BOUND -- hard to arrange for a T1; check the pi pulse and the sweep'; return; end
     if ~isfinite(pErr) || pErr <= 0
         s = 'no usable error bar, so it is not distinguishable from anything'; return
     end
@@ -542,28 +465,26 @@ end
 % SEARCH
 % ======================================================================
 
-function S = fitStretched(t, Y, w, span, opts, fitP, pFix)
-% Grid then polish over (T1, p). The T1 grid is LOG spaced across two and a half decades around
-% the span, because T1 is a scale and a linear grid spends nearly all its points at the long end
-% where the model barely changes.
+function S = fitStretched(t, Y, w, span, opts, fitP, pFix, kind)
+% Grid then polish over (T1, p). The T1 grid is log spaced across two and a half decades around
+% the span: T1 is a scale.
     T1Grid = logspace(log10(0.03*span), log10(10*span), max(opts.nGridT1, 10));
     if fitP; pGrid = [0.4 0.6 0.8 1 1.3 1.7 2.2]; else; pGrid = pFix; end
     best = struct('chi2', Inf, 'P', [T1Grid(1), pGrid(1)]);
     for ip = 1:numel(pGrid)
         for it = 1:numel(T1Grid)
-            c = chiOf([T1Grid(it), pGrid(ip)], t, Y, w, 'stretched');
+            c = chiOf([T1Grid(it), pGrid(ip)], t, Y, w, kind);
             if c < best.chi2; best.chi2 = c; best.P = [T1Grid(it), pGrid(ip)]; end
         end
     end
-    B = boundsFor('stretched', span, fitP, pFix);
-    S = struct('P', nelderMead(@(Q) chiOf(Q, t, Y, w, 'stretched'), best.P, B), 'grid', best);
+    B = boundsFor(kind, span, fitP, pFix);
+    S = struct('P', nelderMead(@(Q) chiOf(Q, t, Y, w, kind), best.P, B), 'grid', best);
 end
 
-function D = fitDouble(t, Y, w, span, opts, P0)
-% Two time constants and a weight. Seeded from a COARSE two-dimensional grid over the pair,
-% restricted to Ta < Tb, plus three weights -- rather than from the stretched fit, because the
-% stretched T1 sits between the two constants it is standing in for and starting both there is
-% the one place Nelder-Mead reliably collapses them onto each other.
+function D = fitDouble(t, Y, w, span, P0, kind) %#ok<INUSL>
+% Two time constants and a weight, seeded from a coarse grid over the pair (Ta < Tb) and three
+% weights rather than from the stretched fit: starting both constants at the stretched T1 is
+% where Nelder-Mead collapses them onto each other.
     D = [];
     g = logspace(log10(0.03*span), log10(10*span), 12);
     wGrid = [0.25 0.5 0.75];
@@ -572,18 +493,18 @@ function D = fitDouble(t, Y, w, span, opts, P0)
         for ib = ia+1:numel(g)
             for iw = 1:numel(wGrid)
                 Q = [g(ia), g(ib), wGrid(iw)];
-                c = chiOf(Q, t, Y, w, 'double');
+                c = chiOf(Q, t, Y, w, kind);
                 if c < best.chi2; best.chi2 = c; best.P = Q; end
             end
         end
     end
     if isempty(best.P); return; end
-    B = boundsFor('double', span, true, []);
-    D = struct('P', nelderMead(@(Q) chiOf(Q, t, Y, w, 'double'), best.P, B), 'grid', best);
+    B = boundsFor(kind, span, true, []);
+    D = struct('P', nelderMead(@(Q) chiOf(Q, t, Y, w, kind), best.P, B), 'grid', best);
 end
 
 function B = boundsFor(kind, span, fitP, pFix)
-    if strcmp(kind, 'double')
+    if startsWith(kind, 'double')
         B = [0.01*span, 20*span; 0.01*span, 20*span; 0.01, 0.99];
     else
         B = [0.01*span, 20*span; 0.3, 3];
@@ -666,17 +587,13 @@ end
 % ======================================================================
 
 function [err, C] = paramErrors(P, lin, t, Y, w, kind, fitP, chi2)
-% Numerical Jacobian over the nonlinear parameters AND every linear one, then C = inv(J'WJ),
-% Birge scaled where the reduced chi2 exceeds 1.
-%
-% The linear block has to be in there. On a T1 the correlation between T1, the amplitude and the
-% plateau is not a nuisance, it is the dominant feature of the likelihood -- a smaller amplitude
-% with a longer T1 describes a truncated decay almost as well -- so an error bar computed over
-% the nonlinear parameters alone comes out far too small. That is the shape of mistake that makes
-% a fit look better than it is.
-    err = struct('T1', NaN, 'p', NaN, 'w', NaN, 'contrast', NaN, 'ampPerTrace', []);
+% Numerical Jacobian over the nonlinear parameters AND the linear ones, then C = inv(J'WJ),
+% Birge scaled where the reduced chi2 exceeds 1. The linear block has to be in: T1 trades
+% against the amplitude (and the plateau, when it is free), and an error bar over the nonlinear
+% parameters alone comes out too small.
+    err = struct('T1', NaN, 'p', NaN, 'w', NaN, 'contrast', NaN, 'amp', NaN);
     C = [];
-    nT = size(Y,1); nP = numel(P); nLin = 2;
+    nT = size(Y,1); nP = numel(P); nLin = size(lin, 2);
     theta = [P(:); reshape(lin', [], 1)];
     nTot = numel(theta);
     f = @(th) flatModel(th, nP, nT, nLin, t, kind);
@@ -690,9 +607,8 @@ function [err, C] = paramErrors(P, lin, t, Y, w, kind, fitP, chi2)
     wv = reshape(w', [], 1);
     sc = sqrt(sum((J.^2) .* wv, 1));
     good = sc > 1e-9*max(sc);
-    % A FIXED p is not a free direction. Leaving it in would hand its variance to T1, which is
-    % the wrong sign of error: fixing a parameter must make the others' bars smaller.
-    if strcmp(kind, 'stretched') && ~fitP && nP >= 2; good(2) = false; end
+    % A FIXED p is not a free direction; leaving it in would hand its variance to T1.
+    if startsWith(kind, 'stretched') && ~fitP && nP >= 2; good(2) = false; end
     s = nan(nTot, 1);
     if any(good)
         Jk = J(:, good);
@@ -703,9 +619,8 @@ function [err, C] = paramErrors(P, lin, t, Y, w, kind, fitP, chi2)
             s(good) = sqrt(abs(diag(Ck)));
         end
     end
-    if strcmp(kind, 'double')
-        % The reported T1 is the amplitude-weighted mean w*Ta + (1-w)*Tb, so its error has to be
-        % propagated through that rather than taken from either constant.
+    if startsWith(kind, 'double')
+        % The reported T1 is the amplitude-weighted mean w*Ta + (1-w)*Tb: propagate through it.
         if ~isempty(C)
             g = zeros(1, nTot);
             g(1) = P(3); g(2) = 1 - P(3); g(3) = P(1) - P(2);
@@ -717,19 +632,18 @@ function [err, C] = paramErrors(P, lin, t, Y, w, kind, fitP, chi2)
         err.T1 = s(1);
         if fitP; err.p = s(2); end
     end
-    err.ampPerTrace = nan(1, nT);
-    for i = 1:nT
-        err.ampPerTrace(i) = s(nP + nLin*(i-1) + 2);
-    end
-    % contrast = |a|/|c0| for the signal trace, which is the LAST one.
-    i0 = nP + nLin*(nT-1);
-    c0 = lin(nT,1); a = lin(nT,2);
-    if abs(c0) > 0 && ~isempty(C)
-        g = zeros(1, nTot);
-        g(i0+1) = -abs(a)*sign(c0)/c0^2;
-        g(i0+2) =  sign(a)/abs(c0);
-        Cg = C; Cg(~isfinite(Cg)) = 0;
-        err.contrast = sqrt(abs(g * Cg * g'));
+    i0 = nP + nLin*(nT-1);                  % the last trace's linear block
+    err.amp = s(i0 + nLin);
+    if nLin == 2
+        % contrast = |a|/|c0|
+        c0 = lin(nT,1); a = lin(nT,2);
+        if abs(c0) > 0 && ~isempty(C)
+            g = zeros(1, nTot);
+            g(i0+1) = -abs(a)*sign(c0)/c0^2;
+            g(i0+2) =  sign(a)/abs(c0);
+            Cg = C; Cg(~isfinite(Cg)) = 0;
+            err.contrast = sqrt(abs(g * Cg * g'));
+        end
     end
 end
 
@@ -799,19 +713,14 @@ end
 % DATA
 % ======================================================================
 
-function [t, Y, E, info] = pullT1(Exp, opts)
-%PULLT1 Get tau and both traces out of an AWGExpT1, in a fixed order: |0> first, |1> second.
+function [t, Y, E, info] = pullT1(Exp, opts) %#ok<INUSD>
+%PULLT1 tau and both traces out of an AWGExpT1, in a fixed order: |0> first, |1> second.
 %
-% THE ORDER IS DECIDED BY t1Contrast, not by the field names. AWGExpT1's projection labels were
-% the wrong way round until they were fixed, and this fitter has to give the same answer on data
-% taken before the fix as after it. Reading the roles off signalParam and signalParam2 would put
-% the flat control where the decay belongs, and the fit would then report the control's noise as
-% a T1 with an error bar.
+% The order is decided by t1Contrast from the data (|0> is brighter at short tau), so data saved
+% with the halves or the labels the other way round fit the same.
 %
-% Deliberately NOT extract1Ddata: that applies three successive cuts across averages at 5, then
-% 3, then ONE standard deviation, and a one-sigma cut discards about a third of perfectly good
-% Gaussian data after two harsher passes have already shrunk the spread it measures against. All
-% four of the other robust fits refuse it and so does this.
+% Not extract1Ddata: its successive cuts across averages (5, 3, then 1 sigma) discard good data
+% and shrink every error bar downstream.
     info = struct('nAvg', NaN, 'repeats', NaN, 'usedScatter', false, 'flipped', false, ...
                   'gateOpenUs', NaN, 'mwGateMode', '', 'confident', false, 'why', '');
 
@@ -834,8 +743,7 @@ function [t, Y, E, info] = pullT1(Exp, opts)
     if isempty(y1); error('t1FitRobust: signalParam is empty -- did the run finish?'); end
 
     if isempty(y2) || numel(y2) ~= numel(y1)
-        % One trace only. That happens with doubleMeasurement off, where AWGExpT1 runs the pi
-        % half alone -- so what is here IS the |1> relaxation, and there is no control.
+        % One trace: doubleMeasurement off, where AWGExpT1 runs the pi half alone (|1>).
         Y = y1; E = e1;
     else
         c = t1Contrast(struct('value', y1, 'sterr', e1, 'value2', y2, 'sterr2', e2, 'tau', t));
@@ -845,11 +753,14 @@ function [t, Y, E, info] = pullT1(Exp, opts)
         else
             Y = [y1; y2]; E = [e1; e2];
         end
+        if ~c.confident
+            fprintf('t1FitRobust: %s\n', c.why);
+        end
     end
 
-    % Widen the error bars using the scatter across averages where it is bigger. Two different
-    % questions -- photon statistics within an average, and everything that drifts between them
-    % -- and on this setup the second is routinely the bigger. t1GateTest measures the factor.
+    % Widen the error bars to the scatter across averages where that is bigger: photon
+    % statistics within an average and drift between them are different questions, and on this
+    % setup the second is routinely the bigger.
     S = tryGet(Exp, 'signal', []);
     nIter = tryGet(Exp, 'currIter', NaN);
     if ~isempty(S) && ndims(S) == 3 && isfinite(nIter) && nIter >= 3
@@ -889,21 +800,20 @@ function v = tryGet(o, name, dflt)
     if isempty(v) && ~isempty(dflt); v = dflt; end
 end
 
-function [Y, E, labels, ctlRow] = pickProjections(Y, E, which)
-% Rows arrive as |0> then |1>. The CONTROL is the |0> row, and knowing which row that is is what
-% makes the flatness check possible.
-    labels = {'|1\rangle'}; ctlRow = [];
+function [Y, E, labels] = pickProjections(Y, E, which)
+% Rows arrive as |0> then |1>; a single row is the pi half, |1>.
     if size(Y,1) >= 2
-        labels = {'|0\rangle  (control)', '|1\rangle'};
-        ctlRow = 1;
+        labels = {'|0\rangle', '|1\rangle'};
+    else
+        labels = {'|1\rangle'};
     end
     switch lower(which)
         case 'one'
             if size(Y,1) >= 2; Y = Y(2,:); E = E(2,:); end
-            labels = {'|1\rangle'}; ctlRow = [];
+            labels = {'|1\rangle'};
         case 'zero'
             if size(Y,1) >= 2; Y = Y(1,:); E = E(1,:); end
-            labels = {'|0\rangle  (control)'}; ctlRow = [];
+            labels = {'|0\rangle'};
         otherwise
     end
 end
@@ -914,17 +824,17 @@ end
 
 function report(o)
     fprintf('\n=== t1FitRobust ===\n');
-    if o.doubleUsed
-        fprintf('model: TWO exponentials, %d trace(s)\n', o.traces);
+    shape = eitherText(o.doubleUsed, 'two exponentials', 'stretched exponential');
+    if o.joint
+        fprintf('model: |0> - |1> = C x %s, decaying to zero (both relax to the same mixture)\n', shape);
     else
-        fprintf('model: stretched exponential, %d trace(s)\n', o.traces);
+        fprintf('model: %s with its own plateau, %s alone\n', shape, strrep(o.labels{1}, '\rangle', '>'));
     end
 
     if ~o.measured
         fprintf('\n*** NO MEASURABLE DECAY IN THIS RUN. ***\n');
         fprintf(['    Read the reasons below and nothing else. T1, p, the rate and the area are\n' ...
-                 '    printed because the fit produced them, not because they mean anything: they\n' ...
-                 '    describe wherever the optimiser stopped on a flat likelihood.\n']);
+                 '    printed because the fit produced them, not because they mean anything.\n']);
         why = {};
         if o.decayErrorBars < 5
             why{end+1} = sprintf('the fitted decay spans %.1f error bars (needs 5)', o.decayErrorBars);
@@ -932,26 +842,22 @@ function report(o)
         if ~isfinite(o.T1Err)
             why{end+1} = 'T1 has no computable error bar';
         end
-        if ~isfinite(o.contrastErr) || o.contrastErr >= 0.5*o.contrast
+        if ~isfinite(o.contrastErr) || o.contrastErr >= 0.5*abs(o.contrast)
             why{end+1} = 'the contrast is not separable from zero';
         end
         for i = 1:numel(why); fprintf('      - %s\n', why{i}); end
         if o.errorBarsExceedSpread
-            fprintf(['    AND THE ERROR BARS ARE BIGGER THAN THE WHOLE TRACE. The noise ceiling on\n' ...
-                     '    R^2 came out NEGATIVE (%.3f), which means sum(sterr^2) exceeds the total\n' ...
-                     '    variance of the data -- so the quoted uncertainty on a single point is\n' ...
-                     '    larger than everything that happens across the sweep. Nothing can be\n' ...
-                     '    fitted through that. Raise repeats or averages, or find the contrast\n' ...
-                     '    first with a Rabi.\n'], o.r2Ceiling);
+            fprintf(['    AND THE ERROR BARS ARE BIGGER THAN THE WHOLE TRACE (noise ceiling on R^2\n' ...
+                     '    %.3f): nothing can be fitted through that. Raise repeats or averages, or\n' ...
+                     '    find the contrast first with a Rabi.\n'], o.r2Ceiling);
         end
     end
 
     fprintf('\n  T1          %10.1f +/- %.1f us\n', o.T1, o.T1Err);
     if ~isfinite(o.T1Err)
-        fprintf(['              *** NO ERROR BAR. Both the Jacobian and the profile scan came back\n' ...
-                 '              wider than half the search range, and an "error" that big is a\n' ...
-                 '              degenerate direction rather than an uncertainty. Almost always this\n' ...
-                 '              means the sweep stopped before the plateau -- see spanOverT1 below.\n']);
+        fprintf(['              *** NO ERROR BAR: both the Jacobian and the profile scan came back wider\n' ...
+                 '              than half the search range, a degenerate direction rather than an\n' ...
+                 '              uncertainty. Usually the sweep stopped long before the decay.\n']);
     end
     fprintf('  rate        %10.4g +/- %.3g per us    RATES ADD: this is the number to compare,\n', ...
             o.ratePerUs, o.rateErr);
@@ -963,51 +869,50 @@ function report(o)
         fprintf('  stretch p   %10.3f +/- %.3f   %s\n', o.p, o.pErr, o.pMeaning);
         fprintf('  area        %10.1f us        T1*gamma(1+1/p): compare THIS when p moves\n', o.coherenceArea);
     end
-    fprintf('  contrast    %10.3f +/- %.3f %%\n', 100*o.contrast, 100*o.contrastErr);
-    if isfinite(o.contrastErr) && o.contrastErr >= o.contrast
-        fprintf(['              *** the error is as big as the value: the decay is NOT MEASURED and\n' ...
-                 '              everything above describes noise.\n']);
-    end
-
-    % ---- THE CONTROL ------------------------------------------------------
-    fprintf('\n  CONTROL\n');
-    if o.controlPresent && ~o.controlTestable
-        fprintf(['  NOT TESTABLE. The |0> amplitude has no computable error, so there is no sigma\n' ...
-                 '              to divide by -- which is itself the finding: the fit has no\n' ...
-                 '              curvature in that direction. The control is neither passing nor\n' ...
-                 '              failing here, and any flatness number would be fabricated.\n']);
-    elseif o.controlPresent
-        fprintf('  |0> flatness %9.1f sigma    the |0> trace''s amplitude over its own error\n', o.flatnessSigma);
-        if o.flatnessSigma > 3
-            fprintf(['              *** THE CONTROL IS MOVING. The |0> trace should not decay -- it was\n' ...
-                     '              never excited. That it does means something common-mode changes\n' ...
-                     '              with tau: laser power, tracking, charge state, or the readout\n' ...
-                     '              windows themselves. The T1 above is measuring that as well, and\n' ...
-                     '              no choice of model separates them. Fix this before quoting a T1.\n']);
-        else
-            fprintf('              flat, as it should be. The T1 above is a relaxation and not a drift.\n');
-        end
+    if o.joint
+        fprintf('  contrast    %10.3f +/- %.3f %%   |0> - |1> before relaxation, over the traces'' level\n', ...
+                100*o.contrast, 100*o.contrastErr);
     else
-        fprintf(['              NOT AVAILABLE -- only one trace was fitted. The |0> trace is the only\n' ...
-                 '              check that the decay is relaxation rather than something common-mode,\n' ...
-                 '              so a T1 without it rests on trust. Run with doubleMeasurement on.\n']);
+        fprintf('  contrast    %10.3f +/- %.3f %%\n', 100*o.contrast, 100*o.contrastErr);
     end
 
-    % ---- did the sweep reach the plateau ---------------------------------
+    % ---- what moves both traces --------------------------------------------
+    fprintf('\n  COMMON MODE\n');
+    if o.joint
+        fprintf('  both traces %+9.2f %%          how much their mean falls over the sweep\n', 100*o.commonChange);
+        fprintf('  from spin   %+9.2f %%          of that, spin relaxation alone (C/6 of the decay)\n', 100*o.commonFromSpin);
+        fprintf(['              The rest moves both halves alike (the NV charge state in the dark,\n' ...
+                 '              laser, tracking) and cancels in |0> - |1>, which is what is fitted.\n']);
+    else
+        fprintf(['              NOT SEPARATED: one trace was fitted, so anything that moves both halves\n' ...
+                 '              alike (charge state, laser) is in this T1. Fit both projections.\n']);
+    end
+
+    % ---- did the sweep reach the decay -------------------------------------
     fprintf('\n  REACH\n');
     fprintf('  span/T1     %10.2f            the sweep covers this many T1s\n', o.spanOverT1);
-    if o.spanOverT1 < 2
+    if o.joint && o.spanOverT1 < 1
+        fprintf(['              *** under 1. The plateau is fixed at zero, so T1 is still constrained, but\n' ...
+                 '              most of the decay is extrapolated, and p with it. Extend tau to about\n' ...
+                 '              %.0f us (3 T1), or fix p.\n'], 3*o.T1);
+    elseif ~o.joint && o.spanOverT1 < 2
         fprintf(['              *** under 2. The plateau is an EXTRAPOLATION, so the baseline and the\n' ...
-                 '              amplitude are trading against T1 along a ridge and the fit has picked\n' ...
-                 '              a point on it. Extend tau to at least %.0f us.\n'], 3*o.T1);
+                 '              amplitude trade against T1 along a ridge and the error bar does not\n' ...
+                 '              know it. Extend tau to at least %.0f us.\n'], 3*o.T1);
     end
     if isfinite(o.plateauSigma)
-        fprintf('  plateau     %+10.2f sigma      how far the last quarter sits from the fitted plateau\n', ...
-                o.plateauSigma);
-        if abs(o.plateauSigma) > 3
-            fprintf(['              *** the end of the sweep does not sit on the fitted plateau. Either\n' ...
-                     '              the decay has not finished or the shape is wrong -- try\n' ...
-                     '              model = ''auto'' before extending the sweep.\n']);
+        if o.joint
+            fprintf('  end         %+10.2f sigma      the last quarter of |0> - |1> from zero\n', o.plateauSigma);
+            if abs(o.plateauSigma) > 3
+                fprintf(['              *** |0> - |1> is not at zero at the end of the sweep: the decay has not\n' ...
+                         '              finished (extend tau) or the shape is wrong (try model = ''auto'').\n']);
+            end
+        else
+            fprintf('  plateau     %+10.2f sigma      how far the last quarter sits from the fitted plateau\n', ...
+                    o.plateauSigma);
+            if abs(o.plateauSigma) > 3
+                fprintf('              *** the end of the sweep is not on the fitted plateau.\n');
+            end
         end
     end
     fprintf('  decay span  %10.1f error bars\n', o.decayErrorBars);
@@ -1024,10 +929,8 @@ function report(o)
             if ~isempty(o.doubleTest.failed); fprintf('  NOTE: %s\n', o.doubleTest.failed); end
         else
             fprintf('  refused: %s\n', o.doubleTest.failed);
-            fprintf(['              A stretched exponential with p < 1 and a sum of two exponentials\n' ...
-                     '              describe the same physics, so on a short noisy sweep they are nearly\n' ...
-                     '              the same curve. Being refused here is the normal outcome and not a\n' ...
-                     '              statement that there is only one rate -- read p for that.\n']);
+            fprintf(['              On a short noisy sweep a stretched p < 1 and two exponentials are\n' ...
+                     '              nearly the same curve; being refused is the normal outcome. Read p.\n']);
         end
     end
 
@@ -1035,7 +938,7 @@ function report(o)
     if isfinite(o.gateOpenUs)
         fprintf('\n  GATE\n');
         fprintf('  the run was taken with the microwave switch open for %.1f us per repeat-half', o.gateOpenUs);
-        if ~isempty(o.opts) && isfield(o, 'pull') && ~isempty(o.pull.mwGateMode)
+        if isfield(o, 'pull') && ~isempty(o.pull.mwGateMode)
             fprintf(' (mwGateMode = ''%s'')', o.pull.mwGateMode);
         end
         fprintf('.\n');
@@ -1047,7 +950,7 @@ function report(o)
     end
 
     % ---- fit quality ------------------------------------------------------
-    fprintf('\n  QUALITY\n');
+    fprintf('\n  QUALITY%s\n', eitherText(o.joint, '  (of |0> - |1>)', ''));
     fprintf('  chi2 (red)  %10.2f\n', o.chi2Reduced);
     fprintf('  R^2         %10.4f   (noise ceiling %.4f)\n', o.r2, o.r2Ceiling);
     if o.nDown > 0
@@ -1055,14 +958,11 @@ function report(o)
     end
     fprintf('  resid acf   %+10.2f\n', o.residAutocorr);
     if abs(o.residAutocorr) > 0.4 && o.chi2Reduced > 0.05
-        fprintf(['              *** STRUCTURED. The residual walks rather than scatters. On a T1 the\n' ...
-                 '              usual causes in order: more than one rate (try model = ''auto''), a\n' ...
-                 '              sweep that stopped before the plateau, and a control that is moving.\n']);
+        fprintf(['              *** STRUCTURED. The residual walks rather than scatters: more than one\n' ...
+                 '              rate (try model = ''auto''), or a sweep that stopped before the decay.\n']);
     end
     if o.nDown > 0
         fprintf('\n  robust      %d point(s) down-weighted, at tau = %s us\n', o.nDown, numList(o.downT, '%.0f'));
-        fprintf(['              on a T1 these are easy to miss by eye: a point diluted toward no\n' ...
-                 '              contrast sits AT the plateau, which is where half the sweep already is.\n']);
     end
     fprintf('\n');
 end
@@ -1092,34 +992,19 @@ function drawIt(o)
         axM = S.axes(subplot(3,1,1:2));
     end
 
-    % LOG x by default. A T1 sweep spans two or three decades in tau, and on a linear axis the
-    % whole decay is squeezed into the first tenth of the width while the plateau gets the rest.
-    % The decay is the measurement; it should get the space.
+    % LOG x by default: a T1 sweep spans two or three decades.
     tdLo = min(o.t); if o.opts.logX; tdLo = max(min(o.t), 1e-3); end
     if o.opts.logX
         td = logspace(log10(tdLo), log10(max(o.t)), 1500);
     else
         td = linspace(min(o.t), max(o.t), 1500);
     end
-    lin = [o.plateau(:), o.amp(:)];
     Md = t1CurveAt(o, td);
 
-    % COLOUR BY ROLE, NOT BY ROW. The |1> trace is the measurement and the |0> trace is a
-    % control, and the control is exactly the thing that should recede -- so the signal takes the
-    % primary orange and the control the desaturated slate, whichever row each happens to be in.
-    % Taking the slots in row order gave the control the primary colour and the measurement the
-    % secondary one, which inverts the figure's emphasis on the one experiment where the two
-    % traces are not equals.
-    %
-    % Orange against slate measures dE 19.7 normal and 14.7 worst-case CVD on this palette, so
-    % the pair is still separable; what changes is which one the eye goes to first.
+    % |1> takes the first colour and |0> the second, as in the Ramsey and Echo figures.
     cols = cell(1, o.traces);
     for i = 1:o.traces
-        if o.traces == 2 && i == o.ctlRow
-            cols{i} = S.col.s3;      % the control: desaturated, recessive
-        else
-            cols{i} = S.col.s1;      % the measurement
-        end
+        if strcmp(o.labels{i}, '|0\rangle'); cols{i} = S.col.s2; else; cols{i} = S.col.s1; end
     end
 
     H = []; L = {};
@@ -1131,20 +1016,21 @@ function drawIt(o)
         h = S.model(axM, td, Md(i,:));
         if i == 1; H(end+1) = h; L{end+1} = 'fit'; end                                  %#ok<AGROW>
     end
-    % The plateau of the SIGNAL trace, as a reading aid: the distance from the data to this line
-    % is the contrast, and where the data meets it is where the spin has forgotten.
-    if isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast
-        H(end+1) = S.envelope(axM, td, o.plateau(o.sigRow) + zeros(size(td)));
-        L{end+1} = sprintf('plateau = %.4f', o.plateau(o.sigRow));
+    if o.joint
+        % The mean of the two: what both traces relax around, and what moves them together.
+        H(end+1) = S.envelope(axM, td, commonAt(o.common, td));
+        L{end+1} = 'mean of the two';
+    elseif isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast
+        H(end+1) = S.envelope(axM, td, o.fitLin(1) + zeros(size(td)));
+        L{end+1} = sprintf('plateau = %.4f', o.fitLin(1));
     end
-    % T1 itself, marked. On a log axis this is a readable position rather than a squeezed one.
     if isfinite(o.T1) && o.T1 > min(o.t) && o.T1 < max(o.t)
         yl = ylim(axM);
         hk = plot(axM, [o.T1 o.T1], yl, '--', 'Color', S.col.flag, 'LineWidth', 1.0);
         H(end+1) = hk; L{end+1} = sprintf('T_1 = %.3g \\mus', o.T1);
     end
     if o.nDown > 0
-        H(end+1) = S.flag(axM, o.downT, o.y(o.sigRow, o.downIdx));
+        H(end+1) = S.flag(axM, repmat(o.downT, 1, o.traces), reshape(o.y(:, o.downIdx)', 1, []));
         L{end+1} = sprintf('%d down-weighted', o.nDown);
     end
 
@@ -1161,15 +1047,14 @@ function drawIt(o)
     if o.opts.showResid
         axR = S.axes(subplot(3,1,3));
         S.zeroLine(axR, [min(o.t) max(o.t)]);
-        Rn = o.resid ./ max(o.e, eps);
-        for i = 1:o.traces
-            S.resid(axR, o.t, Rn(i,:), cols{i});
-        end
-        S.focus(axR, reshape(Rn(:, keepMask), [], 1), 0.15);
+        Rn = o.fit.resid ./ max(o.fit.e, eps);
+        S.resid(axR, o.t, Rn, S.col.s1);
+        S.focus(axR, Rn(keepMask), 0.15);
         if o.opts.logX; set(axR, 'XScale', 'log'); end
         xlabel(axR, '\tau  (\mus)', 'Color', S.col.ink2);
         ylabel(axR, 'residual / \sigma', 'Color', S.col.ink2);
-        S.title(axR, sprintf('\\chi^2_\\nu = %.2f     lag-1 autocorr %+.2f%s', ...
+        S.title(axR, sprintf('%s\\chi^2_\\nu = %.2f     lag-1 autocorr %+.2f%s', ...
+                             eitherText(o.joint, '|0\rangle - |1\rangle:   ', ''), ...
                              o.chi2Reduced, o.residAutocorr, ...
                              eitherText(abs(o.residAutocorr) > 0.4, ' (structured)', '')));
     end
@@ -1189,10 +1074,13 @@ function s = yLabelOf(o, S)
 end
 
 function T = titleLines(o)
+    if o.joint
+        bc = sprintf('common mode %.2f %%', 100*o.commonChange);
+    else
+        bc = 'one trace: common mode not separated';
+    end
     if ~o.measured
-        % Lead with the verdict, not with T1. The numbers still appear -- they are what the
-        % optimiser returned and hiding them would be its own kind of dishonesty -- but on the
-        % second line and labelled as unquotable.
+        % Lead with the verdict; the numbers follow, labelled as unquotable.
         bits = {};
         if o.decayErrorBars < 5
             bits{end+1} = sprintf('decay spans %.1f error bars', o.decayErrorBars);
@@ -1205,13 +1093,8 @@ function T = titleLines(o)
         L2 = sprintf(['unquotable: T_1 = %.3g \\mus, p = %.2f, contrast = %.2f %% -- where the ' ...
                       'optimiser stopped, not a measurement'], o.T1, o.p, 100*o.contrast);
         b3 = {sprintf('\\chi^2_\\nu = %.2f', o.chi2Reduced), ...
-              sprintf('R^2 = %.3f of %.3f', rKept(o), rCeil(o))};
-        if o.controlPresent && ~o.controlTestable
-            b3{end+1} = '|0\rangle control not testable';
-        elseif o.controlPresent
-            b3{end+1} = sprintf('|0\\rangle control %.1f\\sigma', o.flatnessSigma);
-        end
-        b3{end+1} = sprintf('sweep = %.2f T_1', o.spanOverT1);
+              sprintf('R^2 = %.3f of %.3f', rKept(o), rCeil(o)), bc, ...
+              sprintf('sweep = %.2f T_1', o.spanOverT1)};
         if isfinite(o.gateOpenUs); b3{end+1} = sprintf('gate %.0f \\mus', o.gateOpenUs); end
         if o.nDown > 0; b3{end+1} = sprintf('%d down-weighted', o.nDown); end
         T = {L1, L2, strjoin(b3, '     |     ')};
@@ -1230,19 +1113,13 @@ function T = titleLines(o)
     b2{end+1} = sprintf('decay spans %.0f error bars', o.decayErrorBars);
     if isfinite(o.gateOpenUs); b2{end+1} = sprintf('gate %.0f \\mus', o.gateOpenUs); end
 
-    b3 = {};
-    if o.controlPresent && o.controlTestable
-        b3{end+1} = sprintf('|0\\rangle control %.1f\\sigma%s', o.flatnessSigma, ...
-                            eitherText(o.flatnessSigma > 3, ' -- MOVING', ' (flat)'));
-    elseif o.controlPresent
-        b3{end+1} = '|0\rangle control not testable';
-    else
-        b3{end+1} = 'no control trace';
-    end
+    b3 = {bc};
     b3{end+1} = sprintf('\\chi^2_\\nu = %.2f', o.chi2Reduced);
     b3{end+1} = sprintf('R^2 = %.3f of %.3f', rKept(o), rCeil(o));
     b3{end+1} = sprintf('resid acf %+.2f', o.residAutocorr);
-    if isfinite(o.plateauSigma); b3{end+1} = sprintf('plateau %+.1f\\sigma', o.plateauSigma); end
+    if isfinite(o.plateauSigma)
+        b3{end+1} = sprintf('%s %+.1f\\sigma', eitherText(o.joint, 'end', 'plateau'), o.plateauSigma);
+    end
     if o.nDown > 0; b3{end+1} = sprintf('%d down-weighted', o.nDown); end
 
     T = {L1, strjoin(b2, '     |     '), strjoin(b3, '     |     ')};
