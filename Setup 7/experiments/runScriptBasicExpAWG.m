@@ -267,16 +267,6 @@ fprintf('XY8: %.1f s, %d SCPI commands\n', toc(tId), e.AWG.commandCount);
 o = echoFitRobust(struct('exp', e));    % T2 and the revival period (not the 13C field: Hahn mapping)
 
 
-%% T1  --  ExpT1
-% ExpExtendedT1 can also measure relaxation from -1, but needs extra variables defined.
-t = ExpT1;
-t.loadJsonParams('all', jsonLocation);
-t.tau = linspace(1,3000,100);
-t.constantTime = 1;
-t.run;
-%o = t1FitRobust(struct('exp', t));
-
-
 %% T1  --  AWGExpT1
 % Frequency, piTime, amplitude and windows from the json. Classic mode only (tau is a wait in
 % the pulse sequence): the AWG is re-armed at every point. The MW switch stays open through
