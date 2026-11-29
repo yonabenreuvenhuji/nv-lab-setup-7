@@ -634,7 +634,6 @@ function e = buildESR(freqs, walk, P, opts)
     if walk
         e.passesPerRun       = P;
         e.walkWarmupTriggers = 1;
-        e.resyncEveryPass    = true;
     end
 end
 
@@ -667,7 +666,6 @@ function e = buildRabi(taus, walk, P, opts)
     if walk
         e.passesPerRun       = P;
         e.walkWarmupTriggers = 1;
-        e.resyncEveryPass    = true;
     end
 end
 

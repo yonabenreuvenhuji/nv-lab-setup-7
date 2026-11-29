@@ -4,7 +4,7 @@ For a session building a new AWG experiment (an Echo variant, a new pulse train,
 guide plus an experiment idea. Background and the reasons behind each rule: `AWG_REBUILD.md`.
 
 **Status (2026-11-29).** The engine (`src/Experiment/ExperimentAWGWalk.m`) and its contract below
-exist, are tested offline, and run Rabi and both ESRs in the lab. Every class named here is on
+exist, are tested offline, and run Rabi, both ESRs, Ramsey, Echo, XY8 and T1 in the lab. Every class named here is on
 the engine. Worked examples: `AWGExpRabi` (section 8, the one to copy from), `AWGExpESR` and
 `AWGExpESRPulsed` (section 9), `AWGExpRamsey`, `AWGExpEcho` and `AWGExpT1` (section 10), and
 `Setup 7/tests/awg/AwgTestSweep.m` (minimal, test-only). The other AWG classes in

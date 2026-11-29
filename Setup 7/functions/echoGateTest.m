@@ -190,7 +190,6 @@ function g = runOne(tauList, padTo, opts, walk, tag)
     if walk
         e.passesPerRun       = opts.passesPerRun;
         e.walkWarmupTriggers = 1;
-        e.resyncEveryPass    = true;
         e.maxRunSeconds      = opts.maxRunSeconds;
     end
 

@@ -196,8 +196,8 @@ function out = calibB1Rabi(opts)
 %   rabiAmplitude  dBm per channel before amplitudeDiff (default -16)
 %   repeats, averages         (defaults 300, 2)
 %   tau            us (default 0.02:0.01:1.0, 99 points)
-%   useSequenceWalk, passesPerRun, walkWarmupTriggers, resyncEveryPass
-%                  (defaults true, [] = auto, 1, true)
+%   useSequenceWalk, passesPerRun, walkWarmupTriggers
+%                  (defaults true, [] = auto, 1)
 %   newOrderEveryAverage  Rabi runs (walk mode only): a new random tau order before every
 %                  average (true/false). Default [] = AWGExpRabi's own setting (true).
 %                  Costs one sequence upload + arm per average. See
@@ -312,7 +312,7 @@ function out = calibB1Rabi(opts)
         'rhoCoarse', [], 'rhoFine', [], 'rhoFineSpan', 4, 'nFine', 9, 'twoPass', true, ...
         'rabiAmplitude', -16, 'repeats', 300, 'averages', 2, 'tau', [], ...
         'useSequenceWalk', true, 'passesPerRun', [], 'walkWarmupTriggers', 1, ...
-        'resyncEveryPass', true, 'rabiDetectionMHz', 0.3, 'nChannels', 2, 'nFreq', 1, ...
+        'rabiDetectionMHz', 0.3, 'nChannels', 2, 'nFreq', 1, ...
         'minContrast', 0.005, 'minR2', 0, 'maxFErrFrac', 0.05, 'maxResidAutocorr', 0.5, ...
         'esrFreqs', [], 'esrAmplitude', -35, 'esrRepeats', 50, 'esrAverages', 3, ...
         'esrDetectionMHz', [], ...
@@ -1352,7 +1352,6 @@ function r = runRabiAt(freq, opts)
     b.useSequenceWalk    = opts.useSequenceWalk;
     b.passesPerRun       = opts.passesPerRun;
     b.walkWarmupTriggers = opts.walkWarmupTriggers;
-    b.resyncEveryPass    = opts.resyncEveryPass;
     if ~isempty(opts.newOrderEveryAverage)
         b.newOrderEveryAverage = logical(opts.newOrderEveryAverage);
     end

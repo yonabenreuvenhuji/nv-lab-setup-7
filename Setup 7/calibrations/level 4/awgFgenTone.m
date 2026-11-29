@@ -166,8 +166,8 @@ function info = awgFgenTone(varargin)
     if strcmp(runState, '0')
         drainErrors(awg);
         error(['The generator never started: run state still 0 after 10 s. Nothing ' ...
-               'will appear on the scope. Run awgFgenBringUp to see which start ' ...
-               'ordering this firmware accepts.']);
+               'will appear on the scope. The instrument''s errors, if any, are ' ...
+               'printed above.']);
     end
 
     awg.workChannels = ch;              % outputs on, AFTER the run

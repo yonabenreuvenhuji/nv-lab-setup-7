@@ -207,7 +207,7 @@ function out = echoFitRobust(args)
 % BOTH PROJECTIONS AT ONCE
 % ===================================================================
 %
-% With doubleMeasurement on, AWGExpEcho.publishEcho puts the |1> projection (detection rows
+% With doubleMeasurement on, the engine's publishSignal puts the |1> projection (detection rows
 % 1-2) in signalParam and the |0> one (rows 3-4) in signalParam2. Same physics, two readout
 % windows.
 %

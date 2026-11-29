@@ -43,7 +43,6 @@ function ok = testT1Gate()
     ok = ok & t12_amplitudeDriftIsNotALeak();
     ok = ok & t13_t1DriftIsNotALeak();
     ok = ok & t14_orientationIsMeasured();
-    ok = ok & t15_channelNames();
     ok = ok & t16_sampleGrid();
     fprintf('\n');
     if ok
@@ -326,97 +325,6 @@ function ok = t14_orientationIsMeasured()
     ok2 = ~c.confident && ~isempty(c.why);
     report(ok2, sprintf('t14 two flat traces: confident = %d, and it explains why', c.confident));
     ok = ok1 && ok2;
-end
-
-function ok = t15_channelNames()
-%T15 The channel-name resolution that made every T1 run fail.
-%
-% prepare built the list as {MWChannel, 'MW2'}, and obj.MWChannel is not always the char 'MW'
-% that Experiment.m defaults it to -- jsondecode turns a json array of strings into a cell, and
-% ExpDoubleRabi sets it to {'MW','MW2'} outright. A cell inside a cell gives a first element that
-% is itself a cell, and Pulse/changeChannels dies on
-%
-%       oc.(channel) = true;
-%       -> Argument to dynamic structure reference must evaluate to a valid field name
-%
-% four frames below anything that names MWChannel.
-%
-% The rule below is a REFERENCE implementation of AWGExpT1.mwChannelNames, written out for the
-% same reason seqOf is: a test that gets its logic from the code under test cannot detect logic
-% that is wrong. It does not prove the method matches -- nothing offline can, since constructing
-% an AWGExpT1 needs the AWG -- so on a live object the method is public and
-%
-%       >> t.mwChannelNames()
-%
-% shows what it actually resolves to. That is the check to run on the setup itself.
-    ok = true;
-    good = isequal(refNames('MW', 2), {'MW', 'MW2'});
-    ok = ok & good; report(good, 't15 char at 2 channels -> {MW, MW2}');
-
-    good = isequal(refNames({'MW', 'MW2'}, 2), {'MW', 'MW2'});
-    ok = ok & good; report(good, 't15 CELL at 2 channels -> {MW, MW2}  (the case that crashed)');
-
-    good = isequal(refNames('MW', 1), {'MW'});
-    ok = ok & good; report(good, 't15 char at 1 channel -> {MW}');
-
-    good = isequal(refNames('MW2', 1), {'MW2'});
-    ok = ok & good; report(good, 't15 char MW2 at 1 channel -> {MW2}  (activeChannels resolves this to output 2)');
-
-    good = isequal(refNames({'MW2'}, 1), {'MW2'});
-    ok = ok & good; report(good, 't15 cell of one at 1 channel -> {MW2}');
-
-    good = isequal(refNames({{'MW'}, 'MW2'}, 1), {'MW'});
-    ok = ok & good; report(good, 't15 nested cell at 1 channel flattens -> {MW}');
-
-    % and the three that have to be REFUSED rather than passed through
-    bad = {{'numeric', 1}, {'empty', []}, {'not an identifier', 'MW 2'}};
-    for i = 1:numel(bad)
-        err = refNamesGuarded(bad{i}{2}, 1);
-        good = ~isempty(err);
-        ok = ok & good;
-        report(good, sprintf('t15 %-18s refused: %s', bad{i}{1}, err));
-    end
-end
-
-function names = refNames(raw, nChannels)
-% The reference rule. At two channels BOTH microwave channels are driven, so MWChannel carries no
-% information there and is not read at all -- which is what Echo, Ramsey, Rabi and ESR have always
-% done. At one channel it names which output is live, so it is flattened and the first taken.
-    if nChannels >= 2
-        names = {'MW', 'MW2'};
-        return
-    end
-    names = {};
-    if ischar(raw)
-        names = {raw};
-    elseif iscell(raw)
-        for i = 1:numel(raw)
-            v = raw{i};
-            if ischar(v)
-                names{end+1} = v;
-            elseif iscell(v)
-                for j = 1:numel(v)
-                    if ischar(v{j}); names{end+1} = v{j}; end
-                end
-            end
-        end
-    end
-    if numel(names) > 1; names = names(1); end
-end
-
-function err = refNamesGuarded(raw, nChannels)
-    err = '';
-    names = refNames(raw, nChannels);
-    if isempty(names)
-        err = sprintf('MWChannel is a %s, not a channel name', class(raw));
-        return
-    end
-    for i = 1:numel(names)
-        if ~isvarname(names{i})
-            err = sprintf('"%s" is not a valid identifier', names{i});
-            return
-        end
-    end
 end
 
 function ok = t16_sampleGrid()

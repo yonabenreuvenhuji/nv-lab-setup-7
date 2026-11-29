@@ -168,7 +168,6 @@ function out = calibPulseTimes(opts)
         bc.useSequenceWalk    = true;
         bc.passesPerRun       = [];      % [] = derived from the digitizer ceiling
         bc.walkWarmupTriggers = 1;
-        bc.resyncEveryPass    = true;
         t0 = tic; bc.run;
         oC = rabiFitRobust(struct('exp', bc, 'plotIt', false, 'verbose', false));
         fC = oC.f;
@@ -220,7 +219,6 @@ function out = calibPulseTimes(opts)
     if opts.fineWalk
         b.passesPerRun       = [];      % [] = derived from the digitizer ceiling
         b.walkWarmupTriggers = 1;
-        b.resyncEveryPass    = true;
     end
     b.repeats  = opts.repeats;
     b.averages = opts.averages;

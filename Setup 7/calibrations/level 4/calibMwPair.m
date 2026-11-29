@@ -168,7 +168,7 @@ function out = calibMwPair(opts)
 %
 %   RABI STANDARD -- same as calibB1Rabi. Changing these changes what is being compared.
 %   tau, repeats, averages, useSequenceWalk, passesPerRun, walkWarmupTriggers,
-%   resyncEveryPass, rabiDetectionMHz, nFreq, minContrast, maxFErrFrac
+%   rabiDetectionMHz, nFreq, minContrast, maxFErrFrac
 %   newOrderEveryAverage  walk-mode Rabi runs: a new random tau order before every average
 %                  (true/false). Default [] = AWGExpRabi's own setting (true). Costs one
 %                  sequence upload + arm per average.
@@ -190,7 +190,7 @@ function out = calibMwPair(opts)
         'antiphaseTauMax', 4.0, ...
         'doCoarse', true, 'doPhase', true, 'doClosure', true, 'doAntiphase', true, ...
         'tau', [], 'repeats', 300, 'averages', 2, 'useSequenceWalk', true, ...
-        'passesPerRun', [], 'walkWarmupTriggers', 1, 'resyncEveryPass', true, ...
+        'passesPerRun', [], 'walkWarmupTriggers', 1, ...
         'newOrderEveryAverage', [], ...
         'rabiDetectionMHz', 0.3, 'nFreq', 1, 'minContrast', 0.005, 'maxFErrFrac', 0.05, ...
         'plotIt', true, 'isTracking', 0, ...
@@ -548,7 +548,6 @@ function m = runRabi(amps, phaseDeg, tauList, opts)
     b.useSequenceWalk    = opts.useSequenceWalk;
     b.passesPerRun       = opts.passesPerRun;
     b.walkWarmupTriggers = opts.walkWarmupTriggers;
-    b.resyncEveryPass    = opts.resyncEveryPass;
     if ~isempty(opts.newOrderEveryAverage)
         b.newOrderEveryAverage = logical(opts.newOrderEveryAverage);
     end
@@ -683,7 +682,6 @@ function m = runRabiSingle(k, tauList, opts, ampDbm)
     b.useSequenceWalk    = opts.useSequenceWalk;
     b.passesPerRun       = opts.passesPerRun;
     b.walkWarmupTriggers = opts.walkWarmupTriggers;
-    b.resyncEveryPass    = opts.resyncEveryPass;
     if ~isempty(opts.newOrderEveryAverage)
         b.newOrderEveryAverage = logical(opts.newOrderEveryAverage);
     end

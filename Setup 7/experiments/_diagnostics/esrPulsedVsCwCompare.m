@@ -669,7 +669,6 @@ function [o, b, secs, err] = runRabiAt(S, opts, A, tau)
     b.useSequenceWalk    = true;
     b.passesPerRun       = [];
     b.walkWarmupTriggers = 1;
-    b.resyncEveryPass    = true;
     b.newOrderEveryAverage = true;
     try
         b.run;

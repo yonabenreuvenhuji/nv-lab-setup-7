@@ -289,7 +289,7 @@ fprintf('T1 = %.0f +/- %.0f us, p = %.2f, contrast %.3f%%\n', o.T1, o.T1Err, o.p
 
 %% ---- diagnostics ------------------------------------------------------
 % Only when something looks wrong (experiments\_diagnostics\ and functions\):
-%   esrWalkValidate(a)   esrWalkCacheCheck(a)   rabiWalkCompare(...)   rabiStageTimer(...)
-%   awgDrainErrors(awg)  awgTransportBench(awg)  scopeProbe   esrWindowPick
+%   rabiWalkCompare   walkAudit   esrPulsedVsCwCompare   ramseyGateTest   echoGateTest
+%   t1GateTest   awgDrainErrors(awg)   scopeProbe   esrWindowPick
 % Are the MW switches gating? A flat spectrum here means yes:
 %   a.driveMWSwitches = false; a.restart; a.driveMWSwitches = true;

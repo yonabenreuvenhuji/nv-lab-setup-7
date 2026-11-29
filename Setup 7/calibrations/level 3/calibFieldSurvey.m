@@ -857,10 +857,8 @@ function a = makeExp(opts)
 % against, so the dialog never appears -- which is why this builds one rather than
 % fetching the singleton with getExpByName.
 %
-% It also removes a whole class of bug we have already been bitten by: a fresh object
-% cannot inherit useSequenceJump, useFgen or driveMWSwitches from whatever ran last.
-% esrJumpValidate aborted on exactly that, and the FGEN work spent a round on a flag
-% left behind by a previous cell.
+% It also removes a class of bug we have been bitten by: a fresh object cannot inherit a
+% diagnostic setting (driveMWSwitches, useSequenceWalk) from whatever ran last.
 %
 % The AWG waveform cache is unaffected: loadedFingerprint lives on the AWG object, not
 % on the experiment, so an unchanged frequency list still skips the upload.

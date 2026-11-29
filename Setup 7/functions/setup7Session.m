@@ -9,8 +9,9 @@ function [jsonLocation, h, awg, P] = setup7Session(resultsFolder)
 % AWG settings below. setup7Paths('list') shows the available calibration folders.
 %
 % awg.keepOn = true leaves the MW outputs on at disconnect, so an experiment that re-runs
-% without reloading the AWG still emits MW. A stopgap: set it false once every class
-% re-enables its outputs (workChannels) on every run.
+% without reloading the AWG still emits MW. The walk-engine classes (Rabi, both ESRs,
+% Ramsey, Echo, T1) switch their outputs on at every prepare; the other AWG classes do
+% not, which is why it stays on.
 
     if nargin < 1; resultsFolder = ''; end
 

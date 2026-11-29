@@ -341,8 +341,9 @@ run.
 4. Frequency quantization on the short burst waveform: a whole number of MW cycles but a
    rounded sample count, so each point's true frequency can be off by ~0.5 MHz, varying
    across the sweep — a quarter of a 2 MHz step.
-5. `pulse streamer time out` on 1–4 of every 100 runs. On the walk path `resyncEveryPass`
-   absorbs it; on the per-point path it is what produces the ratio ≈ 1 outliers.
+5. `pulse streamer time out` on 1–4 of every 100 runs. The AWG engine (`ExperimentAWGWalk`)
+   discards such a run and redoes it, in walk and classic mode (it used to produce ratio ≈ 1
+   outliers on the per-point path).
 6. `AWGExpRabi` and `AWGExpRabiCont` share `NAME = 'AWG Rabi'`, so `getExpByName` is
    ambiguous. Construct them directly.
 7. Two `extractESRdata` / `extractESRData` files differing only in one letter's case, with

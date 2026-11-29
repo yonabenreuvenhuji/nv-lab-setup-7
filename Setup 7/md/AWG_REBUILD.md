@@ -250,7 +250,7 @@ Robustness:
   about 340 lines of property essays.
 - Rabi: `expectedSequenceCount`, `totalZero`, `smallOnDelay`/`smallOffDelay` (only in the
   fingerprint), `dontLoadAWG` (superseded by the cache, breaks walk), the time-tagger block.
-- `awgExpPreflight` has no callers and assumes the classic path.
+- `awgExpPreflight` has no callers and assumes the classic path (deleted in phase 6).
 - `FrequencyGeneratorTektronixAWGDummy` is a copy of the original driver: it supports neither walk
   mode nor anything added since, so nothing AWG-related can be run offline today.
 
@@ -330,8 +330,11 @@ each run got exactly its triggers (11.1).
 5. Ramsey, Echo, T1. **Done offline 2026-11-29** (section 10, phase 5): the 4 goldens match with
    the intended changes (Echo's zero steps and gates, Ramsey's gate, the lead-in); walk equals
    classic point for point; T1's half swap reproduced on the old class and gone on the new one.
-   Lab check pending.
+   **Lab 2026-11-29: works** (section 10, phase 5; the T1 fit fixed outside the AWG code).
 6. Call sites: run scripts, `setup7Session`, calibrations, diagnostics that still apply.
+   **Done offline 2026-11-29** (section 10, phase 6): `resyncEveryPass` gone from the engine
+   and its 11 callers; 24 obsolete diagnostics deleted; the four Rabi-based level-4
+   calibrations dry-run on the bench.
 7. Lab: the run script cell by cell against earlier results, with a per-`pg.run` time breakdown.
 
 ## 9. Decisions and open questions
@@ -450,7 +453,8 @@ After the first lab run (2026-11-28), from the programmer manual (AWG70000, 077-
 
 **Broken until phase 6 (diagnostics that use removed knobs or deleted classes):**
 `awgTransportBench`, `awgSpeedCheck`, `rabiStageTimer`, `rabiTimingProbe`, `esrJumpValidate`,
-`esrGapPowerScan`, `esrRefDipScan`. Phase 6 keeps only the diagnostics that still apply.
+`esrGapPowerScan`, `esrRefDipScan`. Phase 6 keeps only the diagnostics that still apply
+(phase 6: all seven deleted).
 
 **Found along the way (not changed yet):**
 - The calibration json sets `MWChannel = ["MW", "MW2"]`, so `nChannels = 1` fails in
@@ -501,7 +505,7 @@ property they set or read exists).
 | R2 | Passes per `pg.run` from the engine budget instead of 5000 windows | E8 | run script, coarse (100 taus, 300 repeats, 3.15 us windows): 13 runs of 24 passes (312 played) -> 4 runs of 75. Fine (33 taus, 3000 repeats): 42 runs of 73 (3066 played) -> 11 runs of 273; each old run began with a 100-450 ms re-arm |
 | R3 | A reused residue is decided once per tau for all outputs | the old loop re-tested each output against the already snapped tau, so the outputs could disagree in an edge case | none in the goldens |
 | R4 | Removed: `smallOnDelay`, `smallOffDelay`, `totalZero` (never used), `dontLoadAWG` (the cache does its job; it broke walk), the time-tagger end-of-average block (never true with the digitizer), the per-class cache, walk and publishing code (now the engine's) | 6.3, E1-E14 | none |
-| R5 | `resyncEveryPass` is still accepted (hidden, ignored) by the engine | five calibrations and several diagnostics set it on Rabi; removed when phase 6 updates them | none |
+| R5 | `resyncEveryPass` is still accepted (hidden, ignored) by the engine | five calibrations and several diagnostics set it on Rabi; removed when phase 6 updates them (done: P6-1) | none |
 | R6 | `AWGExpMwQuadrature` (level-4 calibration class, a Rabi subclass) overrides only `buildWaveforms`, `awgLoadParts` and `sweepAxis` | it used Rabi's internal walk methods, which no longer exist | none (walk equals classic offline) |
 | R7 | Engine fix: its two internal state properties are hidden instead of protected | Experiment saves every visible property it can read; a protected one made **every save fail** ("Could not save data"). Found by dry-running `rabiWalkCompare`; the test suites now fail on it | autosave works |
 | R8 | `rabiWalkCompare` fixed: its "classic" run now sets `useSequenceWalk = false`. It never did, and walk has been the default since 2026-11-26 (`f57b89b`), so since then it compared walk with walk. Also: passes per run left to the engine, the old re-arm arithmetic replaced by the engine's numbers | a lab comparison must compare the two paths | comparisons made with it after 2026-11-26 did not test anything. `walkAudit`, `ramseyGateTest` and `echoGateTest` set the mode explicitly, so their recorded results stand |
@@ -611,7 +615,7 @@ property they set or read exists).
 
 **Broken by phase 4, until phase 6** (they set removed properties): `esrFgenValidate`,
 `esrJumpUnscramble`, `esrJumpValidate` (FGEN and jump modes are gone), `esrWalkCacheCheck`,
-`esrWalkFindCeiling`, `esrWalkValidate` (`useSequenceJump`, `walkCompactSteps`).
+`esrWalkFindCeiling`, `esrWalkValidate` (`useSequenceJump`, `walkCompactSteps`). Phase 6: deleted.
 
 **Lab check.** On the lab PC after `git pull` and `setup7Session`:
 1. The run script's three CW ESR cells and the pulsed ESR cell. Each average prints one
@@ -720,7 +724,8 @@ can pick a short base for a list with one close pair.
 **Broken by phase 5:** nothing. The diagnostics that name removed internals do so only in
 comments (`t1Contrast`, `echoFitRobust`, `ramseyGateTest`, `expGrab`), or test a copy of the old
 code without the class (`testEchoWalk` copies `blockFor` with its `fix`, `testRamseyWalk`,
-`testT1Gate`); phase 6 decides which stay.
+`testT1Gate`); phase 6 decides which stay (it deleted the first two and kept `testT1Gate`, whose
+statistics checks grade `t1GateTest`).
 
 **Lab check.** On the lab PC after `git pull` and `setup7Session`:
 1. The run script's Ramsey, Echo and XY8 cells as usual. Each average prints one
@@ -786,6 +791,48 @@ removes the laser duty cycle's dependence on tau (it is 4.6x lower at the longes
 sample may be cooler there); `pFixed = 1` shows how much T1 depends on p (compare the area,
 which does not).
 
+### Phase 6: call sites and cleanup (2026-11-29)
+
+**How the call sites were found.** For each rebuilt class (and `AWGExpMwQuadrature`, the driver
+and `ExperimentAWG`), the public properties and the methods of the cab337c version were listed
+and compared with the current class (`meta.class`); every file in the repository was then
+searched for each name that is gone. Most hits were in classes that declare a property of the
+same name themselves (`totalZero`, `smallOnDelay`, `freqMirrored` in the other AWG and ESR
+classes), which are unaffected. The rest are below.
+
+| # | Change | Why | Data impact |
+|---|---|---|---|
+| P6-1 | `resyncEveryPass` removed: from the engine (it was hidden and ignored, R5), from `calibB1Rabi`, `calibAmplitudeDiff`, `calibMwPair`, `calibMwQuadrature` and `calibPulseTimes` (options, defaults and help text), from `esrPulsedVsCwCompare`, `echoGateTest`, `ramseyGateTest`, `walkAudit`, and from `expGrab`'s list of settings | the position check after every run replaced it (E6) | none |
+| P6-2 | Deleted, for modes that are gone: `esrJumpValidate`, `esrJumpUnscramble`, `rabiStageTimer`, `rabiTimingProbe` (jump mode, `jumpToStep`); `esrFgenValidate`, `awgFgenBringUp`, `awgFgenLevelProbe`, `awgFgenProbe`, `fgenStepTime` (FGEN mode for ESR, `SetupFgen`); `awgTwoChannelArmProbe` (`LoadAWGConcatenated`) | they test modes recorded as failures (11.1); the classes no longer have them. The driver's FGEN mode stays for `awgFgenTone`, `calibResonator` and `scopeProbe` | none |
+| P6-3 | Deleted, for removed properties or classes: `esrWalkCacheCheck`, `esrWalkFindCeiling`, `esrWalkValidate` (`useSequenceJump`, `walkCompactSteps`); `esrGapPowerScan` and `esrRefDipScan` (`AWGExpESR_gapAom`, deleted in phase 1; `useFgen`); `awgTransportBench`, `awgSpeedCheck` (the old driver's `getResource`, `printInstrumentation`) | the engine tests (cache, budget, walk vs classic) cover what the ESR walk checks did; the padding question `esrRefDipScan` asked was answered in the lab with `mwPadding` (ES1) | none |
+| P6-4 | Deleted, copies of old code: `testEchoWalk`, `testRamseyWalk` (graders of copies of the old walk code, including the `fix` that dropped XY8 points), `testBinblockEquivalence`, `testSequenceBatching` (compare two local copies of the old transport, not the driver); `ramseyStageTimer`, `ramseyWalkDiag` (old Ramsey timing and the retracted walk-contrast diagnosis); `awgExpPreflight` (no callers, classic path only, 6.3) | they pass or fail whatever the code does; `testAwgClasses`, `testAwgDriver` and the engine's per-average summary (E13) test or report the real code | none |
+| P6-5 | `testT1Gate`: t15 removed (a reference copy of `AWGExpT1.mwChannelNames`, which is gone; the engine's `mwGateChannels` reads the outputs in use). The statistics checks (t9-t14) stay: they grade `t1GateTest`, which is kept | T1-3 | none |
+| P6-6 | Comments and messages that named deleted files or methods: the run script's diagnostics list, `calibFieldSurvey`, `awgFgenTone` (its error told you to run `awgFgenBringUp`), `echoFitRobust` and `ramseyGateTest` (`publishEcho`, `publishRamsey` are now the engine's `publishSignal`), `setup7Session` (why `keepOn` stays: the classes off the engine do not switch their outputs on), `matlabUpgradeCheck` (allowlist entries for the old driver's `visa()` branch and `range()`, and for `ramseyWalkDiag`), `CALIBRATION_PLAN.md` item 5 | comments describe the code | none |
+
+**Kept** (they run on the rebuilt classes): `rabiWalkCompare`, `walkAudit` (+
+`walkAuditDecompose`, `testWalkAudit`), `esrPulsedVsCwCompare`, `ramseyGateTest`,
+`echoGateTest`, `t1GateTest` (+ `testT1Gate`), `expGrab`, `walkReduce` / `walkUnscramble` (the
+engine uses them) with `testWalkReduce`, `walkCompareMetrics` with its test,
+`testContrastMetric`, `awgDrainErrors`, `awgArmLengthProbe` (driver only), and the detector
+diagnostics (`detectionNullTest`, `detectorMemoryTest`, `laserRiseFall`, `scanDebug`).
+
+**Offline checks.** Suites: driver 11/11, engine 10/10, classes 15/15, goldens 12/12. Graders:
+`testT1Gate`, `testWalkReduce` (34/34), `testWalkCompareMetrics` (10/10), `testWalkAudit`,
+`testContrastMetric`, `testT1Fit`, `testEchoFit`, and the self-tests of `echoGateTest` and
+`ramseyGateTest` pass. Every edited file parses (`checkcode`). The four Rabi-based level-4
+calibrations were run on the bench with a copy of the json (left unchanged):
+`calibPulseTimes` and `calibMwQuadrature` run to the end; `calibAmplitudeDiff` and
+`calibMwPair` stop at their own data checks after their Rabi runs, because the simulated
+detector responds to channel 1 only, so a channel-2 Rabi shows no contrast. `calibB1Rabi`
+needs the coils and ESR lines, so the lab run (phase 7) is its first check.
+
+**Lab check (phase 7).** On the lab PC after `git pull` and `setup7Session`, each calibration
+that runs these classes once: `level3.m`'s `calibB1Rabi` cell, and `level4.m`'s
+`calibMwPair`, `calibMwQuadrature` and `calibPulseTimes` cells. `calibAmplitudeDiff` is called
+from no level script; run it only if you use it.
+Nothing to compare against: each should run to its usual verdict, with one `Walk average`
+line per average and retries 0 or rare.
+
 ### Offline test bench (`Setup 7/tests/awg/`)
 
 | File | What |
@@ -823,9 +870,10 @@ How to run (fresh MATLAB each; this PC has R2026b without toolboxes, which is en
 | Real transport (`visadev` I/O methods) | cannot be tested here | **`labDriverCheck` 2026-11-28, three runs: pass** (driver class, upload arrives, empty error queue, arms to state 1, `EnsureRunning` does not re-arm). Numbers in 11.1 |
 | Sequencer position and forced jumps (`labDriverCheck` check 5) | runs end to end on the model (the dummy pulse generator does not trigger the model, so its checks fail offline by design) | **run 3: pass.** `SCSTep?` names the parked step ([1 3 1 3]); an IMM jump lands on step 1 and waits, but takes ~0.6 s (11.1) |
 | Phase 3 Rabi on the engine | goldens: 12/12 (the 4 Rabis with the intended changes only); `testAwgClasses` 3/3; `testWalkEngine` 10/10 with the save check | **2026-11-29: works** after the lead-in fix: 0 retries, fits R^2 0.998-0.9997, 7.9x faster than classic. Walk vs classic: contrast 2.4 sigma, pi 2.1 sigma, f 0.3% (6.4 statistical sigma; drift or an ordering effect, unresolved) |
-| Phase 5 Ramsey, Echo, T1 on the engine | goldens 12/12 (the 4 with their intended changes; without the zero-step change 7 XY8 points differ); `testAwgClasses` 15/15; `testWalkEngine` 10/10. The pre-rebuild T1 swaps its halves on 6 of 12 points on the simulator, the new one on none | pending |
+| Phase 5 Ramsey, Echo, T1 on the engine | goldens 12/12 (the 4 with their intended changes; without the zero-step change 7 XY8 points differ); `testAwgClasses` 15/15; `testWalkEngine` 10/10. The pre-rebuild T1 swaps its halves on 6 of 12 points on the simulator, the new one on none | **2026-11-29: works.** Ramsey, Echo and XY8 in walk mode, T1 classic; T1 = 5755 +- 74 us after the fit fix (section 10, phase 5) |
 | Phase 4 CW and pulsed ESR on the engine | goldens 12/12 (the 3 CW ESRs with the intended burst change only; without it all 402 point-channels differ, so the test sees it); `testAwgClasses` 8/8; `testWalkEngine` 10/10 | **2026-11-29: works.** All four cells in walk mode, fits as expected; 5 vs 1 us padding agree within 1 sigma. Pulse Streamer timeouts on short CW runs (its 20 x sequence-time limit), all retried |
-| A real run on the new driver | - | the run script's cells, compared with earlier results |
+| Phase 6 call sites | driver 11/11, engine 10/10, classes 15/15, goldens 12/12; the kept graders pass; `calibPulseTimes`, `calibAmplitudeDiff`, `calibMwQuadrature`, `calibMwPair` run on the bench (their verdicts on simulated data mean nothing) | phase 7: each calibration once |
+| A real run on the new driver | - | **the run script's cells, 2026-11-29** (phases 3-5 above) |
 
 ### 11.1 Lab results: position, jumps, and why the overhaul's jump mode failed
 

@@ -71,8 +71,8 @@ function out = calibMwQuadrature(opts)
 %   averages       default 20
 %   detectionDuration  us ([] = the json's, the pulsed window level 2 chose)
 %   maxDigitizerSegments  per pg.run (default 20000)
-%   useSequenceWalk, newOrderEveryAverage, walkWarmupTriggers, resyncEveryPass
-%                  (defaults true, true, 1, true)
+%   useSequenceWalk, newOrderEveryAverage, walkWarmupTriggers
+%                  (defaults true, true, 1)
 %   tolDb          added to 3 sigma in the agreement test (default 0.1 dB). It covers this
 %                  test's own small biases, measured in simulation: +0.03-0.05 dB from the 14N
 %                  hyperfine at weak drive, up to +0.09 dB in heavy compression (a straight
@@ -87,7 +87,7 @@ function out = calibMwQuadrature(opts)
         'offsetsDb', [-1 0 1], ...
         'repeats', 10000, 'averages', 20, 'detectionDuration', [], ...
         'maxDigitizerSegments', 20000, 'useSequenceWalk', true, 'newOrderEveryAverage', true, ...
-        'walkWarmupTriggers', 1, 'resyncEveryPass', true, 'tolDb', 0.1, 'maxErrDb', 0.3, ...
+        'walkWarmupTriggers', 1, 'tolDb', 0.1, 'maxErrDb', 0.3, ...
         'frequency', [], 'jsonLocation', '', 'isTracking', 0, 'plotIt', true, 'replay', []), ...
         'calibMwQuadrature');
 
@@ -162,7 +162,6 @@ function out = calibMwQuadrature(opts)
     b.useSequenceWalk = opts.useSequenceWalk;
     b.maxDigitizerSegments = opts.maxDigitizerSegments;
     b.walkWarmupTriggers = opts.walkWarmupTriggers;
-    b.resyncEveryPass = opts.resyncEveryPass;
     b.newOrderEveryAverage = logical(opts.newOrderEveryAverage);
 
     nCfg = numel(b.configs);
