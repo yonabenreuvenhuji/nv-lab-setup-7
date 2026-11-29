@@ -65,6 +65,7 @@ function ref = classicReference(env)
 end
 
 function assertMatches(exp, ref, what)
+    assert(exp.currIter == exp.averages, '%s: completed %d of %d averages', what, exp.currIter, exp.averages);
     for a = 1:exp.currIter
         d = max(abs(exp.signal(:, :, a) - ref.signal), [], 'all');
         assert(d < 1e-12, '%s: average %d differs from the classic reference by %g', what, a, d);

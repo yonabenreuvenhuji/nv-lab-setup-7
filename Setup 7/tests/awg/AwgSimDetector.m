@@ -1,8 +1,9 @@
 classdef AwgSimDetector < SpcmPhotodiodeDummy
     %AWGSIMDETECTOR TEST-ONLY photodiode that responds to what the simulated AWG played.
     %
-    % Replaces the setup's detector in awgTestSetup. On readFromExperiment it replays the
-    % pulse generator's sequence pg.repeats times: every pulse on the 'trigger' channel
+    % Replaces the setup's detector in awgTestSetup. On readFromExperiment it streams the
+    % pulse generator's sequence pg.repeats times as the Pulse Streamer does, channel delays
+    % included (see readFromExperiment): every rising edge on the 'trigger' channel
     % triggers the AwgScpiModel (which plays one block), and every detection window (a rising
     % edge on 'detector') returns one value from responseFcn:
     %
@@ -32,6 +33,7 @@ classdef AwgSimDetector < SpcmPhotodiodeDummy
         detectorChannel = 'detector'
         nReadsPrepared = 0
         readCalls = 0
+        lastTriggerEdges = 0            % trigger edges in the last read (repeats, plus any the wrap added)
     end
 
     methods
@@ -60,25 +62,32 @@ classdef AwgSimDetector < SpcmPhotodiodeDummy
         end
 
         function v = readFromExperiment(obj)
+            % Stream pg.repeats repeats back to back as the Pulse Streamer does, with the
+            % channel delays applied the way PulseGenerator.fixSequenceDelays applies them
+            % (when pg.fixDelays): a channel starts onDelay early, and a pulse that would
+            % start before the repeat begins is wrapped to the end of the repeat. Then walk
+            % the rising edges in time order: a 'trigger' edge triggers the AWG model, a
+            % 'detector' edge reads one window.
             obj.readCalls = obj.readCalls + 1;
             pg = getObjByName(PulseGenerator.NAME);
-            events = obj.sequenceEvents(pg.sequence);
-            nWin = sum([events.window]);
-            v = zeros(nWin * pg.repeats, 1);
-            k = 0;
-            empty = repmat(struct('startStep', 0, 'steps', [], 'samples', 0, 'nonzero', 0, ...
-                                  'energy', 0, 'zeroCrossings', 0), 1, 2);
-            for r = 1:pg.repeats
-                played = empty; w = 0;
-                for e = 1:numel(events)
-                    if events(e).trigger
-                        played = obj.awgModel.trigger();
-                        w = 0;
-                    end
-                    if events(e).window
-                        w = w + 1; k = k + 1;
-                        v(k) = obj.responseFcn(played, w);
-                    end
+            S = pg.sequence;
+            T = S.duration;
+            R = pg.repeats;
+            trig = AwgSimDetector.streamEdges(obj.channelIntervals(pg, S, obj.triggerChannel), T, R);
+            det  = AwgSimDetector.streamEdges(obj.channelIntervals(pg, S, obj.detectorChannel), T, R);
+            ev = sortrows([trig(:), ones(numel(trig), 1); det(:), 2 * ones(numel(det), 1)]);
+            obj.lastTriggerEdges = numel(trig);
+            v = zeros(numel(det), 1);
+            played = repmat(struct('startStep', 0, 'steps', [], 'samples', 0, 'nonzero', 0, ...
+                                   'energy', 0, 'zeroCrossings', 0), 1, 2);
+            w = 0; k = 0;
+            for n = 1:size(ev, 1)
+                if ev(n, 2) == 1
+                    played = obj.awgModel.trigger();
+                    w = 0;
+                else
+                    w = w + 1; k = k + 1;
+                    v(k) = obj.responseFcn(played, w);
                 end
             end
             if numel(v) ~= obj.nReadsPrepared
@@ -88,20 +97,54 @@ classdef AwgSimDetector < SpcmPhotodiodeDummy
     end
 
     methods (Access = private)
-        function events = sequenceEvents(obj, S)
-            % One entry per pulse: does it fire a trigger (rising edge), does a detection
-            % window start in it (rising edge).
+        function iv = channelIntervals(~, pg, S, channel)
+            % [start end] rows (us) where `channel` is on within one repeat, after the delays.
             pulses = S.getPulses();
-            events = struct('trigger', {}, 'window', {});
-            prevTrig = false; prevDet = false;
+            t = 0; iv = zeros(0, 2);
             for p = 1:numel(pulses)
                 on = pulses(p).getOnChannels();
                 if ischar(on); on = {on}; end
-                trig = any(strcmp(on, obj.triggerChannel));
-                det  = any(strcmp(on, obj.detectorChannel));
-                events(end+1) = struct('trigger', trig && ~prevTrig, 'window', det && ~prevDet); %#ok<AGROW>
-                prevTrig = trig; prevDet = det;
+                d = pulses(p).duration;
+                if any(strcmp(on, channel))
+                    if ~isempty(iv) && abs(iv(end, 2) - t) < 1e-9
+                        iv(end, 2) = t + d;
+                    else
+                        iv(end+1, :) = [t, t + d]; %#ok<AGROW>
+                    end
+                end
+                t = t + d;
             end
+            if ~pg.fixDelays || isempty(iv)
+                return
+            end
+            [onDelay, offDelay] = pg.channelName2Delays(channel);
+            s = iv(:, 1)' - onDelay;
+            e = iv(:, 2)' - offDelay;
+            k = find(s < 0 & e > 0);
+            for j = fliplr(k)                       % split a pulse that straddles the start
+                s = [s(1:j), 0, s(j+1:end)];
+                e = [e(1:j-1), 0, e(j:end)];
+            end
+            s = s + (s < 0) * S.duration;
+            e = e + (e <= 0) * S.duration;
+            iv = sortrows([s(:), e(:)]);
+        end
+    end
+
+    methods (Static, Access = private)
+        function edges = streamEdges(iv, T, R)
+            % Rising-edge times of a channel over R repeats of length T, with the output low
+            % before the first repeat and after the last: intervals that touch across a repeat
+            % boundary are one pulse.
+            if isempty(iv)
+                edges = zeros(1, 0);
+                return
+            end
+            off = (0:R-1) * T;
+            S = iv(:, 1) + off;  E = iv(:, 2) + off;   % one column per repeat
+            [S, order] = sort(S(:));  E = E(:);  E = E(order);
+            isEdge = [true; S(2:end) > E(1:end-1) + 1e-9];
+            edges = S(isEdge)';
         end
     end
 

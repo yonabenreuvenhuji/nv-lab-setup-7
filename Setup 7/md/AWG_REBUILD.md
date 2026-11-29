@@ -499,11 +499,47 @@ property they set or read exists).
 | R8 | `rabiWalkCompare` fixed: its "classic" run now sets `useSequenceWalk = false`. It never did, and walk has been the default since 2026-11-26 (`f57b89b`), so since then it compared walk with walk. Also: passes per run left to the engine, the old re-arm arithmetic replaced by the engine's numbers | a lab comparison must compare the two paths | comparisons made with it after 2026-11-26 did not test anything. `walkAudit`, `ramseyGateTest` and `echoGateTest` set the mode explicitly, so their recorded results stand |
 | R9 | `compareGoldens` applies registered intended changes (`awgIntendedChanges`) to the golden first. Each is computed from the golden's own data (here: the gate from the golden's loaded taus), so the new code must produce exactly that | a remaining difference is then a regression | none |
 
-**Lab check (pending).** On the lab PC after `git pull` and `setup7Session`:
+**Lab check.** On the lab PC after `git pull` and `setup7Session`:
 1. The run script's coarse and fine Rabi cells as usual. Each average prints one `Walk average`
    line; retries should be 0 or rare. The fits should agree with earlier runs.
 2. `out = rabiWalkCompare;` (99 taus, 300 repeats, 2 averages, both paths, a few minutes, emits
    MW): pi time and contrast must agree within 2 sigma, and it prints where the time went.
+
+**First lab run (2026-11-29): every walk run failed the position check, the same way each time:
+"parked on step 4 after the run, not step 1"** (5 tries, then emergency stop; coarse cell and
+`rabiWalkCompare`). Classic ran (pi 35.7 ns, contrast 1.25%, R^2 0.99).
+
+*Cause: the pulse generator's delay correction adds one trigger per `pg.run`.* The AWG trigger
+channel has `onDelay` 1.4029 us (`setupInfo.json`), so `PulseGenerator.fixSequenceDelays` starts
+it 1.40 us early. A pulse that would then start before the repeat begins is split and its early
+part wrapped to the end of the same repeat ("fold the sequence"). In a stream of repeats, the end
+piece of repeat k joins the start piece of repeat k+1 into one pulse whose edge is 1.40 us before
+repeat k+1: correct. But a `pg.run` is finite:
+- its first repeat has only the start piece: its trigger edge is at t = 0, 1.40 us late (that
+  repeat plays the warm-up block, whose data are discarded);
+- its last repeat ends with an end piece: one more rising edge, the trigger of a repeat that never
+  comes. The AWG plays block 1 once more after the run and parks on block 2. Rabi block 1 has 3
+  steps, so block 2 starts on step 4.
+It never touched data: the extra edge comes after the last window. The old walk re-armed before
+every run (`resyncEveryPass`), which reset it every time; classic re-assigns every point. The
+position check is what exposed it. The simulator missed it because it replayed the sequence
+without delays; it now streams it as the Pulse Streamer does (below).
+
+*Probably also T1's problem (to check in phase 5).* T1 arms the AWG once per average and runs one
+`pg.run` per point on a sequence that alternates a no-pi and a pi half, one per trigger. One extra
+trigger per point would swap the two halves on every other point: in random order, half the
+points with |0> and |1> exchanged. The run script's T1 cell says "doesn't work yet".
+
+| # | Change | Why | Data impact |
+|---|---|---|---|
+| R10 | Engine: `withLeadIn` puts a lead-in of `lead` us at the front of every repeat with the channels of its final event, `lead` = the largest on/off delay among the sequence's pulse-generator channels, up to whole 10 ns (1.41 us here, from the trigger), and takes the same time off the final event when it is long enough (every class ends on a long initialisation; balanced Rabi: 42.85 us), so the repeat keeps its length; otherwise the repeat grows by `lead` (Rabi with `balancedSequence` off ends on 1 us). Nothing then starts before the repeat, so nothing wraps: exactly one trigger per repeat, and the first repeat's trigger is early like the others. The final event may not carry a nickname, a trigger or the detector. Only channels the pulse generator has are asked for their delay: asking about another (the `AWG` switch when `AWGorSRSswitch` is on, which the json turns off) makes it warn, and a switch object answers the warning with another query, endlessly (it hung the offline tests at 5 GB) | the cause above | none in steady state (the stream is the same); the first repeat is now timed correctly |
+| R11 | Test bench: `AwgSimDetector` streams the repeats with the channel delays and the wrap, as the hardware does, and counts edges across repeat boundaries. It reproduced the lab failure (390 repeats -> 391 trigger edges) before the fix | the tests must see what the hardware does | none |
+| R12 | Tests: a comparison now first requires every average to have completed (a failed average had left the two-output test comparing nothing and passing) | weak test | none |
+
+**Also seen (not changed):** classic retried 10 of 198 points on "pulse streamer time out".
+`PulseStreamerNewClass.run` gives up after 20 x the sequence time, 0.6 s for a 300-repeat Rabi
+point, which a slow network reply can exceed. The retry worked every time. A floor (e.g. 2 s)
+would stop it; that is outside the AWG code.
 
 ### Offline test bench (`Setup 7/tests/awg/`)
 

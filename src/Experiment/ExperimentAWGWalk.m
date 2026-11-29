@@ -203,7 +203,7 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
         function prepare(obj)
             obj.runsPerPerform = 1;
             obj.ensureAwgLoaded();
-            S = obj.pulseSequence();
+            S = obj.withLeadIn(obj.pulseSequence());
             obj.checkTriggersPerRepeat(S);
             obj.prepareInternal(S);
             if obj.useSequenceWalk
@@ -407,6 +407,52 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
                     end
                 end
             end
+        end
+
+        function S = withLeadIn(obj, S)
+            % The pulse generator corrects channel delays by starting each channel early, and a
+            % pulse that would then start before the repeat begins is wrapped to the end of the
+            % repeat (PulseGenerator.fixSequenceDelays). In an endless stream that is right. A
+            % pg.run is finite, so its last repeat ends with the trigger of a repeat that never
+            % comes: one extra AWG trigger per run, which leaves a walk one block ahead (seen
+            % in the lab: parked on block 2 after every run). The first repeat's trigger also
+            % comes late. So the repeat is rotated: the last `lead` us of its final event move
+            % to the front, `lead` covering the largest delay of its channels. The stream is
+            % the same and nothing wraps any more.
+            pg = getObjByName(PulseGenerator.NAME);
+            if ~pg.fixDelays
+                return
+            end
+            chans = S.activeChannelNames();
+            chans = chans(ismember(chans, pg.channelNames));    % asking about others warns, and a
+            lead = 0;                                           % switch object echoes the warning back
+            for k = 1:numel(chans)
+                [onDelay, offDelay] = pg.channelName2Delays(chans{k});
+                lead = max([lead, onDelay, offDelay]);
+            end
+            if lead <= 0
+                return
+            end
+            lead = ceil(lead * 100 - 1e-9) / 100;           % whole 10 ns
+            pulses = S.getPulses();
+            last = pulses(end);
+            lastCh = last.getOnChannels();
+            if ~isempty(last.nickname) || any(ismember({'trigger', 'trigger2', 'detector'}, lastCh))
+                obj.sendError(['The pulse sequence must end with an event that has no nickname and ' ...
+                    'neither a trigger nor the detector: the engine copies its channels to the front of ' ...
+                    'the repeat so no delay-corrected pulse wraps around it.']);
+            end
+            R = Sequence;
+            R.addEvent(lead, lastCh);
+            for p = 1:numel(pulses) - 1
+                R.addEvent(pulses(p).duration, pulses(p).getOnChannels(), pulses(p).nickname);
+            end
+            if last.duration > lead
+                R.addEvent(last.duration - lead, lastCh);   % rotated: the repeat keeps its length
+            else
+                R.addEvent(last.duration, lastCh);          % too short to give up `lead`: 1 lead longer
+            end
+            S = R;
         end
 
         function checkTriggersPerRepeat(obj, S)

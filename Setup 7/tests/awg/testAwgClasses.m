@@ -45,7 +45,9 @@ end
 function rabiWalkMatchesClassic(env)
     classic = runClass(env, 'AWGExpRabi', rabiSettings({'useSequenceWalk', false}));
     sigC = classic.signal; xC = classic.tau;
+    doneC = classic.currIter == classic.averages;   % read now: the next object deletes this one
     walk = runClass(env, 'AWGExpRabi', rabiSettings({}));
+    assert(doneC && walk.currIter == walk.averages, 'not every average completed (walk %d)', walk.currIter);
     assert(isequal(walk.tau, xC), 'walk and classic swept different taus');
     for a = 1:walk.currIter
         d = max(abs(walk.signal(:, :, a) - sigC(:, :, a)), [], 'all');
@@ -70,7 +72,9 @@ function mwQuadratureWalkMatchesClassic(env)
          'balancedSequence', 1};
     classic = runClass(env, 'AWGExpMwQuadrature', [q, {'useSequenceWalk', false}]);
     sigC = classic.signal; n = numel(classic.configs);
+    doneC = classic.currIter == 1;                  % read now: the next object deletes this one
     walk = runClass(env, 'AWGExpMwQuadrature', q);
+    assert(doneC && walk.currIter == 1, 'not every average completed');
     assert(n == 14 && isequal(walk.mCurrentXAxisParam.value, 1:n), 'x axis must be the 14 configurations');
     d = max(abs(walk.signal(:, :, 1) - sigC(:, :, 1)), [], 'all');
     assert(d < 1e-12, 'quadrature: walk differs from classic by %g', d);
