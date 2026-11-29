@@ -18,11 +18,77 @@ function changes = awgIntendedChanges(name)
             changes(end+1) = struct('what', ...
                 'CW burst = detectionDuration + mwPadding (was + laserInitializationDuration)', ...
                 'apply', @esrBurst);
+        case 'ramsey'
+            changes(end+1) = struct('what', ...
+                'MW gate = longest tau + both pulses as loaded, up to whole ns (was tau(end) + the requested halfPiTime)', ...
+                'apply', @(ref) trainGate(ref, name, false));
+        case {'echo_hahn', 'echo_xy8'}
+            changes(end+1) = struct('what', ...
+                'zero-step counts round(tau/base) - 1 (fix() lost one step on some points)', ...
+                'apply', @echoZeroSteps);
+            changes(end+1) = struct('what', ...
+                'MW gate = longest pulse train as loaded, up to whole ns (was from the requested taus and halfPiTime)', ...
+                'apply', @(ref) trainGate(ref, name, true));
     end
-    if startsWith(name, 'rabi_') || startsWith(name, 'esr_')     % every class on the engine
-        changes(end+1) = struct('what', ...
-            'lead-in: the last part of the final event moved to the front of the repeat', ...
-            'apply', @leadIn);
+    % every class is on the engine
+    changes(end+1) = struct('what', ...
+        'lead-in: the last part of the final event moved to the front of the repeat', ...
+        'apply', @leadIn);
+end
+
+function v = setting(name, key)
+    % A setting of golden configuration `name`, as requested (awgGoldenConfigs)
+    cfgs = awgGoldenConfigs();
+    s = cfgs{cellfun(@(c) strcmp(c.name, name), cfgs)}.settings;
+    k = find(strcmp(s(1:2:end), key), 1, 'last');
+    v = s{2*k};
+end
+
+function ref = trainGate(ref, name, isEcho)
+    % Ramsey: gate = tau + 2 halfPiTime; Echo: 2 tau cycles + 2 halfPiTime. The old classes
+    % built it before the load, from the requested taus and halfPiTime (Ramsey from tau(end));
+    % the new from the loaded ones: halfPiTime on the sample grid, Echo's taus snapped.
+    SR = ref.awg.sampleRateHz / 1e6;                    % samples per us
+    halfPi = setting(name, 'halfPiTime');
+    halfPiLoaded = round(halfPi * SR) / SR;
+    tauReq = setting(name, 'tau');
+    if isEcho
+        cyc = setting(name, 'cycles');
+        oldGate = 2*max(tauReq)*cyc + 2*halfPi;
+        newGate = 2*max(ref.x)*cyc + 2*halfPiLoaded;
+    else
+        oldGate = tauReq(end) + 2*halfPi;
+        newGate = max(ref.x) + 2*halfPiLoaded;
+    end
+    newGate = ceil(newGate * 1e3 - 1e-6) / 1e3;
+    isGate = abs(ref.ps.durations - oldGate) < 1e-9;
+    assert(any(isGate), 'trainGate: no event of the old gate length %g in %s', oldGate, name);
+    ref.ps.durations(isGate) = newGate;
+end
+
+function ref = echoZeroSteps(ref)
+    % AWGExpEcho: per half [first, (zero x n, pi, zero x n) x cycles, last]; the record merges
+    % neighbouring zero steps, so zero rows hold n or 2n. n becomes round(tau/base) - 1, with
+    % base the zero step's length. Zeros add only samples to the statistics.
+    SR = ref.awg.sampleRateHz / 1e6;
+    for i = 1:numel(ref.x)
+        for c = 1:numel(ref.points(i).steps)
+            s = ref.points(i).steps{c};
+            st = ref.points(i).stats{c};
+            isZero = all(s.signature(:, 2:4) == 0, 2);
+            assert(any(isZero), 'echoZeroSteps: point %d has no zero step (n = 0); not handled', i);
+            zeroSamples = s.signature(find(isZero, 1), 1);
+            nOld = s.rcount(find(isZero, 1));            % the first zero row follows `first`: n
+            nNew = round(ref.x(i) / (zeroSamples / SR)) - 1;
+            if nNew == nOld
+                continue
+            end
+            units = sum(s.rcount(isZero)) / nOld;
+            s.rcount(isZero) = s.rcount(isZero) / nOld * nNew;
+            st.samples = st.samples + units * (nNew - nOld) * zeroSamples;
+            ref.points(i).steps{c} = s;
+            ref.points(i).stats{c} = st;
+        end
     end
 end
 

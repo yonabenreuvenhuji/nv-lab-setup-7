@@ -37,7 +37,7 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
     %   S = pulseSequence(obj)                the pulse generator's sequence for one repeat;
     %                                         sets detectionPeriodsPerRepeat
     %   x = sweepAxis(obj)                    the sweep values, for the x axis
-    % and getTotalNumberOfParams (public). Optional: applyPlan, classicPointSetup,
+    % and getTotalNumberOfParams (public). Optional: applyPlan, classicPointSetup, canWalk,
     % publishSignal, alternateSignal. Helpers: mwGateChannels, channelPhaseRadians,
     % delayPads (timeDelay for waveforms at several frequencies).
 
@@ -159,6 +159,12 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
             % Classic mode, before point i: pulse-generator changes for this point.
         end
 
+        function tf = canWalk(obj) %#ok<MANU>
+            % false when the sweep is in the pulse sequence (it cannot change between
+            % blocks): walk mode is then refused.
+            tf = true;
+        end
+
         function dataParam = alternateSignal(obj) %#ok<MANU>
             % The alternate view as an ExpParam, or [] for none (Experiment's hook).
             dataParam = [];
@@ -237,6 +243,10 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
     methods (Access = protected)
         function prepare(obj)
             obj.runsPerPerform = 1;
+            if obj.useSequenceWalk && ~obj.canWalk()
+                obj.sendError(sprintf(['%s cannot run in walk mode: its sweep is in the pulse ' ...
+                    'sequence, which cannot change between blocks. Set useSequenceWalk = false.'], class(obj)));
+            end
             obj.ensureAwgLoaded();
             S = obj.withLeadIn(obj.pulseSequence());
             obj.checkTriggersPerRepeat(S);

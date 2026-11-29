@@ -4,10 +4,11 @@ For a session building a new AWG experiment (an Echo variant, a new pulse train,
 guide plus an experiment idea. Background and the reasons behind each rule: `AWG_REBUILD.md`.
 
 **Status (2026-11-29).** The engine (`src/Experiment/ExperimentAWGWalk.m`) and its contract below
-exist, are tested offline, and run Rabi in the lab. Worked examples: `AWGExpRabi` (section 8, the
-one to copy from), `AWGExpESR` and `AWGExpESRPulsed` (section 9), and
-`Setup 7/tests/awg/AwgTestSweep.m` (minimal, test-only). **Do not copy walk code from
-`AWGExpRamsey` or `AWGExpEcho`:** they still predate the engine and are being moved onto it.
+exist, are tested offline, and run Rabi and both ESRs in the lab. Every class named here is on
+the engine. Worked examples: `AWGExpRabi` (section 8, the one to copy from), `AWGExpESR` and
+`AWGExpESRPulsed` (section 9), `AWGExpRamsey`, `AWGExpEcho` and `AWGExpT1` (section 10), and
+`Setup 7/tests/awg/AwgTestSweep.m` (minimal, test-only). The other AWG classes in
+`src/Experiment/Experiments/` (spin lock, sensing, ...) predate the engine: do not copy from them.
 
 ## 1. What the engine does for you
 
@@ -94,8 +95,9 @@ already set. It must:
 If what can be built differs from what was asked (sweep values snapped to the sample grid or to a
 base step), set the property to what was built here and put it in the plan too, and implement
 `applyPlan(obj, plan)` to restore it on a cache hit. Snapping must be idempotent: snapping already
-snapped values must return them unchanged. Use `round` with care: `ceil(k*base/base)` can be k+1
-in floating point; Echo's `fix()` of a float lost one step on some points for this reason.
+snapped values must return them unchanged. `k*base/base` comes out as k +- 1e-15, so `ceil` of it
+can give k+1 and `fix` k-1 (the old Echo's `fix()` lost one step on some points for this reason).
+Snap up with `ceil(x/base - 1e-9)*base` and count steps with `round(x/base)`, as `AWGExpEcho` does.
 
 ### `[wav, rpt, trg] = awgBlock(obj, plan, c, i)`
 What AWG output `c` (1..`nChannels`) plays for sweep point `i`: row vectors of waveform indices,
@@ -130,6 +132,8 @@ The sweep values for the plot's x axis, and their number.
 - `applyPlan(obj, plan)`: restore snapped values on a cache hit (see `buildWaveforms`).
 - `classicPointSetup(obj, pg, i)`: classic mode only, pulse-generator changes before point `i`
   (e.g. `pg.changeSequence('MW', 'duration', obj.tau(i))`).
+- `canWalk(obj)`: return false when the sweep is in the pulse sequence (T1's wait); walk mode is
+  then refused, and the constructor should set `useSequenceWalk = false`.
 - `publishSignal(obj)`: the default plots, per window pair, signal over reference combined across
   averages (pair 1 to `signalParam`, pair 2 to `signalParam2`). Override for another observable.
 - `alternateSignal(obj)`: the alternate view, `[]` for none (the default).
@@ -239,3 +243,30 @@ Both sweep frequency, so each point needs its own waveform; read them for these 
 - **A different reduction across averages** (both): they override `getRatioDistributionValues`
   with `ratioAcrossAverages` (the ratio per average first, then combined), which the engine's
   `publishSignal` calls.
+
+## 10. Three more: `AWGExpRamsey`, `AWGExpEcho` and `AWGExpT1`
+
+- **Two halves per repeat** (all three, `doubleMeasurement`): the pulse sequence repeats its
+  half (trigger, pulses, readout, reference) twice, so it fires two triggers per repeat and has
+  four windows (`detectionPeriodsPerRepeat = 4`); every block has two trigger steps, one per
+  half. The engine's `publishSignal` puts pair 1 in `signalParam` and pair 2 in
+  `signalParam2`. With one half, the block has one trigger step and `publishSignal` is
+  overridden to empty `signalParam2`.
+- **One waveform per point** (Ramsey): both pi/2 pulses tau apart in one waveform, built with
+  one function so the second pulse continues the first one's phase. Simple, but one upload per
+  point and half; the load cache makes re-runs free.
+- **The sweep value as a repeat count** (Echo): a fixed set of waveforms, and tau as the
+  repeats of a zero step `base` long. `base` is a whole number of MW periods, so the carrier
+  stays coherent across steps, and the sample rate is set to make it whole samples
+  (`ChangeSampleRate(base)`). tau is snapped up to whole `base` (idempotently, section 3) and
+  restored by `applyPlan`, together with halfPiTime on the sample grid. The engine merges the
+  two zero steps between pi pulses.
+- **The gate from the loaded values** (Ramsey, Echo): `pulseSequence` runs after the load, so
+  the gate is built from the snapped taus and the rounded halfPiTime, rounded up to whole ns.
+- **A second x axis** (Echo): `sweepAxis` returns the total evolution `2*tau*cycles` and sets
+  `topParam.value = tau`.
+- **The sweep in the pulse sequence** (T1): the wait tau is a pulse-generator event, so one
+  repeat cannot suit every point and walk is impossible. `canWalk` returns false and the
+  constructor sets `useSequenceWalk = false`; `classicPointSetup` sets the wait per point;
+  `awgBlock` is the same for every point. `awgLoadParts` still holds tau, because classic
+  uploads one sequence per point.

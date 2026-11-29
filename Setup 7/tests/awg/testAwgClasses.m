@@ -17,6 +17,13 @@ function results = testAwgClasses()
         @esrCacheFollowsTheGap
         @pulsedWalkMatchesClassic
         @pulsedSequencePlotDraws
+        @ramseyWalkMatchesClassic
+        @ramseySingleMeasurement
+        @echoWalkMatchesClassic
+        @xy8WalkMatchesClassic
+        @echoSnapIsIdempotent
+        @t1HalvesStayInPlace
+        @t1RefusesWalk
     };
     results = struct('name', {}, 'ok', {}, 'msg', {});
     for k = 1:numel(tests)
@@ -147,4 +154,111 @@ function pulsedSequencePlotDraws(env)
     cleanup = onCleanup(@() close(fig)); %#ok<NASGU>     % closes the figure on exit
     evalc('p.plotPulsedSequence(fig);');
     assert(numel(findobj(fig, 'Type', 'axes')) == 5, 'the plot must draw its five panels');
+end
+
+function restore = lengthResponse(env)
+    % Ramsey's and Echo's pulses are the same at every tau, so the default response (MW-on
+    % time, zero crossings) would read every point alike. This one also depends on how long
+    % the block played, which tau sets.
+    old = env.spcm.responseFcn;
+    env.spcm.responseFcn = @lengthDependent;
+    restore = onCleanup(@() setResponse(env.spcm, old));
+end
+
+function setResponse(detector, f)
+    detector.responseFcn = f;
+end
+
+function v = lengthDependent(played, w)
+    v = 0.05;
+    if w == 1 && ~isempty(played) && played(1).samples > 0
+        x = played(1).samples * 1e-3 + played(1).nonzero * 1e-3 + played(1).zeroCrossings * 1e-2;
+        v = 0.05 * (1 - 0.1 * (0.5 + 0.5 * sin(x)));
+    end
+end
+
+function s = coherenceSettings(extra)
+    % As the run script's Ramsey and Echo cells, few repeats
+    s = [{'nChannels', 2, 'amplitude', -16 + [0 0], 'timeDelay', 0, 'repeats', 4, 'averages', 2, ...
+          'balancedSequence', 1, 'constantTime', 1, 'smallDelay', 0.5, 'isTracking', 0, ...
+          'shouldAutosave', false, 'laserInitializationDuration', 16, 'frequency', 2820.6, ...
+          'halfPiTime', 0.0539/2}, extra];
+end
+
+function ramseyWalkMatchesClassic(env)
+    r = lengthResponse(env); %#ok<NASGU>
+    walkMatchesClassic(env, 'AWGExpRamsey', coherenceSettings({'tau', round(0.005 : 0.031 : 1, 4)}));
+end
+
+function ramseySingleMeasurement(env)
+    % One half, one trigger per repeat (with two the blocks and repeats drift apart)
+    r = lengthResponse(env); %#ok<NASGU>
+    s = coherenceSettings({'tau', round(0.005 : 0.031 : 1, 4), 'doubleMeasurement', false});
+    walkMatchesClassic(env, 'AWGExpRamsey', s);
+    e = getObjByName(AWGExpRamsey.NAME);
+    assert(size(e.signal, 1) == 2 && isempty(e.signalParam2.value), 'one half: two windows, no |0> trace');
+end
+
+function echoWalkMatchesClassic(env)
+    r = lengthResponse(env); %#ok<NASGU>
+    walkMatchesClassic(env, 'AWGExpEcho', coherenceSettings({'piTime', 0.0539, 'cycles', 1, ...
+        'pulsePhase', 'Y', 'tau', 1:2:30}));
+end
+
+function xy8WalkMatchesClassic(env)
+    r = lengthResponse(env); %#ok<NASGU>
+    walkMatchesClassic(env, 'AWGExpEcho', coherenceSettings({'piTime', 0.0539, 'cycles', 8, ...
+        'pulsePhase', 'XYXYYXYX', 'tau', unique(round(linspace(1, 4, 25), 3))}));
+    e = getObjByName(AWGExpEcho.NAME);
+    base = env.model.waveformData(sprintf('%d', e.awgPlan.zero)).stats.samples / e.AWG.SampleRate;
+    assert(isequal(e.awgPlan.nZero, round(e.tau / base) - 1), 'zero steps must be tau/base - 1, rounded');
+    s = env.model.sequenceSteps(env.model.assigned{1});
+    stepsPerBlock = numel(s.wav) / (numel(e.tau) + e.walkWarmupTriggers);
+    assert(stepsPerBlock == 38, 'XY8 block: %g steps, expected 38 (two zero steps merged between pi pulses)', stepsPerBlock);
+end
+
+function echoSnapIsIdempotent(env)
+    % A run snaps tau and halfPiTime; a rebuild from the snapped values (cache miss, e.g. after
+    % another experiment) must keep them, and the cache must restore them on a hit
+    s = coherenceSettings({'piTime', 0.0539, 'cycles', 8, 'pulsePhase', 'XYXYYXYX', 'averages', 1, ...
+        'tau', unique(round(linspace(1, 4, 25), 3))});
+    e = runClass(env, 'AWGExpEcho', s);
+    snapped = e.tau; h = e.halfPiTime; n = e.awgPlan.nZero;
+    assert(~isequal(snapped, unique(round(linspace(1, 4, 25), 3))), 'the taus should have been snapped');
+    evalc('e.restart;');
+    assert(strcmp(e.awgLoadSource, 'cache') && isequal(e.tau, snapped), 'a restart must hit the cache and keep the taus');
+    env.awg.invalidateLoaded();
+    evalc('e.restart;');
+    assert(strcmp(e.awgLoadSource, 'upload'), 'must rebuild after invalidating the cache');
+    assert(isequal(e.tau, snapped) && e.halfPiTime == h && isequal(e.awgPlan.nZero, n), ...
+        'rebuilding from the snapped values moved them');
+end
+
+function s = t1Settings(extra)
+    s = [{'nChannels', 2, 'amplitude', -16 + [0 0], 'isTracking', 0, 'AWGorSRSswitch', 0, ...
+          'lastDelay', 1, 'repeats', 3, 'averages', 1, 'shouldAutosave', false, ...
+          'tau', unique(round(logspace(log10(100), log10(6000), 12))), ...
+          'detectionDuration', 0.5, 'referenceDetectionDuration', 0.5}, extra];
+end
+
+function t1HalvesStayInPlace(env)
+    % The first half has no pulse, the second the pi pulse, at every point. (Before the
+    % lead-in each pg.run fired one extra trigger and every other point had them swapped.)
+    t = runClass(env, 'AWGExpT1', t1Settings({}));
+    sig = t.signal(:, :, 1);
+    assert(numel(unique(round(sig(1, :), 9))) == 1 && numel(unique(round(sig(3, :), 9))) == 1, ...
+        'each half must read the same at every point: halves swapped on some');
+    assert(abs(sig(1, 1) - 0.0475) < 1e-9 && abs(sig(3, 1) - 0.0475) > 1e-4, ...
+        'the first half must be the one without the pulse');
+    assert(env.spcm.lastTriggerEdges == 2 * t.repeats, 'one trigger per half, none extra');
+end
+
+function t1RefusesWalk(env)
+    try
+        runClass(env, 'AWGExpT1', t1Settings({'useSequenceWalk', true}));
+        refused = false;
+    catch err
+        refused = contains(err.message, 'cannot run in walk mode');
+    end
+    assert(refused, 'T1 in walk mode must be refused');
 end

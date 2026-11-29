@@ -194,21 +194,23 @@ Data-affecting:
    the original). After `tau = ceil(tau/base)*base` the count comes out as k - 1e-15 and `fix` makes
    it k - 1, so the free evolution is `2*cycles*base` short while the x axis shows the requested
    tau. Re-run here: run-script XY8 list at 2820.6 MHz, 7 of 94 taus short by 2.4 us; at 2766 MHz,
-   16 of 94. Fix: `round()`.
+   16 of 94. Fix: `round()`. **Fixed in phase 5 (RE3).**
 2. **Echo's walk gate is built before `LoadAWG` rounds tau up** (gate at `:309` from `max(tau)`,
    rounding at `:473`), so the longest point's gate can be short by up to `2*cycles*base`.
+   **Fixed in phase 5 (RE2).**
 3. **Ramsey, Echo, T1 have no `set.tau`**, so changing only tau does not raise `changeFlag`, and the
    AWG is only reloaded on `changeFlag`: a new list of the same length can play the old taus under
-   the new labels.
+   the new labels. **Fixed in phase 5 (RE5).**
 4. **ESR reloads only on `changeFlag`** (`AWGExpESR.m:711`, from the original), and walk never
    re-assigns its sequence: after another experiment has used the AWG, a re-run plays whatever is
    loaded. Same family as 3.
 5. **Rabi and Ramsey build the gate from `tau(end)`, not `max(tau)`** (`AWGExpRabi.m:243`): an unsorted
-   list truncates pulses silently in walk.
+   list truncates pulses silently in walk. **Fixed in phases 3 (R1) and 5 (RE2).**
 6. **Ramsey/Echo walk with `doubleMeasurement = false`**: each block carries two triggers but a
-   repeat fires one, so taus get scrambled *(reviewer, unchecked)*.
+   repeat fires one, so taus get scrambled *(reviewer, unchecked)*. **Fixed in phase 5 (RE6).**
 7. **T1 `alternateSignal` has the opposite sign from the original** while its comment says the
-   orientation was kept *(reviewer, unchecked)*.
+   orientation was kept *(reviewer, unchecked)*. Checked in phase 5: true; cab337c's sign is
+   kept (T1-2).
 8. **CW ESR burst overhangs the reference window** by about 36 us (burst = detection + json laser
    init, gap 10 us), so the reference relies on MW-switch isolation *(reviewer; overhang certain,
    contamination unknown)*. **Decided:** `mwPadding` = 5 µs, phase 4 (section 9).
@@ -293,7 +295,8 @@ merging adjacent identical zero steps); passes per run from one digitizer budget
 after an assign); `channelPhase`.
 
 **Experiment classes**: ESR (CW), pulsed ESR, Rabi, Ramsey, Echo on the walk engine, each a few
-hundred lines; T1 keeps its arm-once-per-average path. Plotting that is specific to a class moves
+hundred lines; T1 keeps its arm-once-per-average path (built in phase 5 on the engine's classic
+path instead, re-arming every point: T1-1). Plotting that is specific to a class moves
 out of the class file.
 
 **Speed items folded in** (from the 2026-11-27 review): session kept open; O(n) validation; one
@@ -324,7 +327,10 @@ each run got exactly its triggers (11.1).
 4. ESR and pulsed ESR, same golden test. **Done offline 2026-11-29** (section 10, phase 4): the 4
    ESR goldens match (the CW ones with the intended burst change), walk equals classic point for
    point. **Lab 2026-11-29: works** (section 10, phase 4).
-5. Ramsey, Echo, T1.
+5. Ramsey, Echo, T1. **Done offline 2026-11-29** (section 10, phase 5): the 4 goldens match with
+   the intended changes (Echo's zero steps and gates, Ramsey's gate, the lead-in); walk equals
+   classic point for point; T1's half swap reproduced on the old class and gone on the new one.
+   Lab check pending.
 6. Call sites: run scripts, `setup7Session`, calibrations, diagnostics that still apply.
 7. Lab: the run script cell by cell against earlier results, with a per-`pg.run` time breakdown.
 
@@ -660,6 +666,72 @@ path, outside the AWG code (section 4), and the largest speed gain left for CW E
 the first arm), against 1.3-1.6 s for Rabi's 564 steps: the arm after a new sequence grows with
 its steps. That is 2% of a narrow CW average but ~25% of a pulsed one.
 
+### Phase 5: Ramsey, Echo and T1 on the engine (2026-11-29)
+
+`AWGExpRamsey`, `AWGExpEcho` and `AWGExpT1` are now subclasses of `ExperimentAWGWalk`: 215 lines
+(from 841), 290 (from 971) and 266 (from 871). They keep the physics: the waveforms (written
+with the same expressions, so the samples are identical), the blocks, the pulse sequences with
+their `smallDelay`, `balancedSequence` and `constantTime` branches, T1's three `mwGateMode`s,
+the projection labels and the alternate views. Ramsey and Echo walk by default; T1 runs on the
+engine's classic path. The run script's cells, `calibPulseTimes` and the gate tests
+(`ramseyGateTest`, `echoGateTest`, `t1GateTest`) use them unchanged (checked: every property
+they set or read exists; `resyncEveryPass` is still accepted, R5).
+
+**T1's half swap, confirmed offline before the rewrite.** The pre-rebuild `AWGExpT1` run on the
+simulator (which streams the delay wrap as the Pulse Streamer does, R11) with the golden `t1`
+settings: every 3-repeat `pg.run` delivered 7 trigger edges, not 6, and 6 of the 12 points read
+the pulse half in the first window and the no-pulse half in the second. The extra trigger of
+each run (phase 3) left the AWG on the other half for the next point; T1 armed once per
+average, so nothing put it back. In a random order that swaps |0> and |1> on half the points,
+which is why the run script's T1 cell "doesn't work yet". Both fixes below remove it on their
+own: the lead-in (R10) gives exactly one trigger per half, and the engine's classic path
+re-arms every point.
+
+| # | Change | Why | Data impact |
+|---|---|---|---|
+| RE1 | Ramsey and Echo: the walk, cache, upload, classic and publishing code is the engine's | 6.2, plan in section 7 | none |
+| RE2 | Ramsey and Echo: the MW gate is built after the load, from the loaded values (max tau, halfPiTime on the sample grid, Echo's snapped taus), rounded up to whole ns. Was built before the load from `tau(end)` (Ramsey) or `max(tau)` (Echo) of the requested list and the requested halfPiTime | 6.1 items 2 and 5 | **Echo's longest point's pulse train ran past the gate**: golden XY8 gate 240.054 -> 240.571 us (0.52 us longer), Hahn 120.054 -> 120.114 us. Ramsey 2.5537 -> 2.554 us (sub-ns only, its taus are sorted). Goldens: these durations only (`awgIntendedChanges`) |
+| RE3 | Echo: zero-step count `round(tau/base) - 1` (was `fix`) | 6.1 item 1: after snapping, `tau/base` is k - 1e-15 on some points and `fix` lost a whole step per zero gap | golden XY8: **7 of 94 points played 2.4 us of free evolution short per half** while the x axis showed the requested tau; Hahn: none. Goldens: those repeat counts (`awgIntendedChanges`, computed from the golden's zero step and taus) |
+| RE4 | Echo: snapping is idempotent: the zero step rounds up to whole MW periods and tau up to whole zero steps with `ceil(x - 1e-9)`; the snapped taus and halfPiTime go into the plan and `applyPlan` restores them on a cache hit | rebuilding from already snapped values (a cache miss after another experiment) must not move them; a bare `ceil` of k + 1e-15 moved a value up one step | none in the goldens; `echoSnapIsIdempotent` |
+| RE5 | `set.tau` raises `changeFlag` in all three | 6.1 item 3 (the AWG was reloaded only on `changeFlag`; now it is checked every prepare anyway, E2) | prevents wrong data |
+| RE6 | Ramsey and Echo with `doubleMeasurement = false`: the block is the first half only (one trigger), the second waveform is not built, `signalParam2` is empty | 6.1 item 6: each block waited for two triggers while a repeat fired one, so walk filed every point under the wrong tau (the engine now refuses the mismatch, E10) | prevents wrong data |
+| RE7 | Ramsey: full sample rate (16 GS/s) set before building; Echo sets its own (`ChangeSampleRate(base)`) as before | as ES2: Ramsey built at whatever rate the previous experiment left (Echo's or Rabi's) | none in the goldens (run at 16 GS/s) |
+| RE8 | Echo: the engine merges the two zero steps between pi pulses into one | E10, the speed item from section 7 | none: XY8 block 52 -> 38 steps, the same playback |
+| RE9 | Echo: only the pi waveforms the phases use are built (Hahn 'Y': no X pulse) | fewer uploads | none |
+| RE10 | Echo: one line when the walk gate's excess passes the 240 us `echoGateTest` validated (was a paragraph from 10 us) | comments and prints describe the code | none |
+| RE11 | Ramsey and Echo: the load cache (engine). Ramsey uploads one waveform per tau, half, and output (650 for the run-script cell) | the speed item in section 7 | a re-run or restart with the same settings sends nothing |
+| T1-1 | T1 on the engine's classic path: per point the wait is set (`classicPointSetup`), the AWG assigned and armed, one `pg.run`. Was: armed once per average. Walk is refused (`canWalk`, E15): its sweep is in the pulse sequence | the half swap above; T1's points are long (36 s at tau = 6 ms with 3000 repeats), so a re-arm per point (~0.1-0.4 s, 11.1) costs nothing | **fixes the swap**: offline every point reads the no-pulse half first (`t1HalvesStayInPlace`) |
+| T1-2 | Alternate view `\|0> - \|1>` (rows 1-2 minus rows 3-4), as in cab337c. The original computed rows 3-4 minus rows 1-2, its labels saying rows 1-2 were \|1>, which is backwards (the first half has no pulse). Kept: it means the same as Ramsey's and Echo's view, positive after the pulse | 6.1 item 7 (reviewer): cab337c changed the sign deliberately while its comment said the orientation was kept; the run script marks the AWG T1 as not working, so there is no trusted earlier T1 to stay consistent with | none against cab337c; opposite sign from the original |
+| T1-3 | Removed: `mwChannelNames` (the engine's `mwGateChannels` reads `activeChannels`, so a json `MWChannel` cell cannot break it), `checkProjectionLabels` (a run-time guess at the swap, which is fixed and tested offline), `usePulseGate`, the long dose prints (one line now) | E12; comments describe the code | none |
+| T1-4 | piTime on the sample grid goes into the plan; `applyPlan` restores it on a cache hit | E3 | none |
+| E15 | Engine: optional hook `canWalk` (default true); `prepare` refuses walk mode when it is false | T1-1 | none |
+
+Also from the engine for all three, with no data change in the goldens: the lead-in (R10),
+outputs `activeChannels` (6.2), passes per `pg.run` from the one budget (E8), the position
+check (E6), every prepare checked against the load cache (E2).
+
+**Kept as they were, deliberately:** Ramsey's balanced dark copy of the gate lasts `max(tau)`,
+without the two pulses, and its nickname differs from the gate's (`MW`, not `tau`), so classic
+mode does not shorten it; Echo's dark copy is the full gate and does. Both are lab edits, and
+the reference half is dark either way. `smallDelay` events are dark (in the original Ramsey they
+were 1 us with the MW switch open). Echo's `base` = min(0.5 us, `tau(1)`, the smallest tau step)
+can pick a short base for a list with one close pair.
+
+**Broken by phase 5:** nothing. The diagnostics that name removed internals do so only in
+comments (`t1Contrast`, `echoFitRobust`, `ramseyGateTest`, `expGrab`), or test a copy of the old
+code without the class (`testEchoWalk` copies `blockFor` with its `fix`, `testRamseyWalk`,
+`testT1Gate`); phase 6 decides which stay.
+
+**Lab check.** On the lab PC after `git pull` and `setup7Session`:
+1. The run script's Ramsey, Echo and XY8 cells as usual. Each average prints one
+   `Walk average` line; retries should be 0 or rare. The fits should agree with earlier runs.
+   Echo prints its snapped tau grid; XY8's longest points now have their full pulse train
+   inside the gate (RE2), and 7 of its points their full free evolution (RE3, at 2820.6 MHz).
+2. The AWG T1 cell. Expected: the |0> trace flat, the |1> trace decaying, `t1FitRobust`
+   reporting a T1 (it could not before: half the points had the traces swapped).
+3. Optionally `AWGExpRamsey` with `useSequenceWalk = false` at the same settings, to compare
+   walk with classic, as `rabiWalkCompare` did for Rabi.
+
 ### Offline test bench (`Setup 7/tests/awg/`)
 
 | File | What |
@@ -672,8 +744,8 @@ its steps. That is 2% of a narrow CW average but ~25% of a pulsed one.
 | `golden/*.mat` | The records of the **pre-rebuild** code (cab337c driver + classes), 236 KB. |
 | `captureGoldens.m` + `legacy/` | How the goldens were made: the cab337c driver with its transport replaced by `AwgScpiModel`, and a `range()` stand-in. Run once; kept until the rebuild is done. `legacy/` must never be on the path outside `captureGoldens` (it shadows the real dummy driver and `range`); `matlabUpgradeCheck` skips it. |
 | `compareGoldens.m`, `awgCompareRecords.m` | Run every configuration on the current code and list the differences from its golden. |
-| `awgIntendedChanges.m` | The deliberate differences per configuration, applied to the golden before comparing (phase 3: the Rabi gate and the lead-in; phase 4: the CW burst). |
-| `testAwgClasses.m` | Per class on the engine: walk equals classic point for point, the second run hits the cache, the data save. Rabi, `AWGExpMwQuadrature`, CW ESR (also: the padding follows the gap, a new gap reloads) and pulsed ESR (also: the sequence plot draws). |
+| `awgIntendedChanges.m` | The deliberate differences per configuration, applied to the golden before comparing (phase 3: the Rabi gate and the lead-in; phase 4: the CW burst; phase 5: the Ramsey and Echo gates, Echo's zero-step counts, the lead-in for all). |
+| `testAwgClasses.m` | Per class on the engine: walk equals classic point for point, the second run hits the cache, the data save. Rabi, `AWGExpMwQuadrature`, CW ESR (also: the padding follows the gap, a new gap reloads), pulsed ESR (also: the sequence plot draws), Ramsey (also: one half), Echo Hahn and XY8 (also: the zero steps, 38 steps per XY8 block, snapping idempotent), T1 (the halves stay in place, walk refused). |
 | `testAwgDriver.m` | 11 unit tests of the driver on the dummy. |
 | `AwgTestSweep.m` | Test-only experiment on the engine: point i plays x(i) repeats of a short cosine, so every point reads differently on the simulated detector. Options switch on snapping, split blocks, extra triggers, long blocks. |
 | `testWalkEngine.m` | 10 engine tests against a classic run of the same experiment (each point measured on its own, so it cannot be misfiled): walk data per point, two outputs, a lost trigger caught and the run redone, repeated failures stop the run, cache hit with the outputs switched back on, snapped values hit the cache, split blocks upload the same steps, passes per run within budget, a trigger-count mismatch refused, the step limit refused. |
@@ -697,6 +769,7 @@ How to run (fresh MATLAB each; this PC has R2026b without toolboxes, which is en
 | Real transport (`visadev` I/O methods) | cannot be tested here | **`labDriverCheck` 2026-11-28, three runs: pass** (driver class, upload arrives, empty error queue, arms to state 1, `EnsureRunning` does not re-arm). Numbers in 11.1 |
 | Sequencer position and forced jumps (`labDriverCheck` check 5) | runs end to end on the model (the dummy pulse generator does not trigger the model, so its checks fail offline by design) | **run 3: pass.** `SCSTep?` names the parked step ([1 3 1 3]); an IMM jump lands on step 1 and waits, but takes ~0.6 s (11.1) |
 | Phase 3 Rabi on the engine | goldens: 12/12 (the 4 Rabis with the intended changes only); `testAwgClasses` 3/3; `testWalkEngine` 10/10 with the save check | **2026-11-29: works** after the lead-in fix: 0 retries, fits R^2 0.998-0.9997, 7.9x faster than classic. Walk vs classic: contrast 2.4 sigma, pi 2.1 sigma, f 0.3% (6.4 statistical sigma; drift or an ordering effect, unresolved) |
+| Phase 5 Ramsey, Echo, T1 on the engine | goldens 12/12 (the 4 with their intended changes; without the zero-step change 7 XY8 points differ); `testAwgClasses` 15/15; `testWalkEngine` 10/10. The pre-rebuild T1 swaps its halves on 6 of 12 points on the simulator, the new one on none | pending |
 | Phase 4 CW and pulsed ESR on the engine | goldens 12/12 (the 3 CW ESRs with the intended burst change only; without it all 402 point-channels differ, so the test sees it); `testAwgClasses` 8/8; `testWalkEngine` 10/10 | **2026-11-29: works.** All four cells in walk mode, fits as expected; 5 vs 1 us padding agree within 1 sigma. Pulse Streamer timeouts on short CW runs (its 20 x sequence-time limit), all retried |
 | A real run on the new driver | - | the run script's cells, compared with earlier results |
 
