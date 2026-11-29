@@ -163,32 +163,16 @@ end
 
 
 %% Ramsey  --  T2*, on resonance
-% No detuning needed: the 14N hyperfine splitting gives a 2.158 MHz beat, which is the fringe.
+% Frequency, halfPiTime, amplitude and windows from the json. No detuning needed: the 14N
+% hyperfine splitting (2.158 MHz) gives the fringes.
 h.control('auto');
 
 r = AWGExpRamsey;
 r.loadJsonParams('all', jsonLocation);
-r.nChannels = 2;
-r.amplitude = -16 + [0 0];
-r.timeDelay = 0;
-r.halfPiTime = 0.0539/2;
-r.frequency  = 2820.6;
+r.tau              = round(0.01 : 0.015 : 2.5, 3);  % us; ~30 points per hyperfine beat
 r.repeats          = 3000;
 r.averages         = 2;
 r.balancedSequence = 1;
-r.constantTime     = 1;             % else the laser duty cycle varies across the scan: T2* biased short
-r.smallDelay       = 0.5;
-r.isTracking       = 0;
-r.shouldAutosave   = false;
-r.laserInitializationDuration = 16; % level 2's SNR-per-time optimum; delete to use the json
-
-hyperfineMHz = 2.158;               % 14N. Use 3.030 and nHyperfine = 2 for a 15N sample.
-tauMax       = 2.5;                 % past T2*, or the decay is an extrapolation
-perBeat      = 30;
-dtau         = round(1/(hyperfineMHz*perBeat), 4);
-r.tau        = round(0.005 : dtau : tauMax, 4);
-fprintf('Ramsey tau: %d points, %.4f us step, %.2f us span = %.1f beats of %.3f us\n', ...
-        numel(r.tau), dtau, max(r.tau), max(r.tau)*hyperfineMHz, 1/hyperfineMHz);
 
 r.AWG.resetCommandCount; tId = tic;
 r.run;
@@ -197,8 +181,6 @@ fprintf('Ramsey: %.1f s, %d SCPI commands\n', toc(tId), r.AWG.commandCount);
 o = ramseyFitRobust(struct('exp', r));
 fprintf('T2* = %.3f +/- %.3f us, detuning %.3f +/- %.3f MHz, contrast %.2f %%\n', ...
         o.T2star, o.T2starErr, o.delta, o.deltaErr, 100*o.contrast);
-% Variants: add 'showResid', 'showSpectrum', 'useProjection','one', 'nHyperfine',2 or
-% 'fitHyperfine',true to the struct. testRamseyFit grades the fitter without hardware.
 
 
 %% Ramsey, sanity check  --  on the fit you just ran
@@ -242,77 +224,47 @@ end
 
 
 %% Echo  --  T2
-% First time: testEchoWalk (~1 s, no hardware) and echoGateTest (~4 min, does the fixed MW
-% gate leak?). Walk holds the gate at max(tau), so a leak would look like a shorter T2.
+% Frequency, halfPiTime, piTime, amplitude and windows from the json. x axis: the total
+% evolution 2*tau*cycles. Walk holds the MW gate at the longest tau; echoGateTest found up to
+% 240 us of excess harmless.
 h.control('auto');
 
 e = AWGExpEcho;
 e.loadJsonParams('all', jsonLocation);
-e.nChannels = 2;
-e.amplitude = -16 + [0 0];
-e.timeDelay = 0;
+e.cycles           = 1;                 % Hahn echo
+e.pulsePhase       = 'Y';
+e.tau              = 1 : 1 : 60;        % us; linear, so the 13C revivals are sampled
 e.repeats          = 2000;
 e.averages         = 2;
 e.balancedSequence = 1;
-e.constantTime     = 1;
-e.smallDelay       = 1;
-e.isTracking       = 0;
-e.shouldAutosave   = false;
-e.laserInitializationDuration = 16;
-e.cycles           = 1;             % 1 = plain Hahn echo
-e.pulsePhase       = 'Y';
-e.frequency        = 2820.6;
-e.halfPiTime       = 0.0539/2;
-e.piTime           = 0.0539;
-
-% Linear, not log: a log grid cannot sample the 13C revivals. If the fit reports only one
-% revival, double the span.
-e.tau = unique(round(linspace(1, 60, 60), 3));
-fprintf('Echo tau: %d points, %.1f to %.1f us -> evolution %.1f to %.1f us at cycles = %d\n', ...
-        numel(e.tau), min(e.tau), max(e.tau), ...
-        2*min(e.tau)*e.cycles, 2*max(e.tau)*e.cycles, e.cycles);
 
 e.AWG.resetCommandCount; tId = tic;
 e.run;
 fprintf('Echo: %.1f s, %d SCPI commands\n', toc(tId), e.AWG.commandCount);
 
-% p (stretch) is fitted, so compare o.coherenceArea between runs rather than T2.
-o = echoFitRobust(struct('exp', e, 'T1us', []));      % T1us fills in the T2 <= 2*T1 check
+o = echoFitRobust(struct('exp', e));
 fprintf('Echo: T2 = %.3f +/- %.3f us, p = %.2f, contrast = %.3f%%\n', ...
         o.T2, o.T2Err, o.p, 100*o.contrast);
 
 
 %% Echo, XY8  --  T2 under decoupling
-% tau is the half-spacing: total evolution = 2*tau*cycles. The MW gate grows 8x with
-% cycles; echoGateTest validated up to 240 us of excess, which is where this tau list stops.
+% As the Echo cell, with 8 pi pulses. The gate reaches 2*15*8 = 240 us.
+h.control('auto');
+
 e = AWGExpEcho;
 e.loadJsonParams('all', jsonLocation);
-e.nChannels = 2;
-e.amplitude = -16 + [0 0];
-e.timeDelay = 0;
+e.cycles           = 8;
+e.pulsePhase       = 'XYXYYXYX';        % XY8; cycles = 16 repeats it: XY16
+e.tau              = 1 : 0.15 : 15;     % us, half the pi-pulse spacing
 e.repeats          = 2000;
 e.averages         = 2;
 e.balancedSequence = 1;
-e.constantTime     = 1;
-e.smallDelay       = 1;
-e.isTracking       = 0;
-e.shouldAutosave   = false;
-e.laserInitializationDuration = 16;
-e.cycles           = 8;
-e.pulsePhase       = 'XYXYYXYX';    % XY8; at cycles = 16 it repeats, giving XY16
-
-e.tau = unique(round(linspace(1, 15, 120), 3));
-fprintf('XY8 tau: %d points, %.2f to %.2f us -> evolution %.1f to %.1f us, gate %.1f us\n', ...
-        numel(e.tau), min(e.tau), max(e.tau), ...
-        2*min(e.tau)*e.cycles, 2*max(e.tau)*e.cycles, ...
-        2*max(e.tau)*e.cycles + 2*e.halfPiTime);
 
 e.AWG.resetCommandCount; tId = tic;
 e.run;
 fprintf('XY8: %.1f s, %d SCPI commands\n', toc(tId), e.AWG.commandCount);
 
-% T2 and the revival period are valid here; the implied 13C field is not (Hahn-echo mapping).
-o = echoFitRobust(struct('exp', e));
+o = echoFitRobust(struct('exp', e));    % T2 and the revival period (not the 13C field: Hahn mapping)
 
 
 %% T1  --  ExpT1
@@ -325,43 +277,24 @@ t.run;
 %o = t1FitRobust(struct('exp', t));
 
 
-%% T1  --  AWGExpT1. Doesn't work yet.
-% No walk mode: the AWG is already armed once per sweep. mwGateMode stays 'tau' until
-% t1GateTest (~25 min) says whether the open gate leaks; a leak would just shorten T1.
+%% T1  --  AWGExpT1
+% Frequency, piTime, amplitude and windows from the json. Classic mode only (tau is a wait in
+% the pulse sequence): the AWG is re-armed at every point. The MW switch stays open through
+% the wait (mwGateMode 'tau'); t1GateTest says whether that leaks.
+h.control('auto');
+
 t = AWGExpT1;
 t.loadJsonParams('all', jsonLocation);
-t.nChannels = 2;
-t.amplitude = -16 + [0 0];          % the amplitude the pulse times were calibrated at
-t.isTracking     = 0;
-t.GIMeas         = 0;
-t.AWGorSRSswitch = 0;
-t.lastDelay      = 1;
-t.repeats        = 3000;
-t.averages       = 6;               % ~0.4% signal needs ~18000 shots per point
-t.shouldAutosave = false;
-t.constantTime   = false;           % 4.6x faster; if the |0> control goes past ~3 sigma, set true
-t.mwGateMode     = 'tau';           % 'tau' | 'pulse' (closed during the wait) | 'all'
-t.tau            = unique(round(logspace(log10(100), log10(6000), 12)));
-t.detectionDuration = 0.5;
-t.referenceDetectionDuration = 0.5;
-t.run;
+t.tau      = unique(round(logspace(log10(100), log10(6000), 12)));   % us
+t.repeats  = 3000;
+t.averages = 6;                         % ~0.4% contrast needs ~18000 shots per point
 
-% Read o.measured, the |0> control and span/T1 before T1 itself.
-o = t1FitRobust(struct('exp', t));
-if ~o.measured
-    fprintf(['\nT1: NOT MEASURED -- read the reasons the fit printed. Before touching repeats,\n' ...
-             '    check the contrast (%.3f%%): Echo gets ~0.3%% here, so a T1 should too. If it is\n' ...
-             '    well under that, the pi pulse is the first suspect -- run the Rabi sanity cell\n' ...
-             '    at THESE settings and confirm piTime against it.\n'], 100*o.contrast);
-else
-    fprintf('T1 = %.0f +/- %.0f us, p = %.2f, rate = %.4g /us, contrast %.3f%%\n', ...
-            o.T1, o.T1Err, o.p, o.ratePerUs, 100*o.contrast);
-    if o.controlTestable
-        fprintf('     |0> control %.1f sigma from flat\n', o.flatnessSigma);
-    else
-        fprintf('     |0> control NOT TESTABLE -- see the report\n');
-    end
-end
+t.AWG.resetCommandCount; tId = tic;
+t.run;
+fprintf('T1: %.1f s, %d SCPI commands\n', toc(tId), t.AWG.commandCount);
+
+o = t1FitRobust(struct('exp', t));      % if o.measured is false, it prints why
+fprintf('T1 = %.0f +/- %.0f us, p = %.2f, contrast %.3f%%\n', o.T1, o.T1Err, o.p, 100*o.contrast);
 
 
 %% ---- diagnostics ------------------------------------------------------
