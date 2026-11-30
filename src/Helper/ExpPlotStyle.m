@@ -142,22 +142,58 @@ classdef ExpPlotStyle
             end
         end
 
-        function settleLimits(gAxes)
+        function settleLimits(gAxes, fresh)
             % After a redraw: the held limits if the user zoomed, else the automatic ones,
             % frozen either way (so the next noteUserLimits has something to compare with).
+            %
+            % fresh: the redraw put the limits back to automatic (plotResults does, every
+            % update), so they are the ones the auto-scale button returns to. A redraw of the
+            % fit alone (Auto-fit after an average) is NOT fresh: the limits on the axes then
+            % are whatever was there -- a zoom, say -- and taking them as "automatic" made
+            % Home return to that zoom.
+            if ~exist('fresh', 'var'); fresh = true; end
             if isempty(gAxes) || ~isgraphics(gAxes); return; end
             ExpPlotStyle.ensureInteractive(gAxes);
-            auto = [xlim(gAxes), ylim(gAxes)];
-            setappdata(gAxes, 'ExpAutoLimits', auto);
-            held = getappdata(gAxes, 'ExpHeldLimits');
-            lim = auto;
-            if numel(held) == 4 && all(isfinite(held)) && held(2) > held(1) && held(4) > held(3)
-                lim = held;
+            if fresh
+                ExpPlotStyle.autoY(gAxes);      % y to what is VISIBLE (a hidden |0> is out)
+                setappdata(gAxes, 'ExpAutoLimits', [xlim(gAxes), ylim(gAxes)]);
             end
-            if all(isfinite(lim)) && lim(2) > lim(1) && lim(4) > lim(3)
+            held = getappdata(gAxes, 'ExpHeldLimits');
+            lim = [xlim(gAxes), ylim(gAxes)];
+            if ExpPlotStyle.validLim(held); lim = held; end
+            if ExpPlotStyle.validLim(lim)
                 xlim(gAxes, lim(1:2)); ylim(gAxes, lim(3:4));
             end
             setappdata(gAxes, 'ExpLastLimits', [xlim(gAxes), ylim(gAxes)]);
+        end
+
+        function refitVisible(gAxes)
+            % Something was hidden or shown: fit y to what is visible now. A held zoom stays.
+            if isempty(gAxes) || ~isgraphics(gAxes); return; end
+            if ExpPlotStyle.validLim(getappdata(gAxes, 'ExpHeldLimits')); return; end
+            ExpPlotStyle.autoY(gAxes);
+            auto = getappdata(gAxes, 'ExpAutoLimits');
+            if ExpPlotStyle.validLim(auto); auto(3:4) = ylim(gAxes); else; auto = [xlim(gAxes), ylim(gAxes)]; end
+            setappdata(gAxes, 'ExpAutoLimits', auto);
+            setappdata(gAxes, 'ExpLastLimits', [xlim(gAxes), ylim(gAxes)]);
+        end
+
+        function autoY(gAxes)
+            % y from what is VISIBLE -- MATLAB's automatic limits leave hidden lines out, so a
+            % hidden |0> (Projections: |1> only) no longer sets the scale -- with the legend's
+            % headroom on top: what apply does, once visibility is known.
+            ylim(gAxes, 'auto');
+            yl = ylim(gAxes);
+            lg = gAxes.Legend;
+            span = yl(2) - yl(1);
+            if ~isempty(lg) && isvalid(lg) && strcmp(lg.Visible, 'on') && all(isfinite(yl)) && span > 0
+                yl(2) = yl(2) + 0.28*span;
+            end
+            if all(isfinite(yl)) && yl(2) > yl(1); ylim(gAxes, yl); end
+        end
+
+        function tf = validLim(L)
+            tf = numel(L) == 4 && all(isfinite(L)) && L(2) > L(1) && L(4) > L(3);
         end
 
         function releaseLimits(gAxes)
@@ -172,11 +208,13 @@ classdef ExpPlotStyle
             if isempty(gAxes) || ~isgraphics(gAxes); return; end
             if isappdata(gAxes, 'ExpHeldLimits'); rmappdata(gAxes, 'ExpHeldLimits'); end
             auto = getappdata(gAxes, 'ExpAutoLimits');
-            if numel(auto) == 4 && all(isfinite(auto)) && auto(2) > auto(1) && auto(4) > auto(3)
-                xlim(gAxes, auto(1:2)); ylim(gAxes, auto(3:4));
+            if ExpPlotStyle.validLim(auto)
+                xlim(gAxes, auto(1:2));         % the sweep, as the last full redraw set it
             else
-                axis(gAxes, 'auto');
+                xlim(gAxes, 'auto');
             end
+            ExpPlotStyle.autoY(gAxes);          % y recomputed, not remembered
+            setappdata(gAxes, 'ExpAutoLimits', [xlim(gAxes), ylim(gAxes)]);
             setappdata(gAxes, 'ExpLastLimits', [xlim(gAxes), ylim(gAxes)]);
         end
 

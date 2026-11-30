@@ -57,7 +57,7 @@ function S = fitStyle()
 %             'decay'    slate dashed            the decay of the whole fringe (the default)
 %             'beat'     muted brick, dash-dot   the slow beat of two or more frequencies
 %                                                (Ramsey's hyperfine beat, Rabi's two lines)
-%             'carrier'  slate dotted            the other factor (Ramsey's detuning cosine)
+%             'carrier'  muted violet, dotted    the other factor (Ramsey's detuning cosine)
 %           S.envelopeProps(style) gives the line properties, so ExpFit draws the same lines.
 % band     pale grey fill, for a +/- 1 sigma region
 %
@@ -246,7 +246,9 @@ function pr = envelopeProps(style)
         case 'beat'
             pr = {'LineStyle', '-.', 'LineWidth', 1.3, 'Color', 0.62*C.fit + 0.38*C.surface};
         case 'carrier'
-            pr = {'LineStyle', ':', 'LineWidth', 1.6, 'Color', C.env};
+            % muted violet: apart from the slate decay it shares a family with, and from every
+            % series colour (blue, amber, slate) and the brick fit and beat
+            pr = {'LineStyle', ':', 'LineWidth', 1.7, 'Color', [0.47 0.36 0.62]};
         otherwise
             pr = {'LineStyle', '--', 'LineWidth', 1.2, 'Color', C.env};
     end

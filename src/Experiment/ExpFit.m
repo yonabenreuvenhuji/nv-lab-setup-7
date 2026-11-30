@@ -106,7 +106,7 @@ classdef ExpFit
             % the phase ramp, for the fits of single traces (the fitter reads it itself from
             % the experiment in the normal view): without it the alternate view's |0> - |1>
             % would report the fringe and no sign
-            s.fromExp = struct('virtualDetuningMHz', 'virtualDetuning');
+            s.fromExp = struct('virtualDetuningMHz', 'virtualDetuning', 'rampSense', 'rampSense');
         end
 
         function s = echo(~)
@@ -316,13 +316,27 @@ classdef ExpFit
             for j = 1:numel(En)
                 style = 'decay';
                 if isfield(En, 'style') && ~isempty(En(j).style); style = En(j).style; end
+                % key: stable across refits (the name carries the fitted numbers); default:
+                % shown until the user picks otherwise. Fitters that give neither: the name up
+                % to its numbers, and shown.
+                key = ExpFit.envKey(En(j).name);
+                if isfield(En, 'key') && ~isempty(En(j).key); key = En(j).key; end
+                dflt = true;
+                if isfield(En, 'default') && ~isempty(En(j).default); dflt = logical(En(j).default); end
                 E(end+1) = struct('name', En(j).name, 'style', style, ...
-                    'hi', (En(j).hi - shift) * scale, 'lo', (En(j).lo - shift) * scale); %#ok<AGROW>
+                    'hi', (En(j).hi - shift) * scale, 'lo', (En(j).lo - shift) * scale, ...
+                    'key', key, 'default', dflt); %#ok<AGROW>
             end
         end
 
         function E = emptyEnv()
-            E = struct('name', {}, 'style', {}, 'hi', {}, 'lo', {});
+            E = struct('name', {}, 'style', {}, 'hi', {}, 'lo', {}, 'key', {}, 'default', {});
+        end
+
+        function k = envKey(name)
+            % An envelope's name up to its first number: 'decay, T_2^* = 1.02 \mus' -> 'decay'
+            k = strtrim(regexp(char(name), '^[^,=]*', 'match', 'once'));
+            if isempty(k); k = char(name); end
         end
 
         function [x, y] = curveOf(out, spec)
@@ -352,9 +366,94 @@ classdef ExpFit
     methods (Static)
         function show = defaultShow()
             % What the window shows (Experiment.plotShow): the data points, the fit, its
-            % envelopes, and the series / envelopes hidden by a legend click (plain names).
+            % envelopes, and the series hidden by a legend click or by the Projections choice
+            % (plain names). Envelopes by key: hiddenEnv are hidden although on by default,
+            % envOn shown although off by default (see envWanted).
             show = struct('data', true, 'fit', true, 'envelopes', true, ...
-                'hidden', {{}}, 'hiddenEnv', {{}});
+                'hidden', {{}}, 'hiddenEnv', {{}}, 'envOn', {{}});
+        end
+
+        function tf = envWanted(show, key, dflt)
+            % Is this envelope picked? Its default, unless the user said otherwise.
+            if ~isfield(show, 'hiddenEnv'); show.hiddenEnv = {}; end
+            if ~isfield(show, 'envOn'); show.envOn = {}; end
+            tf = (dflt && ~ismember(key, show.hiddenEnv)) || ismember(key, show.envOn);
+        end
+
+        function show = pickEnvelope(show, key, dflt, on)
+            % Set one envelope on or off (the menu, a legend click), keeping the lists minimal.
+            if ~isfield(show, 'hiddenEnv'); show.hiddenEnv = {}; end
+            if ~isfield(show, 'envOn'); show.envOn = {}; end
+            show.hiddenEnv = setdiff(show.hiddenEnv, {key}, 'stable');
+            show.envOn = setdiff(show.envOn, {key}, 'stable');
+            if on && ~dflt; show.envOn{end+1} = key; end
+            if ~on && dflt; show.hiddenEnv{end+1} = key; end
+        end
+
+        function L = envelopeList(rec)
+            % The envelopes a fit record offers, once each, in drawing order: key, name (plain
+            % text), style, default. For the window's Envelopes menu.
+            L = struct('key', {}, 'name', {}, 'style', {}, 'default', {});
+            if isempty(rec) || ~isfield(rec, 'traces'); return; end
+            for k = 1:numel(rec.traces)
+                env = ExpFit.envFields(ExpFit.fieldOr(rec.traces(k), 'env', ExpFit.emptyEnv()));
+                for j = 1:numel(env)
+                    if ismember(env(j).key, {L.key}); continue; end
+                    L(end+1) = struct('key', env(j).key, 'name', ExpFit.texToPlain(env(j).name), ...
+                        'style', env(j).style, 'default', env(j).default); %#ok<AGROW>
+                end
+            end
+        end
+
+        function show = presetEnvelopes(show, L, mode)
+            % The Envelopes menu's presets over the offered list L: 'all', 'decay' (only),
+            % 'frequencies' (only: every envelope that is not a decay), 'default'.
+            show.envelopes = true;
+            show.hiddenEnv = {}; show.envOn = {};
+            if strcmp(mode, 'default'); return; end
+            for j = 1:numel(L)
+                switch mode
+                    case 'all';         on = true;
+                    case 'decay';       on = strcmp(L(j).style, 'decay');
+                    case 'frequencies'; on = ~strcmp(L(j).style, 'decay');
+                    otherwise;          on = L(j).default;
+                end
+                show = ExpFit.pickEnvelope(show, L(j).key, L(j).default, on);
+            end
+        end
+
+        function p = projectionOf(fitOptions)
+            % The Projections choice in a fitOptions struct: 'both' (or unset), 'one', 'zero'
+            p = 'both';
+            if isstruct(fitOptions) && isfield(fitOptions, 'useProjection') ...
+                    && ischar(fitOptions.useProjection) && ~isempty(fitOptions.useProjection)
+                p = fitOptions.useProjection;
+            end
+        end
+
+        function show = projectionShow(show, proj)
+            % Hide the projection the fit leaves out ('one' = |1> only, 'zero' = |0> only);
+            % 'both' shows both again. A legend click can still bring the other one back.
+            if ~isfield(show, 'hidden'); show.hidden = {}; end
+            show.hidden = setdiff(show.hidden, {'|0>', '|1>'}, 'stable');
+            switch proj
+                case 'one';  show.hidden{end+1} = '|0>';
+                case 'zero'; show.hidden{end+1} = '|1>';
+            end
+        end
+
+        function env = envFields(env)
+            % key / default for a record saved before envelopes had them
+            if isempty(env); env = ExpFit.emptyEnv(); return; end
+            if ~isfield(env, 'key')
+                for j = 1:numel(env); env(j).key = ExpFit.envKey(env(j).name); end
+            end
+            if ~isfield(env, 'default')
+                for j = 1:numel(env); env(j).default = true; end
+            end
+            if ~isfield(env, 'style')
+                for j = 1:numel(env); env(j).style = 'decay'; end
+            end
         end
 
         function drawOverlay(gAxes, rec, nowAverages, show)
@@ -391,11 +490,12 @@ classdef ExpFit
                     if firstFit; inLegend(end+1) = h; else; ExpFit.noLegend(h); end %#ok<AGROW>
                     firstFit = false;
                 end
-                env = ExpFit.fieldOr(t, 'env', ExpFit.emptyEnv());
+                env = ExpFit.envFields(ExpFit.fieldOr(t, 'env', ExpFit.emptyEnv()));
                 for j = 1:numel(env)
                     pr = ExpFit.envelopeProps(env(j).style);
                     for r = 1:min(size(env(j).hi, 1), numel(rows))
-                        ud = struct('kind', 'env', 'trace', rows{r}, 'name', env(j).name);
+                        ud = struct('kind', 'env', 'trace', rows{r}, 'name', env(j).name, ...
+                            'key', env(j).key, 'default', env(j).default);
                         hh = line('Parent', gAxes, 'XData', t.x, 'YData', env(j).hi(r, :), pr{:}, ...
                             'Tag', ExpFit.TAG, 'DisplayName', env(j).name, 'UserData', ud);
                         hl = line('Parent', gAxes, 'XData', t.x, 'YData', env(j).lo(r, :), pr{:}, ...
@@ -403,8 +503,11 @@ classdef ExpFit
                         ExpFit.tipRows(hh, xName, ExpFit.joinName(env(j).name, rows{r}));
                         ExpFit.tipRows(hl, xName, ExpFit.joinName(env(j).name, rows{r}));
                         ExpFit.noLegend(hl);
-                        if ~ismember(env(j).name, envShown)
-                            inLegend(end+1) = hh; envShown{end+1} = env(j).name; %#ok<AGROW>
+                        % In the legend: what is shown by default or was picked. One the user
+                        % hid stays there faded, so a click brings it back.
+                        listed = env(j).default || ExpFit.envWanted(show, env(j).key, env(j).default);
+                        if listed && ~ismember(env(j).key, envShown)
+                            inLegend(end+1) = hh; envShown{end+1} = env(j).key; %#ok<AGROW>
                         else
                             ExpFit.noLegend(hh);
                         end
@@ -445,8 +548,8 @@ classdef ExpFit
                     if ~isstruct(ud); continue; end
                     switch ud.kind
                         case 'fit'; on = show.fit;
-                        otherwise;  on = show.envelopes && ~ismember(ud.name, show.hiddenEnv) ...
-                                && strcmp(ud.trace, envOf);
+                        otherwise;  on = show.envelopes && ExpFit.envWanted(show, ExpFit.udKey(ud), ...
+                                ExpFit.fieldOr(ud, 'default', true)) && strcmp(ud.trace, envOf);
                     end
                     on = on && ~(~isempty(ud.trace) && ismember(ud.trace, hidden));
                 elseif any(strcmp(h.Type, {'errorbar', 'line'}))
@@ -456,26 +559,41 @@ classdef ExpFit
                 end
                 h.Visible = BooleanHelper.boolToOnOff(on);
             end
-            ExpFit.legendStandIns(gAxes);
+            ExpFit.legendStandIns(gAxes, show);
         end
 
-        function legendStandIns(gAxes)
+        function k = udKey(ud)
+            % an envelope line's key (lines drawn before keys existed: from the name)
+            if isfield(ud, 'key') && ~isempty(ud.key); k = ud.key; else; k = ExpFit.envKey(ud.name); end
+        end
+
+        function legendStandIns(gAxes, show)
             % The legend's "fit" and envelope entries each stand for one line of the group; keep
             % that a VISIBLE one, or hiding |1> fades the entries while |0>'s fit is still drawn.
+            % An envelope that is off by default and not picked has no entry at all.
+            if ~exist('show', 'var') || isempty(show); show = ExpFit.defaultShow(); end
             lg = gAxes.Legend;
             if isempty(lg) || ~isvalid(lg) || ~strcmp(lg.AutoUpdate, 'on'); return; end
             ov = findobj(gAxes, 'Tag', ExpFit.TAG);
             if isempty(ov); return; end
             ov = flipud(ov(:));                             % drawing order
             keys = cell(size(ov));
+            listed = true(size(ov));
             for i = 1:numel(ov)
                 ud = ov(i).UserData;
-                if strcmp(ud.kind, 'fit'); keys{i} = 'fit'; else; keys{i} = ['env:' ud.name]; end
+                if strcmp(ud.kind, 'fit')
+                    keys{i} = 'fit';
+                else
+                    keys{i} = ['env:' ExpFit.udKey(ud)];
+                    dflt = ExpFit.fieldOr(ud, 'default', true);
+                    listed(i) = dflt || ExpFit.envWanted(show, ExpFit.udKey(ud), dflt);
+                end
             end
             for k = unique(keys, 'stable')'
                 g = ov(strcmp(keys, k{1}));
                 rep = find(strcmp({g.Visible}, 'on'), 1);
                 if isempty(rep); rep = 1; end
+                if ~any(listed(strcmp(keys, k{1}))); rep = 0; end
                 for i = 1:numel(g)
                     want = 'off'; if i == rep; want = 'on'; end
                     try
@@ -497,7 +615,9 @@ classdef ExpFit
                 if strcmp(ud.kind, 'fit')
                     show.fit = ~show.fit;
                 else
-                    show.hiddenEnv = ExpFit.toggle(show.hiddenEnv, ud.name);
+                    key = ExpFit.udKey(ud); dflt = ExpFit.fieldOr(ud, 'default', true);
+                    on = show.envelopes && ExpFit.envWanted(show, key, dflt);
+                    show = ExpFit.pickEnvelope(show, key, dflt, ~on);
                     show.envelopes = true;
                 end
             else
@@ -505,6 +625,7 @@ classdef ExpFit
             end
             exp.plotShow = show;
             ExpFit.applyShow(gAxes, show);
+            ExpPlotStyle.refitVisible(gAxes);   % y to what is left (a held zoom stays)
         end
 
         function tipDataSeries(gAxes, xName, yLabel, extraRows)

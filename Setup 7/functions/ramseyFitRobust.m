@@ -196,10 +196,15 @@ function out = ramseyFitRobust(args)
 %                      amplitude, phase) are solved exactly at every step, so they take none.
 %   virtualDetuningMHz ([])  the phase ramp on the second pi/2 pulse (AWGExpRamsey's
 %                      virtualDetuning; [] reads it from the experiment, else 0). With a ramp
-%                      fv the fringe runs at |detuning + fv|, so the SIGN of the detuning is
-%                      measured: out.detuning = delta - |fv|, valid while |fv| is bigger than
-%                      the detuning. delta, A and the components stay what the fringe shows.
-%                      (A start / limit / fixed delta is on the fringe frequency, too.)
+%                      fv the fringe runs at |detuning + s*fv|, so the SIGN of the detuning is
+%                      measured: out.detuning = sign(s*fv)*delta - s*fv, valid while |fv| is
+%                      bigger than the detuning. +fv and -fv give the SAME detuning: the
+%                      fringe is different (|d + fv| against |d - fv|), the answer is not.
+%                      delta, A and the components stay what the fringe shows. (A start /
+%                      limit / fixed delta is on the fringe frequency, too.)
+%   rampSense ([])     s above, +1 or -1: which way the ramp moves the fringe on this setup
+%                      and transition. [] reads AWGExpRamsey's rampSense, else +1. Found once
+%                      (AWGExpRamsey header): step the frequency up, the detuning must go up.
 %
 % ===================================================================
 % OUT
@@ -209,9 +214,10 @@ function out = ramseyFitRobust(args)
 %   T2star, T2starErr      microseconds
 %   delta, deltaErr        the fringe's detuning, MHz. |delta| only -- the model is even in
 %                          delta. With a phase ramp fv it is |detuning + fv|
-%   detuning, detuningErr  the SIGNED detuning, delta - |fv|, when there is a phase ramp
-%                          (virtualDetuningMHz); NaN without one, where the sign is unknowable
-%   virtualDetuning        the ramp used, MHz (0 = none)
+%   detuning, detuningErr  the SIGNED detuning, sign(s*fv)*delta - s*fv, when there is a phase
+%                          ramp (virtualDetuningMHz); NaN without one, where the sign is
+%                          unknowable
+%   virtualDetuning        the ramp used, MHz (0 = none); rampSense, the s used
 %   contrast, contrastErr  peak-to-peak fringe over the baseline, extrapolated to t = 0
 %   p, pErr                stretched-exponential exponent
 %   A, AErr                hyperfine splitting used, and its error if it was fitted
@@ -233,8 +239,9 @@ function out = ramseyFitRobust(args)
 %   curveAt, envelopesAt   the curve and its envelopes at any tau (the window draws them):
 %                          decay    base +/- amp*exp(-(t/T2*)^p)
 %                          beat     ... * |hyperfine sum|   (the A beat; nHyperfine > 1)
-%                          carrier  ... * |cos(2*pi*delta*t + phi)|   (the detuning)
-%                          see ENVELOPES below for why the product splits exactly
+%                          carrier  ... * cos(2*pi*delta*t + phi)   (the detuning)
+%                          all three come back, each with a key and a default: decay and the
+%                          SLOWER of the other two are on by default -- see ENVELOPES below
 %   titleLines             the figure's title
 
     % ================================================================
@@ -246,7 +253,7 @@ function out = ramseyFitRobust(args)
         'nGridDelta', 300, 'nGridT2', 16, 'avgOutlierMad', 4, ...
         'plotIt', true, 'verbose', true, 'showResid', false, 'showSpectrum', false, ...
         'yLabel', '', 'start', struct(), 'limits', struct(), 'fixed', struct(), ...
-        'virtualDetuningMHz', []);
+        'virtualDetuningMHz', [], 'rampSense', []);
 
     if ~exist('args', 'var') || isempty(args); args = struct(); end
     if ~isstruct(args)
@@ -465,9 +472,20 @@ function out = ramseyFitRobust(args)
     % generating parameters' chi2 and reported delta = 0.2 MHz with T2* = 0.15 us, one run in
     % four. Two models, nested: delta = 0 (no sine quadrature) and delta free (two more
     % parameters, delta and the sine coefficient). The free one has to earn them, by a chi2
-    % of 6 (95% for two parameters) -- the same rule autoHyperfine applies to A. Otherwise
-    % delta = 0, refitted from the grid at delta = 0 AND from the free fit, whichever is
-    % better. The user's own delta (fixed, start, or a box excluding 0) is left alone.
+    % of 11.8 (3 sigma for two parameters) -- the 3-sigma rule autoHyperfine applies to A.
+    % (It was 6, 95%: on resonance that let a chance "detuning" through one run in twenty,
+    % and with it a contrast error big enough to hide the envelopes.) Otherwise delta = 0,
+    % refitted from the grid at delta = 0 AND from the free fit, whichever is better. The
+    % user's own delta (fixed, start, or a box excluding 0) is left alone.
+    %
+    % AND IT HAS TO TURN THE FRINGE. The chi2 test is a 95% test, so on resonance it passes
+    % one run in twenty by chance -- and then the free fit is the "hair above zero" one: at
+    % delta = 1e-4 the sine quadrature is a t-shaped term with a huge coefficient, the
+    % amplitude is an extrapolation the data never shows (contrast 2011% on a 3% fringe,
+    % synthetic, seed 4 of 20), and the window drew no envelopes at all. A detuning that is
+    % really measured rotates the phase far enough that the fringe reaches its amplitude
+    % somewhere in the record. So the free fit must also do that: its amplitude may be at most
+    % 3x the largest swing its own curve makes over the data (a resolved fringe gives ~1).
     o.deltaSnapped = false;
     Bs = Bof(opts.fitHyperfine);
     if ~userDelta && P(1) > 0
@@ -482,19 +500,61 @@ function out = ramseyFitRobust(args)
         [~, ~, ssrB] = chiOf(Pb, t, Y, w, A0, opts.nHyperfine);
         if ssrB < ssrA; Pz = Pb; ssrZ = ssrB; else; Pz = Pa; ssrZ = ssrA; end
         [~, ~, ssrF] = chiOf(P, t, Y, w, A0, opts.nHyperfine);
-        if ssrZ - ssrF < 6
-            if opts.verbose
-                fprintf(['  detuning %.3g MHz is not significant: delta = 0 fits within chi2 +%.2f\n' ...
-                         '  (a free detuning has to earn 6 for its two parameters), so it is 0.\n'], ...
-                        P(1), ssrZ - ssrF);
+        unseen = unseenAmplitude(P, t, Y, w, A0, opts.nHyperfine);
+        why = '';
+        if ssrZ - ssrF < 11.8
+            why = sprintf(['  detuning %.3g MHz is not significant: delta = 0 fits within chi2 +%.2f\n' ...
+                           '  (a free detuning has to earn 11.8 for its two parameters), so it is 0.\n'], ...
+                          P(1), ssrZ - ssrF);
+        elseif unseen > 3
+            % The free fit is the degenerate one -- but that does NOT make the detuning zero.
+            % A real 0.3-0.5 MHz detuning under a 1 us T2* turns the fringe only half a cycle
+            % inside the decay, and the search can end in the degenerate basin instead (one run
+            % in five, synthetic); zero is then far worse (T2* 0.18 us against a true 1.0). So
+            % first the best fit whose amplitude the data DOES show: gridded from a quarter turn
+            % over the record up, polished with the unseen amplitude penalised. It must beat
+            % delta = 0 by the same 11.8, or the detuning is 0 after all.
+            lo = min(1/(4*span), Bs(1,2));
+            Bp = Bs; Bp(1,1) = max(Bp(1,1), lo);
+            dG = dGrid(dGrid >= lo); if isempty(dG); dG = lo; end
+            bp = gridSearch(t, Y, w, dG, T2Grid, pSeed, A0, opts.nHyperfine);
+            Pp = P; Pp(1:3) = [bp.delta, bp.T2, pSeed];
+            pen = @(Q) chiQ(Q) + 100*max(0, unseenAmplitude(Q, t, Y, w, A0, opts.nHyperfine) - 2)^2;
+            Pp = nelderMead(pen, Pp, Bp);
+            [~, ~, ssrP] = chiOf(Pp, t, Y, w, A0, opts.nHyperfine);
+            if unseenAmplitude(Pp, t, Y, w, A0, opts.nHyperfine) <= 3 && ssrZ - ssrP >= 11.8
+                if opts.verbose
+                    fprintf(['  the free fit (detuning %.3g MHz) had an amplitude %.3gx anything in the\n' ...
+                             '  record; the best fit whose amplitude the data shows is %.3g MHz, chi2\n' ...
+                             '  +%.2f on it, %.2f better than zero.\n'], P(1), unseen, Pp(1), ssrP - ssrF, ssrZ - ssrP);
+                end
+                P = Pp;
+            else
+                why = sprintf(['  detuning %.3g MHz does not turn the fringe: its amplitude is %.3gx the\n' ...
+                               '  largest swing in the record, and no detuning that does beats zero, so it is 0.\n'], ...
+                              P(1), unseen);
             end
+        end
+        if ~isempty(why)
+            if opts.verbose; fprintf('%s', why); end
             P = Pz; o.deltaSnapped = true;
         end
     end
 
-    [chi2, lin] = chiOf(P, t, Y, w, A0, opts.nHyperfine);
+    [chi2, lin, ssrFit] = chiOf(P, t, Y, w, A0, opts.nHyperfine);
     model = modelOf(P, t, lin, A0, opts.nHyperfine);
     resid = Y - model;
+    % IS THERE A FRINGE AT ALL? The weighted SSR a baseline-and-drift alone leaves, minus the
+    % model's. It does not depend on how the fringe's parameters trade off against each other
+    % -- the contrast ERROR does, and near zero detuning it can be half the contrast on a
+    % fringe at 10 sigma a point. The envelopes are gated on either (see ramseyEnvelopesAt).
+    ssrFlat = 0;
+    for i = 1:nT
+        wi = w(i, :)'; Xb = [ones(numel(t), 1), t(:)];
+        r = Y(i,:)' - Xb*wls(Xb, Y(i,:)', wi);
+        ssrFlat = ssrFlat + sum(wi .* r.^2);
+    end
+    o.fringeChi2 = ssrFlat - ssrFit;
 
     % ================================================================
     % PARAMETERS, ERRORS, AND WHAT THEY MEAN
@@ -591,19 +651,30 @@ function out = ramseyFitRobust(args)
     o.coeffError = [o.T2starErr, o.deltaErr, o.contrastErr, o.pErr];
 
     % ---- the SIGN of the detuning, from the phase ramp ------------------------------
-    % With the second pulse's phase advancing at fv, the fringe runs at |detuning + fv| --
-    % and while |fv| exceeds the detuning, detuning + fv has fv's sign, so detuning = delta -
-    % |fv|. (Which way the ramp goes relative to the detuning is a setup convention, fixed
-    % once by the sign of fv: see AWGExpRamsey's one-time check.) A fringe near zero means the
-    % detuning is near -|fv|: the sign is still right, but the ramp is then doing nothing --
-    % the plain-Ramsey ambiguities are back for the magnitude. Said in the report.
+    % With the second pulse's phase advancing at fv, the fringe runs at |detuning + s*fv|,
+    % where s (rampSense, +1 or -1) is which way the ramp turns relative to the detuning: a
+    % property of the AWG's phase sense and of the transition, found once (AWGExpRamsey's
+    % one-time check), NOT something the sign of fv chooses. So detuning + s*fv = +/-delta,
+    % and of the two roots the one inside the ramp is taken:
+    %
+    %       detuning = sign(s*fv)*delta - s*fv
+    %
+    % Flipping fv must not flip the answer. +3 and -3 give fringes at |d + 3| and |d - 3|
+    % -- different pictures, one detuning. (The first version used delta - |fv|, which is
+    % this formula only for s*fv > 0, and so reported +1.69 and -1.69 MHz for the same
+    % detuning at fv = +3 and -3.) A fringe near zero means the detuning is near -s*fv: the
+    % sign is still right, but the ramp is then doing nothing for the size. Said in the report.
     fv = opts.virtualDetuningMHz;
     if isempty(fv) && ~fromVectors; fv = tryGet(Exp, 'virtualDetuning', 0); end
     if isempty(fv) || ~isfinite(fv); fv = 0; end
-    o.virtualDetuning = fv;
+    sRamp = opts.rampSense;
+    if isempty(sRamp) && ~fromVectors; sRamp = tryGet(Exp, 'rampSense', 1); end
+    if isempty(sRamp) || ~isfinite(sRamp) || sRamp == 0; sRamp = 1; end
+    sRamp = sign(sRamp);
+    o.virtualDetuning = fv; o.rampSense = sRamp;
     o.detuning = NaN; o.detuningErr = NaN;
     if fv ~= 0
-        o.detuning = o.delta - abs(fv);
+        o.detuning = sign(sRamp*fv)*o.delta - sRamp*fv;
         o.detuningErr = o.deltaErr;
     end
     o.bounds = B; o.startVec = Pstart;
@@ -644,27 +715,36 @@ end
 %
 %   y(t) = base(t) + amp * D(t) * Bt(t) * cos(2*pi*delta*t + phi),   D = exp(-(t/T2*)^p)
 %
-% Of the two oscillating factors, only the SLOWER one outlines the fringe -- the faster one
-% wiggles inside it. So two envelopes are drawn, not three:
+% Three envelopes, and every one of them bounds the data -- |y - base| can exceed none:
 %
 %   decay     base +/- amp*D                  the whole fringe dies inside this
-%   beat      base +/- amp*D*|Bt|             delta > A: the fast wiggle is the detuning and
-%                                             the HYPERFINE beat outlines it
-%   carrier   base + amp*D*cos(...)*[Bmin 1]  delta < A (on resonance, say): the fast wiggle
-%                                             is the 2.16 MHz beat and the DETUNING cosine
-%                                             outlines it. Bt runs from 1 down to -1/3 for
-%                                             14N (to -1 for 15N), so this outline is not
-%                                             symmetric -- drawn exactly, it touches the
-%                                             fringe's peaks on both sides
+%   beat      base +/- amp*D*|Bt|             the HYPERFINE beat (A). Mirrored, because the
+%                                             other factor, a cosine, swings both ways
+%   carrier   base + amp*D*cos(...)*[Bmin 1]  the DETUNING cosine (delta). NOT mirrored: Bt
+%                                             runs from 1 down to only -1/3 for 14N, so the
+%                                             fringe reaches the full cosine on one side and a
+%                                             third of it on the other -- this outline touches
+%                                             both. (15N: Bt reaches -1, and it is mirrored.)
 %
-% The other factor's "envelope" would cross the data, not outline it. Not drawn at all when
-% the fringe is not measured (contrastErr as big as half the contrast): an outline of noise
-% is still noise.
+% Which of beat and carrier LOOKS like an outline depends on which factor is slower: the
+% slower one outlines, the faster one wiggles inside it. delta > A (a large detuning, or a
+% phase ramp): the beat outlines and the carrier follows the fast wiggle. delta < A (near
+% resonance): the other way round. So the slower one is on by default and the faster one off
+% (field 'default'); the window lists all three and draws what is picked, each in its own
+% style. 'key' names each one stably across refits, whatever its numbers. None is drawn when
+% the fringe is not measured: an outline of noise is still noise. Measured = the contrast is
+% under twice its error, OR the fringe beats a flat line by chi2 25 (5 sigma) with a sane
+% amplitude -- the second because near zero detuning the contrast error can come out at half
+% the contrast on a plain, obvious fringe (correlations, not noise), and the envelopes then
+% vanished from a perfectly good fit.
 
 function E = ramseyEnvelopesAt(o, tt)
-% The envelopes at any tau: struct array (name, hi, lo, style), one row per projection.
-    E = struct('name', {}, 'hi', {}, 'lo', {}, 'style', {});
-    if ~(isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast); return; end
+% The envelopes at any tau: struct array (name, hi, lo, style, key, default), one row of hi /
+% lo per projection.
+    E = struct('name', {}, 'hi', {}, 'lo', {}, 'style', {}, 'key', {}, 'default', {});
+    byErr = isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast;
+    byChi = isfield(o, 'fringeChi2') && o.fringeChi2 > 25 && isfinite(o.contrast) && o.contrast < 1;
+    if ~(byErr || byChi); return; end
     tt = reshape(tt, 1, []);
     lin = linFromModel(o);
     D = exp(-(max(tt, 0)/max(o.T2star, eps)).^o.p);
@@ -675,29 +755,28 @@ function E = ramseyEnvelopesAt(o, tt)
         a(i) = abs(o.amp(i));
     end
     E(end+1) = struct('name', sprintf('decay, T_2^* = %.2f \\mus', o.T2star), ...
-        'hi', base + a.*D, 'lo', base - a.*D, 'style', 'decay');
+        'hi', base + a.*D, 'lo', base - a.*D, 'style', 'decay', 'key', 'decay', 'default', true);
     if o.nHyperfine <= 1; return; end
-    if o.delta > o.A
-        switch o.nHyperfine
-            case 3; Bt = (1 + 2*cos(2*pi*o.A*tt))/3;
-            otherwise; Bt = cos(pi*o.A*tt);
-        end
-        E(end+1) = struct('name', sprintf('hyperfine beat, A = %.3f MHz', o.A), ...
-            'hi', base + a.*abs(D.*Bt), 'lo', base - a.*abs(D.*Bt), 'style', 'beat');
-    else
-        if o.nHyperfine == 3; Bmin = -1/3; else; Bmin = -1; end
-        hi = zeros(nT, numel(tt)); lo = hi;
-        for i = 1:nT
-            c = o.amp(i) * D .* cos(2*pi*o.delta*tt + o.phi(i));    % signed: amp*cos(phi) sets the side
-            hi(i,:) = base(i,:) + max(c, Bmin*c);
-            lo(i,:) = base(i,:) + min(c, Bmin*c);
-        end
-        nm = sprintf('detuning, |\\delta| = %.3f MHz', o.delta);
-        if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
-            nm = sprintf('fringe, |\\delta + f_v| = %.3f MHz', o.delta);
-        end
-        E(end+1) = struct('name', nm, 'hi', hi, 'lo', lo, 'style', 'carrier');
+    beatSlower = o.delta > o.A;
+    switch o.nHyperfine
+        case 3; Bt = (1 + 2*cos(2*pi*o.A*tt))/3; Bmin = -1/3;
+        otherwise; Bt = cos(pi*o.A*tt); Bmin = -1;
     end
+    E(end+1) = struct('name', sprintf('hyperfine beat, A = %.3f MHz', o.A), ...
+        'hi', base + a.*abs(D.*Bt), 'lo', base - a.*abs(D.*Bt), 'style', 'beat', ...
+        'key', 'beat', 'default', beatSlower);
+    hi = zeros(nT, numel(tt)); lo = hi;
+    for i = 1:nT
+        c = o.amp(i) * D .* cos(2*pi*o.delta*tt + o.phi(i));    % signed: amp*cos(phi) sets the side
+        hi(i,:) = base(i,:) + max(c, Bmin*c);
+        lo(i,:) = base(i,:) + min(c, Bmin*c);
+    end
+    nm = sprintf('detuning, |\\delta| = %.3f MHz', o.delta);
+    if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
+        nm = sprintf('fringe, |\\delta + f_v| = %.3f MHz', o.delta);
+    end
+    E(end+1) = struct('name', nm, 'hi', hi, 'lo', lo, 'style', 'carrier', ...
+        'key', 'carrier', 'default', ~beatSlower);
 end
 
 % ======================================================================
@@ -768,9 +847,10 @@ function T = paramTable(o)
     T = addRow(T, o, 'T2star', 'T_2^*', 'us', o.T2star, o.T2starErr, 2, '');
     if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
         T = addRow(T, o, 'detuning', '\delta', 'MHz', o.detuning, o.detuningErr, 0, ...
-                   sprintf('signed: fringe - |phase ramp| (%g MHz)', o.virtualDetuning));
+                   sprintf('signed, from the %g MHz phase ramp (rampSense %+d)', o.virtualDetuning, ...
+                           rampSenseOf(o)));
         T = addRow(T, o, 'delta', '|\delta + f_v|', 'MHz', o.delta, o.deltaErr, 1, ...
-                   'the fringe: detuning + phase ramp');
+                   'the fringe: |detuning + phase ramp|');
     else
         T = addRow(T, o, 'delta', '|\delta|', 'MHz', o.delta, o.deltaErr, 1, ...
                    'sign not measurable (virtualDetuning shows it)');
@@ -844,8 +924,10 @@ function F = formulaOf(o)
          '    Bt(t) = (1 + 2cos(2*pi*A*t))/3 for 14N, cos(pi*A*t) for 15N, 1 without hyperfine', ...
          '    contrast = 2*|amp_1| / baseline_1'};
     if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
-        F{end+1} = sprintf(['    phase ramp fv = %g MHz on the second pulse: delta = |detuning + fv|, so ' ...
-                            'detuning = delta - |fv| (signed)'], o.virtualDetuning);
+        s = rampSenseOf(o);
+        F{end+1} = sprintf(['    phase ramp fv = %g MHz on the second pulse, rampSense s = %+d: ' ...
+                            'delta = |detuning + s*fv|, so detuning = sign(s*fv)*delta - s*fv (signed)'], ...
+                           o.virtualDetuning, s);
     else
         F{end+1} = '    the sign of delta is absorbed by phi (not measurable without a phase ramp)';
     end
@@ -853,6 +935,11 @@ end
 
 function s = ketPlain(s)
     s = strrep(strrep(s, '\rangle', '>'), '\langle', '<');
+end
+
+function s = rampSenseOf(o)
+    s = 1;
+    if isfield(o, 'rampSense') && ~isempty(o.rampSense); s = o.rampSense; end
 end
 
 % ======================================================================
@@ -1293,6 +1380,28 @@ function e = zeroDeltaLimit(P, t, Y, w, A0, nH, B)
     end
 end
 
+function r = unseenAmplitude(P, t, Y, w, A0, nH)
+% How far the fitted amplitude is from anything the curve shows over the record: amp *
+% max(D*|Bt|) over the largest swing of the fringe term itself, the worst projection. ~1 for a
+% fringe the detuning turns through its amplitude; huge for a detuning a hair above zero,
+% whose amplitude only an extrapolation far past the record would reach. See the snap test.
+    [~, lin] = chiOf(P, t, Y, w, A0, nH);
+    A = A0; if numel(P) >= 4; A = P(4); end
+    D = exp(-(max(t, 0)/max(P(2), eps)).^P(3));
+    switch nH
+        case 3; Bt = (1 + 2*cos(2*pi*A*t))/3;
+        case 2; Bt = cos(pi*A*t);
+        otherwise; Bt = ones(size(t));
+    end
+    M = modelOf(P, t, lin, A0, nH);
+    r = 0;
+    for i = 1:size(lin, 1)
+        swing = max(abs(M(i,:) - (lin(i,1) + lin(i,2)*t)));
+        reach = hypot(lin(i,3), lin(i,4)) * max(D .* abs(Bt));
+        if swing > 0; r = max(r, reach/swing); elseif reach > 0; r = Inf; end
+    end
+end
+
 function s = ssrCosOnly(P, t, Y, w, A0, nH)
     A = A0; if numel(P) >= 4; A = P(4); end
     X = designAt(t, P(1), P(2), P(3), A, nH);
@@ -1443,10 +1552,11 @@ function report(o)
     if ~isempty(u); fprintf('user settings: %s\n', u); end
     fprintf('\n  T2*         %8.3f +/- %.3f us\n', o.T2star, o.T2starErr);
     if o.virtualDetuning ~= 0
-        fprintf('  detuning    %+8.3f +/- %.3f MHz   SIGNED: the fringe (%.3f) minus the %g MHz ramp\n', ...
-                o.detuning, o.detuningErr, o.delta, o.virtualDetuning);
+        fprintf(['  detuning    %+8.3f +/- %.3f MHz   SIGNED: the fringe (%.3f) is |detuning + %+d*%g|,\n' ...
+                 '                                   rampSense %+d (AWGExpRamsey: checked once per setup)\n'], ...
+                o.detuning, o.detuningErr, o.delta, rampSenseOf(o), o.virtualDetuning, rampSenseOf(o));
         if o.delta < 3*o.deltaErr
-            fprintf(['              *** the fringe is near zero, so the detuning is near -|ramp|:\n' ...
+            fprintf(['              *** the fringe is near zero, so the detuning is near -ramp:\n' ...
                      '              the sign holds, but the ramp is doing nothing for the size.\n' ...
                      '              Use a bigger |virtualDetuning| to measure it.\n']);
         end
@@ -1611,8 +1721,10 @@ function drawIt(o)
     % a fiction.
     % With the hyperfine in the model, the beat and the detuning get outlines of their own
     % (see ENVELOPES): which of them looks like "the" envelope depends on which is slower.
-    % First projection only -- two sets of three outlines would bury the data.
+    % First projection only -- two sets of three outlines would bury the data. The defaults
+    % only (decay and the slower factor); the experiment window can show the third.
     Env = ramseyEnvelopesAt(o, td);
+    Env = Env([Env.default]);
     for k = 1:numel(Env)
         H(end+1) = S.envelope(axM, td, Env(k).hi(1,:), Env(k).lo(1,:), Env(k).style); %#ok<AGROW>
         L{end+1} = Env(k).name;                                                       %#ok<AGROW>

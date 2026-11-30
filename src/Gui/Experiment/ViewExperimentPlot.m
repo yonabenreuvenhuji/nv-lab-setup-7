@@ -48,7 +48,8 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         cbShowData          % show: the data points, the fit, its envelopes (exp.plotShow)
         cbShowFit
         cbShowEnv
-        btnFitParams        % the parameter dialog (ExpFitParams): opt-in, nothing shown until asked
+        btnEnvMenu          % beside Envelopes: which ones (decay, each frequency), a pop-up checklist
+        btnFitParams       % the parameter dialog (ExpFitParams): opt-in, nothing shown until asked
         txtFitResult
         btnFitCopy
         btnFitWorkspace
@@ -61,7 +62,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
     properties (Constant, Access = private)
         AUTOFIT_VALUES = {'off', 'end', 'average'}
         AUTOFIT_ITEMS = {'Off', 'When the run ends', 'After every average'}
-        FIT_PANEL_WIDTH = 270
+        FIT_PANEL_WIDTH = 286
         COLOR_SAVED = [0.86 0.93 0.87]      % (main window palette: pale green)
         COLOR_UNSAVED = [1.00 0.93 0.76]    % pale amber, as a pending target
         COLOR_RUNNING = [0.88 0.92 0.98]    % pale blue
@@ -342,14 +343,19 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             obj.cbShowFit = uicontrol(obj.PROP_CHECKBOX{:}, 'FontSize', 9, 'Parent', r, ...
                 'String', 'Fit', 'Value', 1, 'Tooltip', showTip, ...
                 'Callback', @(src, ~) obj.showCallback('fit', src));
-            widths = [52, 40];
+            widths = [50, 38];
             if spec.hasEnvelopes
                 obj.cbShowEnv = uicontrol(obj.PROP_CHECKBOX{:}, 'FontSize', 9, 'Parent', r, ...
                     'String', 'Envelopes', 'Value', 1, 'Tooltip', ...
                     ['The fit''s envelopes: the decay, and the outline of the slower frequency ' ...
-                     '(Ramsey: the detuning or the hyperfine beat). ' showTip], ...
+                     '(Ramsey: the detuning or the hyperfine beat). The arrow beside picks which. ' showTip], ...
                     'Callback', @(src, ~) obj.showCallback('envelopes', src));
-                widths(end+1) = 78;
+                obj.btnEnvMenu = uicontrol(obj.PROP_BUTTON_SMALL{:}, 'Parent', r, ...
+                    'String', char(9662), 'FontSize', 9, ...
+                    'Tooltip', ['Which envelopes: the decay, each frequency''s outline (each in its own ' ...
+                                'line style), decay only, frequencies only, all.'], ...
+                    'Callback', @(src, ~) obj.envMenuCallback(src));
+                widths(end+1:end+2) = [74, 18];
             end
             uix.Empty('Parent', r);
             obj.btnFitParams = uicontrol(obj.PROP_BUTTON_SMALL{:}, 'Parent', r, ...
@@ -357,7 +363,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                 'Tooltip', ['Every fitted parameter with its error, the model''s formula, and ' ...
                             'start values, limits and fixed values for when a fit struggles.'], ...
                 'Callback', @(~, ~) ExpFitParams.open(obj.expName));
-            r.Widths = [widths, -1, 82];
+            r.Widths = [widths, -1, 80];
             heights(end+1) = 24;
 
             obj.txtFitResult = uicontrol('Style', 'edit', 'Parent', box, 'Max', 2, 'Min', 0, ...
@@ -505,12 +511,13 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             else
                 opts.(c.key) = v;
             end
-            exp.fitOptions = opts;
+            exp.fitOptions = opts;      % Projections: also hides the projection left out
             obj.syncFitControls(exp);
             rec = exp.fitOf(exp.currentView());
             if ~isempty(rec) && ~strcmp(c.scope, 'figure') && ~exp.isRunning
                 obj.fitCallback();
             end
+            if strcmp(c.key, 'useProjection'); exp.showChanged(); end
         end
 
         function autoFitCallback(obj, src)
@@ -519,14 +526,80 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         end
 
         function showCallback(obj, what, src)
-            % Data / Fit / Envelopes: visibility only, nothing is refitted or redrawn.
+            % Data / Fit / Envelopes: visibility only, nothing is refitted.
             exp = getObjByName(obj.expName);
             show = exp.plotShow;
             show.(what) = logical(src.Value);
-            if strcmp(what, 'envelopes'); show.hiddenEnv = {}; end    % all of them, again
-            if strcmp(what, 'data') && show.data; show.hidden = {}; end
+            if strcmp(what, 'envelopes') && show.envelopes
+                % the picks stay -- unless they would show nothing, then the defaults again
+                L = ExpFit.envelopeList(exp.fitOf(exp.currentView()));
+                if ~isempty(L) && ~any(arrayfun(@(e) ExpFit.envWanted(show, e.key, e.default), L))
+                    show.hiddenEnv = {}; show.envOn = {};
+                end
+            end
+            if strcmp(what, 'data') && show.data
+                % every series back -- except the projection the fit leaves out
+                show.hidden = {};
+                show = ExpFit.projectionShow(show, ExpFit.projectionOf(exp.fitOptions));
+            end
             exp.plotShow = show;
-            ExpFit.applyShow(exp.gAxes, show);
+            exp.showChanged();
+        end
+
+        function envMenuCallback(obj, src)
+            % The Envelopes arrow: a checklist of this fit's envelopes, then the presets.
+            exp = getObjByName(obj.expName);
+            fig = ancestor(src, 'figure');
+            cm = getappdata(fig, 'ExpEnvMenu');
+            if ~isempty(cm) && isvalid(cm); delete(cm); end
+            cm = uicontextmenu(fig);
+            setappdata(fig, 'ExpEnvMenu', cm);
+            show = exp.plotShow;
+            L = ExpFit.envelopeList(exp.fitOf(exp.currentView()));
+            if isempty(L)
+                uimenu(cm, 'Text', 'No envelopes: fit first (an unmeasured fringe has none)', 'Enable', 'off');
+            else
+                styleWord = struct('decay', 'dashed', 'beat', 'dash-dot', 'carrier', 'dotted');
+                for j = 1:numel(L)
+                    on = show.envelopes && ExpFit.envWanted(show, L(j).key, L(j).default);
+                    w = 'dashed';
+                    if isfield(styleWord, L(j).style); w = styleWord.(L(j).style); end
+                    uimenu(cm, 'Text', sprintf('%s   (%s)', L(j).name, w), ...
+                        'Checked', BooleanHelper.boolToOnOff(on), ...
+                        'MenuSelectedFcn', @(~, ~) obj.envPick(L(j), ~on));
+                end
+                hasFreq = any(~strcmp({L.style}, 'decay'));
+                uimenu(cm, 'Text', 'Decay only', 'Separator', 'on', ...
+                    'MenuSelectedFcn', @(~, ~) obj.envPreset('decay'));
+                uimenu(cm, 'Text', 'Frequencies only', 'Enable', BooleanHelper.boolToOnOff(hasFreq), ...
+                    'MenuSelectedFcn', @(~, ~) obj.envPreset('frequencies'));
+                uimenu(cm, 'Text', 'All', 'MenuSelectedFcn', @(~, ~) obj.envPreset('all'));
+                uimenu(cm, 'Text', 'Defaults (as the fit figure draws them)', ...
+                    'MenuSelectedFcn', @(~, ~) obj.envPreset('default'));
+            end
+            p = getpixelposition(src, true);
+            open(cm, p(1), p(2));
+        end
+
+        function envPick(obj, e, on)
+            exp = getObjByName(obj.expName);
+            show = ExpFit.pickEnvelope(exp.plotShow, e.key, e.default, on);
+            show.envelopes = true;
+            obj.setShow(exp, show);
+        end
+
+        function envPreset(obj, mode)
+            exp = getObjByName(obj.expName);
+            L = ExpFit.envelopeList(exp.fitOf(exp.currentView()));
+            obj.setShow(exp, ExpFit.presetEnvelopes(exp.plotShow, L, mode));
+        end
+
+        function setShow(obj, exp, show)
+            exp.plotShow = show;
+            if ~isempty(obj.cbShowEnv) && isvalid(obj.cbShowEnv)
+                obj.cbShowEnv.Value = double(show.envelopes);
+            end
+            exp.showChanged();
         end
 
         function copyFitCallback(obj)

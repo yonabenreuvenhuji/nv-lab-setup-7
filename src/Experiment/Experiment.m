@@ -113,10 +113,10 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
     end
 
     properties (Hidden)
-        % What the window shows (ExpFit.applyShow): data points, fit, envelopes, and the series
-        % or envelopes a legend click hid. A view preference: not saved, kept across averages.
-        plotShow = struct('data', true, 'fit', true, 'envelopes', true, ...
-            'hidden', {{}}, 'hiddenEnv', {{}})
+        % What the window shows (ExpFit.applyShow): data points, fit, envelopes, the series a
+        % legend click or the Projections choice hid, and the envelopes picked (ExpFit.defaultShow).
+        % A view preference: not saved, kept across averages.
+        plotShow = ExpFit.defaultShow()
     end
 
     properties (Hidden, SetAccess = protected)
@@ -494,7 +494,13 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                 obj.sendError('fitOptions must be a struct of options for the robust fit, e.g. struct(''nLines'', 1)');
             end
             changed = ~isequaln(obj.fitOptions, newVal);
+            oldProj = ExpFit.projectionOf(obj.fitOptions);
             obj.fitOptions = newVal;
+            newProj = ExpFit.projectionOf(newVal);
+            if ~strcmp(oldProj, newProj)
+                % "|1> only" fits |1> alone, and the plot then shows |1> alone too
+                obj.plotShow = ExpFit.projectionShow(obj.plotShow, newProj); %#ok<MCSUP>
+            end
             if changed
                 % the window's controls and its parameter dialog show these: tell them
                 obj.sendEvent(struct(obj.EVENT_FIT_UPDATED, true));
@@ -1167,14 +1173,21 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                     || ~strcmp(view, obj.currentView())
                 return
             end
+            % A zoom since the last draw is the user's: held. Then drawn WITHOUT taking the
+            % limits as the automatic ones -- nothing reset them, so they may be that zoom, and
+            % the auto-scale (Home) button would then "restore" to it.
+            ExpPlotStyle.noteUserLimits(obj.gAxes);
             ExpFit.drawOverlay(obj.gAxes, obj.fitOf(view), obj.currIter, obj.plotShow);
-            obj.finishPlot();
+            obj.finishPlot(false);
         end
 
-        function finishPlot(obj)
+        function finishPlot(obj, fresh)
             % After every draw of the window's plot: data tips that say what a point is, a
             % legend click that hides / shows a series, what plotShow hides, and the limits
             % (a user's zoom is held across averages; see ExpPlotStyle.noteUserLimits).
+            % fresh: the limits were just put back to automatic (plotResults), so they are
+            % what the auto-scale button returns to.
+            if ~exist('fresh', 'var'); fresh = true; end
             ax = obj.gAxes;
             if isempty(ax) || ~isgraphics(ax) || obj.nDim ~= 1; return; end
             try
@@ -1192,7 +1205,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             catch err
                 warning('Experiment:plotTips', 'Labelling the plot failed: %s', err.message);
             end
-            ExpPlotStyle.settleLimits(ax);
+            ExpPlotStyle.settleLimits(ax, fresh);
         end
 
         function tf = usesBasePlot(obj)
@@ -1259,6 +1272,21 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
     end
     
     methods (Access = {?Experiment, ?ViewExperimentPlot}) % Inclusion of ?Experiment gives access to its subclasses
+        function showChanged(obj)
+            % plotShow changed (the window's Show row, its Envelopes menu, the Projections
+            % choice): redraw the fit so the legend lists what is picked, then fit the y axis to
+            % what is visible -- unless the user zoomed, which stays.
+            obj.checkGraphicAxes();
+            ax = obj.gAxes;
+            if isempty(ax) || ~isgraphics(ax) || obj.nDim ~= 1; return; end
+            if isempty(obj.fitOf(obj.currentView())) || ~obj.usesBasePlot()
+                ExpFit.applyShow(ax, obj.plotShow);
+            else
+                obj.redrawFit(obj.currentView());
+            end
+            ExpPlotStyle.refitVisible(ax);
+        end
+
         function plotResultsWhenSwitchingViews(obj)
             delete(obj.gAxes.Children); % Need to delete old plot incase axes changed
             ExpPlotStyle.releaseLimits(obj.gAxes);  % a zoom on one view means nothing on another
