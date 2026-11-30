@@ -1,0 +1,18 @@
+{
+  "about": "Defaults for the t1FitRobust fit in the experiment window: what a new experiment starts with. \"options\" is a.fitOptions (the panel's options, and start / limits / fixed from the Parameters dialog), \"autoFit\" is off | end | average. The window's own settings win over these. \"available\" lists every option; values not listed are the fitter's own defaults.",
+  "autoFit": "off",
+  "options": {},
+  "available": {
+    "model": "Model: \"stretched\" = stretched, \"double\" = double, \"auto\" = auto. One stretched exponential, two exponentials, or let the data choose.",
+    "pFixed": "Stretch p: leave it out = fit, 1 = 1 (exp). Fix the stretch exponent. 1: a plain exponential.",
+    "useProjection": "Projections: \"both\" = both, \"one\" = |1> only, \"zero\" = |0> only. Which projections are shown and fitted. In the raw view: the |1> windows or the |0> windows. Not in the |0> - |1> view.",
+    "robust": "Robust (Tukey): true | false (fitter default true). Tukey bisquare re-weighting after the first pass.",
+    "tMin": "tau min (us): numbers, e.g. 0 or [1, 2]. Drop taus below this. Empty: keep them all.",
+    "tMax": "tau max (us): numbers, e.g. 0 or [1, 2]. Drop taus above this. Empty: keep them all.",
+    "logX": "Log tau axis: true | false (fitter default true). In the fit figure (Open In Figure).",
+    "showResid": "Residuals panel: true | false (fitter default false). In the fit figure (Open In Figure).",
+    "start": "Start values by parameter name (T1, p), e.g. {\"T1\": 1.5}",
+    "limits": "Limits by parameter name, e.g. {\"T1\": [0.5, 5]}",
+    "fixed": "Fixed values by parameter name, e.g. {\"T1\": 2}"
+  }
+}

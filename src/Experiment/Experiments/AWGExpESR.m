@@ -39,8 +39,10 @@ classdef AWGExpESR < ExperimentAWGWalk
             spec = ExpFit.esr(obj);
         end
 
-        function obj = AWGExpESR()
-            obj@ExperimentAWGWalk(AWGExpESR.NAME);
+        function obj = AWGExpESR(name)
+            % name: only for a past run's copy (pastRun), which lives beside the live one
+            if nargin < 1 || isempty(name); name = AWGExpESR.NAME; end
+            obj@ExperimentAWGWalk(name);
             obj.parameterName = 'frequencies';
             obj.repeats = 100;
             obj.averages = 1000;

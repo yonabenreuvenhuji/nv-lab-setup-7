@@ -48,8 +48,10 @@ classdef AWGExpT1 < ExperimentAWGWalk
             names = {'|0> signal', '|0> reference', '|1> signal', '|1> reference'};
         end
 
-        function obj = AWGExpT1()
-            obj@ExperimentAWGWalk(AWGExpT1.NAME);
+        function obj = AWGExpT1(name)
+            % name: only for a past run's copy (pastRun), which lives beside the live one
+            if nargin < 1 || isempty(name); name = AWGExpT1.NAME; end
+            obj@ExperimentAWGWalk(name);
             obj.parameterName = 'taus';
             obj.useSequenceWalk = false;            % see the class comment
             obj.repeats = 100;
@@ -69,6 +71,7 @@ classdef AWGExpT1 < ExperimentAWGWalk
             obj.plotXLabel = ExpPlotStyle.X_T1;
             obj.plotYLabel = ExpPlotStyle.Y_NORMALISED;
             obj.plotYLabelAlternate = ExpPlotStyle.Y_CONTRAST;   % alternateSignal = |0> - |1>
+            obj.displayType2 = ExpPlotStyle.VIEW_DIFFERENCE;   % the view's button: what it shows
             obj.topParam = ExpParamDoubleVector(StringHelper.TAU, [], [], StringHelper.MICROSEC, obj.NAME);
             obj.signalParam = ExpResultDoubleVector('FL', [], [], 'Normalized', obj.NAME, '|0>');
             obj.signalParam2 = ExpResultDoubleVector('FL', [], [], 'Normalized', obj.NAME, '|1>');

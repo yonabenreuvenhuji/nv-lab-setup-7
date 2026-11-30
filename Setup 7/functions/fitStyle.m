@@ -303,8 +303,53 @@ end
 function titleBlock(ax, lines)
 % The numbers go in the TITLE, never in an annotation box over the data. A box sits on top of
 % the very points it describes, and the plot area should be entirely data.
+%
+% The title is the last thing every fitter draws on an axes, so this is also where the data
+% tips are labelled (see dataTips): by then the axis labels and the legend names are there.
     C = fitStyle().col;
     if ischar(lines); lines = {lines}; end
     t = title(ax, lines, 'FontWeight', 'normal', 'FontSize', 9, 'Color', C.ink);
     try; set(t, 'Interpreter', 'tex'); catch; end
+    dataTips(ax);
+end
+
+function dataTips(ax)
+% Data tips that say what a point is, as in the experiment window: the x axis by name, the
+% series (its legend name, else the y axis), its error bar, and which point of the sweep it
+% is; a line (the fit, an envelope) by its legend name. Cosmetic: never an error.
+    try
+        xName = axisText(get(ax, 'XLabel'), 'x');
+        yName = axisText(get(ax, 'YLabel'), 'y');
+        kids = get(ax, 'Children');
+        for i = 1:numel(kids)
+            h = kids(i);
+            if ~any(strcmp(get(h, 'Type'), {'errorbar', 'line'})); continue; end
+            name = strtrim(char(get(h, 'DisplayName')));
+            if startsWith(name, 'data') && ~isempty(regexp(name, '^data\d+$', 'once')); name = ''; end
+            n = numel(get(h, 'XData'));
+            isData = strcmp(get(h, 'Type'), 'errorbar') || ~strcmp(get(h, 'LineStyle'), '-') ...
+                || ~strcmp(get(h, 'Marker'), 'none');
+            if isempty(name)
+                if isData; name = yName; else; name = 'fit'; end
+            end
+            rows = [dataTipTextRow(xName, 'XData'), dataTipTextRow(name, 'YData', '%.6g')];
+            if strcmp(get(h, 'Type'), 'errorbar') && numel(get(h, 'YPositiveDelta')) == n ...
+                    && any(get(h, 'YPositiveDelta') > 0)
+                rows(end+1) = dataTipTextRow('\pm \sigma', 'YPositiveDelta', '%.3g'); %#ok<AGROW>
+            end
+            if isData && n > 1 && n < 5000
+                rows(end+1) = dataTipTextRow(sprintf('point (of %d)', n), 1:n); %#ok<AGROW>
+            end
+            h.DataTipTemplate.DataTipRows = rows;
+        end
+    catch
+        % Octave, or a series without data tips: nothing to label
+    end
+end
+
+function s = axisText(lbl, dflt)
+    s = get(lbl, 'String');
+    if iscell(s); s = strjoin(s, ' '); end
+    s = strtrim(regexprep(char(s), '\s+', ' '));
+    if isempty(s); s = dflt; end
 end

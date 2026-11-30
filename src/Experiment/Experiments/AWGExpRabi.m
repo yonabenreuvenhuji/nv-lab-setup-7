@@ -36,8 +36,10 @@ classdef AWGExpRabi < ExperimentAWGWalk
             names = {'signal (after the MW pulse)', 'reference'};
         end
 
-        function obj = AWGExpRabi()
-            obj@ExperimentAWGWalk(AWGExpRabi.NAME);
+        function obj = AWGExpRabi(name)
+            % name: only for a past run's copy (pastRun), which lives beside the live one
+            if nargin < 1 || isempty(name); name = AWGExpRabi.NAME; end
+            obj@ExperimentAWGWalk(name);
             obj.parameterName = 'taus';
             obj.repeats = 10000;
             obj.averages = 100;

@@ -39,8 +39,10 @@ classdef AWGExpRamsey < ExperimentAWGWalk
             names = {'|1> signal', '|1> reference', '|0> signal', '|0> reference'};
         end
 
-        function obj = AWGExpRamsey()
-            obj@ExperimentAWGWalk(AWGExpRamsey.NAME);
+        function obj = AWGExpRamsey(name)
+            % name: only for a past run's copy (pastRun), which lives beside the live one
+            if nargin < 1 || isempty(name); name = AWGExpRamsey.NAME; end
+            obj@ExperimentAWGWalk(name);
             obj.parameterName = 'taus';
             obj.repeats = 5000;
             obj.averages = 10;
@@ -59,6 +61,7 @@ classdef AWGExpRamsey < ExperimentAWGWalk
             obj.plotXLabel = ExpPlotStyle.X_RAMSEY;
             obj.plotYLabel = ExpPlotStyle.Y_NORMALISED;
             obj.plotYLabelAlternate = ExpPlotStyle.Y_CONTRAST;   % alternateSignal = |0> - |1>
+            obj.displayType2 = ExpPlotStyle.VIEW_DIFFERENCE;   % the view's button: what it shows
             obj.topParam = ExpParamDoubleVector(StringHelper.TAU, [], [], StringHelper.MICROSEC, obj.NAME);
             obj.signalParam = ExpResultDoubleVector('FL', [], [], 'Normalized', obj.NAME, '|1>');
             obj.signalParam2 = ExpResultDoubleVector('FL', [], [], 'Normalized', obj.NAME, '|0>');

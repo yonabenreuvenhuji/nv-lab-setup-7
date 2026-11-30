@@ -307,6 +307,15 @@ function out = rabiFitRobust(args)
     % The envelopes the figure draws, as data, built the same way and from the same copy, so the
     % window draws the lines this figure draws and not its own idea of them.
     out.envelopesAt = @(tt) rabiEnvelopesAt(oc, tt);
+    % What the window can take out of the data: with two frequencies, the second one (the
+    % hyperfine or an off-resonant orientation), leaving the main line's oscillation. The
+    % window shows data - (fit - fit without it).
+    out.removable = struct('key', {}, 'name', {}, 'envKeys', {});
+    if numel(out.fAll) >= 2
+        out.removable(1) = struct('key', 'freq2', 'name', ...
+            sprintf('second frequency (f_2 = %.3f MHz)', out.fAll(2)), 'envKeys', {{'beat'}});
+    end
+    out.withoutAt = @(tt, keys) rabiWithoutAt(oc, tt, keys);
     % The parameter table and the model in words, for the window's dialog. Wrapped like the
     % title: a bug here must not cost the fit, but it must not be silent either.
     try
@@ -989,6 +998,21 @@ function yf = rabiCurveAt(o, tt)
     tb = []; if isfield(o, 'tbar'); tb = o.tbar; end
     Xf = designMatrix(tt(:), o.fAll, o.lambda, o.q, op, tb);
     yf = reshape(Xf*o.linCoeffs, 1, []);
+end
+
+function yf = rabiWithoutAt(o, tt, keys)
+% The fitted curve with the second frequency's terms set to zero ('freq2'). The model is linear
+% in each frequency's (a_k, b_k), so this is exact: the rest of the fit is untouched.
+    if ischar(keys); keys = {keys}; end
+    op = o.opts; op.nFreq = numel(o.fAll);
+    tb = []; if isfield(o, 'tbar'); tb = o.tbar; end
+    Xf = designMatrix(tt(:), o.fAll, o.lambda, o.q, op, tb);
+    lin = o.linCoeffs(:);
+    if any(strcmp(keys, 'freq2')) && numel(o.fAll) >= 2
+        iA = 2 + double(logical(op.linearDrift));      % first column of the first frequency
+        lin(iA + 2 : iA + 3) = 0;                       % (a_2, b_2)
+    end
+    yf = reshape(Xf*lin, 1, []);
 end
 
 function E = rabiEnvelopesAt(o, tt)

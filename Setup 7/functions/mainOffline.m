@@ -35,28 +35,7 @@ function mainOffline(opts)
             'Run mainOffline in a fresh MATLAB.']);
     end
 
-    S = jsondecode(fileread(fullfile(s7, 'jsons', 'setupInfo.json')));
-    S.showEvents = false;
-    S.niDaq.dummy = true;
-    S.pulseGenerator = struct('type', 'dummy', 'channelNames', {S.pulseGenerator.channelNames}, ...
-        'channelValues', S.pulseGenerator.channelValues);
-    switch lower(opts.detector)
-        case 'photodiode'
-            S.spcm = struct('classname', 'photodiodeDummy', 'Switch', S.spcm.Switch);
-        otherwise
-            S.spcm = struct('classname', 'dummy', 'Switch', S.spcm.Switch);
-    end
-    S.stages = struct('type', 'Dummy', 'name', 'Stage (dummy)', 'axes', 'xyz', 'tilt_available', false);
-    for k = 1:numel(S.lasers)
-        S.lasers(k).aomControl.classname = 'dummy';
-    end
-    fg = S.frequencyGenerators(1);
-    fg.type = 'AWGdummy';
-    fg.name = 'AWGdummy';
-    S.frequencyGenerators = fg;
-    S.savesFolder = fullfile(tempdir, 'nv-lab-offline-saves', filesep);
-    if ~exist(S.savesFolder, 'dir'); mkdir(S.savesFolder); end
-
+    S = offlineSetupJson(opts.detector);    % the repo's setupInfo.json, every device a dummy
     setappdata(groot, 'JsonInfoReaderOverride', S);
     setappdata(groot, 'mainOfflineActive', true);
     fprintf('mainOffline: dummy hardware, saves go to %s\n', S.savesFolder);

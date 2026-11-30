@@ -64,8 +64,10 @@ classdef AWGExpESRPulsed < ExperimentAWGWalk
             spec = ExpFit.esr(obj);
         end
 
-        function obj = AWGExpESRPulsed()
-            obj@ExperimentAWGWalk(AWGExpESRPulsed.NAME);
+        function obj = AWGExpESRPulsed(name)
+            % name: only for a past run's copy (pastRun), which lives beside the live one
+            if nargin < 1 || isempty(name); name = AWGExpESRPulsed.NAME; end
+            obj@ExperimentAWGWalk(name);
             obj.parameterName = 'frequencies';
             obj.repeats = 10000;
             obj.averages = 10;

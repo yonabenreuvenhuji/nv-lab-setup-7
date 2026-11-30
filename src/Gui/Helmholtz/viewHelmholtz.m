@@ -5,7 +5,7 @@ classdef viewHelmholtz < ViewVBox
     %   column 2  the expected ESR at this field (and at the one the Align panel is
     %             previewing), interactive
     %   column 3  align B (direction, |B|, dip positions), the coil model in use, save / load
-    %   bottom    error messages
+    %   bottom    the last error or warning, as in the main window (ViewStatusBar)
     %
     % The diamond-placement controls and drawing are gone: the coil calibration
     % (calibCoilMatrix) measures the crystal's orientation against the coils, so nothing
@@ -39,7 +39,7 @@ classdef viewHelmholtz < ViewVBox
             dummyWidth = 3;
             columnsWidths = [column1.width, column2width, column3width, dummyWidth];
             mainView.component.Widths = [column1.width, -1, column3width, dummyWidth];
-            errorView = ViewError(obj, controller);
+            errorView = ViewStatusBar(obj, controller);     % the main window's: kept until the next one or Clear
             maximumColumnsHeight = max([column1.height, column2height, column3height]);
             obj.component.Heights = [-1, errorView.height];
 

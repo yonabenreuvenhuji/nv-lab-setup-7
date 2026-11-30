@@ -110,6 +110,12 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         savedVersion = -1       % int. dataVersion when savedFile was written
         fitRequested = false    % logical. A fit was asked for during a run: done after the average
         fitError = ''           % string. Why the last fit failed ('' = it did not)
+        fitDefaultsApplied = false  % logical. The fit defaults file was read into fitOptions (ensureFitDefaults)
+
+        % A past run opened from its file (pastRun): a copy of the class under its own name
+        isPastRun = false       % logical. Never runs; Save writes back to its file (savePastRun)
+        pastFileStruct = []     % struct. The file's whole myStruct, written back with the fits
+        pastField = ''          % string. Its field that holds this experiment
     end
 
     properties (Hidden)
@@ -117,6 +123,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         % legend click or the Projections choice hid, and the envelopes picked (ExpFit.defaultShow).
         % A view preference: not saved, kept across averages.
         plotShow = ExpFit.defaultShow()
+        removalShown = false    % the plotted points are the data minus a part of the fit (plotShow.remove)
     end
 
     properties (Hidden, SetAccess = protected)
@@ -250,10 +257,156 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             end
         end
 
-        function delete(obj) %#ok<INUSD>
+        function delete(obj)
             % We don't want to accidently save over current file
+            if obj.isPastRun; return; end   % a past run's copy holds nothing of the live run's
             sl = SaveLoad.getInstance(Savable.CATEGORY_EXPERIMENTS);
             sl.clearLocal;
+        end
+    end
+
+    %% Past runs: a run's file opened in its experiment window (pastRun)
+    % A COPY of the experiment's class under its own name ('AWG Ramsey (past run)'), so the live
+    % experiment is never touched. It is fitted, viewed and saved like a run that just ended,
+    % and it never runs: run, restart and the setup's saves leave it alone (isPastRun), and its
+    % Save writes the fits back into the file it came from (savePastRun), next to the data,
+    % with the window's .png and .fig refreshed.
+    methods
+        function makePastRun(obj)
+            % Turn a freshly made copy into a past-run viewer (pastRun does this).
+            obj.isPastRun = true;
+            obj.shouldAutosave = false;
+            obj.isTracking = false;
+            obj.adoptParams();
+        end
+
+        function loadPastRun(obj, file)
+            % Load a saved run (a SaveLoad .mat) into this past-run copy and draw it.
+            if ~obj.isPastRun
+                obj.sendError(sprintf(['%s is the live experiment: a past run opens in its own ' ...
+                    'window, pastRun(file).'], obj.name));
+            end
+            S = load(file, 'myStruct');
+            if ~isfield(S, 'myStruct') || ~isstruct(S.myStruct)
+                obj.sendError(sprintf('%s is not a saved run (no myStruct in it).', file));
+            end
+            M = S.myStruct;
+            field = Experiment.findInSaved(M, obj.NAME);
+            if isempty(field)
+                found = Experiment.savedExpName(M);
+                obj.sendError(sprintf('%s holds no %s run (it holds: %s).', file, obj.NAME, found));
+            end
+            obj.copySavedState(M.(field));
+            obj.pastFileStruct = M;
+            obj.pastField = field;
+            obj.fitError = '';
+            obj.fitDefaultsApplied = false;     % the file's fit options, then defaults under them
+            if ~isempty(obj.fitSpec()); obj.ensureFitDefaults(); end
+            try
+                obj.isPlotAlternateAvailable = ~isempty(obj.alternateSignal());
+            catch
+                obj.isPlotAlternateAvailable = false;
+            end
+            if ~obj.isPlotAlternateAvailable && obj.isPlotAlternate; obj.isPlotAlternate = false; end
+            obj.dataVersion = obj.dataVersion + 1;
+            obj.savedFile = file;
+            obj.savedVersion = obj.dataVersion;
+            obj.checkGraphicAxes();
+            if ~isempty(obj.gAxes)
+                obj.plotResultsWhenSwitchingViews();
+            end
+            obj.sendEvent(struct(obj.EVENT_DATA_UPDATED, true, obj.EVENT_FIT_UPDATED, true, ...
+                obj.EVENT_SAVE_STATE, true));
+            fprintf('%s: %s, %d average%s\n', obj.name, file, obj.currIter, ExpFit.plural(obj.currIter));
+        end
+
+        function path = savePastRun(obj, path)
+            % Save a past run's fits into its file (or path): the file's own struct, with this
+            % experiment's fits, fitOptions and autoFit replaced. Its data are not touched.
+            if isempty(obj.pastFileStruct)
+                obj.sendError(sprintf('%s has no run loaded: nothing to save.', obj.name));
+            end
+            if ~exist('path', 'var') || isempty(path); path = obj.savedFile; end
+            if ~endsWith(path, SaveLoad.SAVE_FILE_SUFFIX); path = [path, SaveLoad.SAVE_FILE_SUFFIX]; end
+            myStruct = obj.pastFileStruct;
+            es = myStruct.(obj.pastField);
+            es.fits = obj.fits;
+            es.fitOptions = obj.fitOptions;
+            es.autoFit = obj.autoFit;
+            myStruct.(obj.pastField) = es;
+            save(path, 'myStruct');
+            obj.pastFileStruct = myStruct;
+            [folder, nm] = fileparts(path);
+            obj.writePlot(folder, nm);
+            obj.savedFile = path;
+            obj.savedVersion = obj.dataVersion;
+            obj.sendEvent(struct(obj.EVENT_SAVE_STATE, true));
+            fprintf('%s saved to %s\n', obj.name, path);
+        end
+    end
+
+    methods (Static)
+        function field = findInSaved(M, expName)
+            % The field of a saved run's struct that holds the experiment called expName.
+            field = '';
+            f = matlab.lang.makeValidName(expName);
+            if isfield(M, f) && isstruct(M.(f)); field = f; return; end
+            for g = fieldnames(M)'
+                v = M.(g{1});
+                if isstruct(v) && isscalar(v) && isfield(v, 'expName') && strcmp(v.expName, expName)
+                    field = g{1}; return
+                end
+            end
+        end
+
+        function name = savedExpName(M)
+            % The experiment a saved run's struct holds ('' if none): the one with expName and
+            % data (signal), the way SaveLoad wrote it.
+            name = '';
+            for g = fieldnames(M)'
+                v = M.(g{1});
+                if isstruct(v) && isscalar(v) && isfield(v, 'expName') && isfield(v, 'signal')
+                    name = v.expName; return
+                end
+            end
+        end
+    end
+
+    methods (Access = protected)
+        function copySavedState(obj, es)
+            % A saved run's properties into this object: data, sweep, parameters, fits. Not
+            % its links to devices (handle objects other than ExpParameters), which a file can
+            % only hold as dead copies.
+            mc = metaclass(obj);
+            for f = fieldnames(es)'
+                p = findobj(mc.PropertyList, 'Name', f{1});
+                if isempty(p) || p(1).Constant || p(1).Dependent || any(strcmp(f{1}, {'name', 'expName'}))
+                    continue
+                end
+                v = es.(f{1});
+                if isa(v, 'handle') && ~isa(v, 'ExpParameter'); continue; end
+                try
+                    obj.(f{1}) = v;
+                catch
+                    % a property this version no longer takes that way: leave it
+                end
+            end
+            obj.adoptParams();
+            obj.restartFlag = false;
+            obj.changeFlag = false;
+            obj.currParamIter = obj.getTotalNumberOfParams();     % the run's last average was whole
+        end
+
+        function adoptParams(obj)
+            % This object's ExpParameters name it as theirs, not the live experiment: a value
+            % set on them must not reach the live one.
+            for pn = obj.getAllExpParameterProperties()
+                v = obj.(pn{1});
+                if isa(v, 'ExpParameter'); v.expName = obj.name; end
+            end
+            for pn = {'mCurrentXAxisParam', 'topParam', 'mCurrentYAxisParam', 'rightParam', 'signalParam', 'signalParam2'}
+                if isprop(obj, pn{1}) && isa(obj.(pn{1}), 'ExpParameter'); obj.(pn{1}).expName = obj.name; end
+            end
         end
     end
        
@@ -563,7 +716,12 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
     methods
         function run(obj)
             %%% Primary function of class. Runs the Experiment.
-            
+            if obj.isPastRun
+                obj.sendWarning(sprintf(['%s is a past run, opened from its file: it can be fitted and ' ...
+                    'saved, not run. Run the live %s instead.'], obj.name, obj.NAME));
+                return
+            end
+
             % This Experiment is running and is therefore the current one.
             obj.getSetCurrentExp(obj.NAME);
             
@@ -714,6 +872,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         end
         
         function clearUncompleteRun(obj)
+            if obj.isPastRun; return; end   % a past run's data are its file's
             switch length(size(obj.signal)) % 1st is meas/ref, last is averages
                 case 3 % one parameter
                     obj.signal(:, :, obj.currIter + 1) = 0;
@@ -881,6 +1040,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             if isempty(spec)
                 obj.sendError(sprintf('%s has no fit. Its class can add one by overriding fitSpec.', obj.name));
             end
+            obj.ensureFitDefaults();
             if ~exist('opts', 'var') || isempty(opts); opts = struct(); end
             if ~exist('view', 'var') || isempty(view); view = obj.currentView(); end
             view = obj.checkView(view);
@@ -950,6 +1110,29 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             else
                 obj.fit();
             end
+        end
+
+        function ensureFitDefaults(obj, force)
+            % Read this kind of experiment's fit defaults (ExpFit.loadDefaults: the JSON in
+            % Setup 7\jsons\fitDefaults) into fitOptions and autoFit -- once per experiment
+            % object, filling in only what is not set already. force: read them again, and
+            % let them replace what is set (the parameter dialog's Reset to defaults).
+            if ~exist('force', 'var'); force = false; end
+            if obj.fitDefaultsApplied && ~force; return; end
+            obj.fitDefaultsApplied = true;
+            spec = obj.fitSpec();
+            if isempty(spec); return; end
+            [d, af] = ExpFit.loadDefaults(spec);
+            if force
+                obj.fitOptions = d;
+                if isempty(af); af = 'off'; end
+                obj.autoFit = af;
+                return
+            end
+            if ~isempty(fieldnames(d))
+                obj.fitOptions = ExpFit.mergeOptions(d, obj.fitOptions);
+            end
+            if ~isempty(af) && strcmp(obj.autoFit, 'off'); obj.autoFit = af; end
         end
 
         function rec = fitOf(obj, view)
@@ -1075,6 +1258,13 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             %
             % For runs with shouldAutosave = false, and for fits added after the autosave. The
             % window's plot (.png and .fig, fit included) is saved next to it, as always.
+            % A past run (pastRun) saves into its own file: savePastRun.
+            if obj.isPastRun && obj.currIter > 0
+                if ~exist('path', 'var'); path = ''; end
+                p = obj.savePastRun(path);
+                if nargout > 0; varargout{1} = p; end
+                return
+            end
             if obj.currIter == 0
                 obj.sendWarning(sprintf('%s has no data: nothing to save.', obj.name));
                 if nargout > 0; varargout{1} = ''; end
@@ -1139,6 +1329,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         function fitDuringRun(obj, atEnd)
             % Called by run: after each average (atEnd = false) and when the run ends. Fits if
             % Auto-fit asks for it here, or the window's Fit button was pressed during the run.
+            if ~isempty(obj.fitSpec()); obj.ensureFitDefaults(); end    % a default Auto-fit
             want = obj.fitRequested || strcmp(obj.autoFit, 'average') ...
                 || (atEnd && strcmp(obj.autoFit, 'end'));
             if ~want || obj.currIter == 0 || ~obj.canFit()
@@ -1158,7 +1349,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             % Bring SaveLoad's copy of this run up to date after a fit changed, so the autosave
             % at the end of a run writes the fit made just before it. During a run there is no
             % need: the data-updated event after every average does it.
-            if obj.isRunning || ~strcmp(obj.NAME, obj.current); return; end
+            if obj.isRunning || obj.isPastRun || ~strcmp(obj.NAME, obj.current); return; end
             sl = SaveLoad.getInstance(Savable.CATEGORY_EXPERIMENTS);
             if isstruct(sl.mLocalSaveStruct) ...
                     && isfield(sl.mLocalSaveStruct, matlab.lang.makeValidName(obj.name))
@@ -1205,6 +1396,18 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             catch err
                 warning('Experiment:plotTips', 'Labelling the plot failed: %s', err.message);
             end
+            % "Show without": the points minus that part of the fit -- and, once it is turned
+            % off, the points themselves again (a redraw of the fit alone does not replot them)
+            removing = ~isempty(ExpFit.fieldOr(obj.plotShow, 'remove', ''));
+            if (removing || obj.removalShown) && obj.usesBasePlot()
+                try
+                    view = obj.currentView();
+                    [x, tr] = obj.viewTraces(view);
+                    obj.removalShown = ExpFit.applyRemoval(ax, obj.fitOf(view), obj.plotShow, x, tr);
+                catch err
+                    warning('Experiment:plotWithout', 'Showing the data without a part of the fit failed: %s', err.message);
+                end
+            end
             ExpPlotStyle.settleLimits(ax, fresh);
         end
 
@@ -1227,21 +1430,26 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         function savePlot(obj, folder, filename)
             % Saves the plot from the Experiment as .png and .fig files
             
-            if ~strcmp(obj.NAME, obj.current)
-                % We only save the current Experiment
+            if ~strcmp(obj.NAME, obj.current) || obj.isPastRun
+                % We only save the current Experiment (a past run's copy saves its own)
                 return
             end
-            
+            obj.writePlot(folder, filename);
+        end
+
+        function writePlot(obj, folder, filename)
+            % The window's plot, as filename.png and filename.fig in folder
+            obj.checkGraphicAxes();
             if isempty(obj.gAxes)
                 return % Nothing to do here
                 % todo: Maybe we want to plot and then save, whatever happens?
             end
-            
+
             % Only save non empty experiments
             if obj.currIter == 0
                 return
             end
-            
+
             %%% Copy axes to an invisible figure
             figureInvis = AxesHelper.copyToNewFigure(obj.gAxes);
             ExpPlotStyle.styleFigure(figureInvis);
@@ -1497,6 +1705,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         % When events happen, this function jumps.
         % Event is the event sent from the EventSender
         function onEvent(obj, event)
+            if obj.isPastRun; return; end   % the setup's saves, loads and scans are the live run's
             if strcmp(event.creator.name, SaveLoadCatExp.NAME) ...
                     && isfield(event.extraInfo, SaveLoad.EVENT_SAVE_SUCCESS_LOCAL_TO_FILE) ...
 
@@ -1550,6 +1759,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             %   @ This is a trackable
             shouldSave = (strcmp(category, Savable.CATEGORY_EXPERIMENTS) && strcmp(obj.NAME, obj.current)) ...
                 || strcmp(category, Savable.CATEGORY_TRACKER);
+            if obj.isPastRun; shouldSave = false; end    % never in the live run's files
             
             if shouldSave
                      % We only save the current Experiment

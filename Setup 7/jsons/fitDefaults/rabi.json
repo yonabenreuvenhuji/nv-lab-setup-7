@@ -1,0 +1,16 @@
+{
+  "about": "Defaults for the rabiFitRobust fit in the experiment window: what a new experiment starts with. \"options\" is a.fitOptions (the panel's options, and start / limits / fixed from the Parameters dialog), \"autoFit\" is off | end | average. The window's own settings win over these. \"available\" lists every option; values not listed are the fitter's own defaults.",
+  "autoFit": "off",
+  "options": {},
+  "available": {
+    "nFreq": "Frequencies: 1 = 1, 2 = 2. 2 when the residual autocorrelation is over 0.4: a second orientation driven off resonance, or the hyperfine.",
+    "q": "Decay: leave it out = search, 1 = exp (q = 1), 2 = gauss (q = 2). Decay exponent q of exp(-(t/T)^q). search: tries 1 and 2.",
+    "linearDrift": "Linear drift: true | false (fitter default true). A sloped baseline, so slow laser drift is not taken for a decay.",
+    "robust": "Outlier pass: true | false (fitter default true). One 4-sigma outlier pass after the fit, then refit.",
+    "showResid": "Residuals panel: true | false (fitter default false). In the fit figure (Open In Figure).",
+    "showScan": "Frequency scan: true | false (fitter default false). The periodogram, as a second figure (Open In Figure).",
+    "start": "Start values by parameter name (f1, T, q), e.g. {\"f1\": 1.5}",
+    "limits": "Limits by parameter name, e.g. {\"f1\": [0.5, 5]}",
+    "fixed": "Fixed values by parameter name, e.g. {\"f1\": 2}"
+  }
+}

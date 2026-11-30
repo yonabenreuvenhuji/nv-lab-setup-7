@@ -30,6 +30,8 @@ classdef ExpPlotStyle
         X_ECHO       = 'total evolution time  2\tau\timescycles  (\mus)'
         X_T1         = '\tau  (\mus)'
 
+        VIEW_DIFFERENCE = ['|0' char(10217) ' ' char(8722) ' |1' char(10217)]   % the view button of |0> - |1> (was 'Referenced')
+
         AUTOSCALE_TIP = 'Auto-scale: let go of the zoom and follow the data'
     end
 

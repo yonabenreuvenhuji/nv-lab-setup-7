@@ -46,7 +46,7 @@ classdef ExpFit
     % the fit's own out.params, which has them all.
     methods (Static)
         function s = esr(~)
-            s = ExpFit.newSpec('esrFitRobust', 'f');
+            s = ExpFit.newSpec('esrFitRobust', 'f', 'esr');
             s.controls = [ ...
                 ExpFit.popup('nLines', 'NV lines', {'auto', '1', '2', '3', '4', '5', '6', '7', '8'}, ...
                     {[], 1, 2, 3, 4, 5, 6, 7, 8}, ...
@@ -69,7 +69,7 @@ classdef ExpFit
         end
 
         function s = rabi(~)
-            s = ExpFit.newSpec('rabiFitRobust', 't');
+            s = ExpFit.newSpec('rabiFitRobust', 't', 'rabi');
             s.controls = [ ...
                 ExpFit.popup('nFreq', 'Frequencies', {'1', '2'}, {1, 2}, ...
                     ['2 when the residual autocorrelation is over 0.4: a second orientation driven ' ...
@@ -84,10 +84,11 @@ classdef ExpFit
                     'The periodogram, as a second figure (Open In Figure).', 'figure')];
             s.params = ExpFit.paramList({'f1', 'f_1', 'MHz'}, {'T', 'T', 'us'}, {'q', 'q', ''});
             s.hasEnvelopes = true;
+            s.canRemove = true;     % the second frequency
         end
 
         function s = ramsey(~)
-            s = ExpFit.newSpec('ramseyFitRobust', 't');
+            s = ExpFit.newSpec('ramseyFitRobust', 't', 'ramsey');
             s.controls = [ ...
                 ExpFit.popup('nHyperfine', 'Hyperfine lines', {'3 (14N)', '2 (15N)', '1 (none)'}, {3, 2, 1}, ...
                     '3 for 14N, 2 for 15N, 1 for a plain damped cosine.'), ...
@@ -103,10 +104,11 @@ classdef ExpFit
             s.params = ExpFit.paramList({'delta', '|\delta|', 'MHz'}, {'T2star', 'T_2^*', 'us'}, ...
                 {'p', 'p', ''}, {'A', 'A', 'MHz'});
             s.hasEnvelopes = true;
+            s.canRemove = true;     % the hyperfine beat, the detuning
         end
 
         function s = echo(~)
-            s = ExpFit.newSpec('echoFitRobust', 't');
+            s = ExpFit.newSpec('echoFitRobust', 't', 'echo');
             s.controls = [ ...
                 ExpFit.popup('revivals', '13C revivals', {'auto', 'on', 'off'}, {[], 'on', 'off'}, ...
                     'The 13C revival comb. auto: kept only when the data asks for it.'), ...
@@ -121,10 +123,11 @@ classdef ExpFit
                 ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure')];
             s.params = ExpFit.paramList({'T2', 'T_2', 'us'}, {'p', 'p', ''});
             s.hasEnvelopes = true;
+            s.canRemove = true;     % the 13C revival comb
         end
 
         function s = t1(~)
-            s = ExpFit.newSpec('t1FitRobust', 't');
+            s = ExpFit.newSpec('t1FitRobust', 't', 't1');
             s.controls = [ ...
                 ExpFit.popup('model', 'Model', {'stretched', 'double', 'auto'}, {'stretched', 'double', 'auto'}, ...
                     'One stretched exponential, two exponentials, or let the data choose.'), ...
@@ -142,13 +145,17 @@ classdef ExpFit
 
     %% Building specs
     methods (Static)
-        function s = newSpec(fitter, xField)
+        function s = newSpec(fitter, xField, key)
             % params: the settable parameters (see paramList); hasEnvelopes: the fitter returns
             % envelopesAt; lineHyperfine: the parameter dialog can tick lines for the multiplet
             % fromExp: fitter option -> experiment property, passed when fitting single traces
-            s = struct('fitter', fitter, 'xField', xField, 'controls', ExpFit.emptyControls(), ...
+            % key: the kind of experiment, naming its defaults file (fitDefaults/<key>.json)
+            % canRemove: the fitter offers removable parts (out.removable / out.withoutAt), so
+            % the window has a "Show without" choice (see WITHOUT below)
+            if ~exist('key', 'var'); key = ''; end
+            s = struct('fitter', fitter, 'xField', xField, 'key', key, 'controls', ExpFit.emptyControls(), ...
                 'params', ExpFit.paramList(), 'hasEnvelopes', false, 'lineHyperfine', false, ...
-                'fromExp', struct());
+                'fromExp', struct(), 'canRemove', false);
         end
 
         function p = paramList(varargin)
@@ -181,10 +188,22 @@ classdef ExpFit
         end
 
         function c = projection()
-            % useProjection: only meaningful on the experiment's own data (the normal view),
-            % where the fitter reads both projections.
+            % useProjection: the normal view (the fitter reads both projections) and the raw
+            % view (the |1> windows, the |0> windows). Not the alternate view: |0> - |1> is
+            % both at once.
             c = ExpFit.popup('useProjection', 'Projections', {'both', '|1> only', '|0> only'}, ...
-                {'both', 'one', 'zero'}, 'Which projections the fit uses (the normal view only).', 'normal');
+                {'both', 'one', 'zero'}, ['Which projections are shown and fitted. In the raw view: ' ...
+                'the |1> windows or the |0> windows. Not in the |0> - |1> view.'], 'noAlternate');
+        end
+
+        function tf = inScope(scope, view)
+            % Whether a control applies to a view. Scopes: 'all', 'figure' (Open In Figure),
+            % 'normal' (the normal view only), 'noAlternate' (normal and raw).
+            switch scope
+                case 'normal';      tf = strcmp(view, 'normal');
+                case 'noAlternate'; tf = ~strcmp(view, 'alternate');
+                otherwise;          tf = true;
+            end
         end
     end
 
@@ -224,8 +243,13 @@ classdef ExpFit
                 names = {''};
                 scales = 1;
                 passed = rmfield(o, 'exp');
+                x = exp.viewTraces('normal');       % where the window draws the points
             else
-                o = ExpFit.dropScope(o, spec, 'normal');
+                % Projections in the raw view: which windows are fitted (the fitter, given one
+                % trace at a time, has no projections of its own to pick from).
+                proj = ExpFit.projectionOf(o);
+                o = ExpFit.dropScope(o, spec, view);
+                if isfield(o, 'useProjection'); o = rmfield(o, 'useProjection'); end
                 if isfield(spec, 'fromExp')
                     for f = fieldnames(spec.fromExp)'
                         prop = spec.fromExp.(f{1});
@@ -234,6 +258,11 @@ classdef ExpFit
                 end
                 passed = o;
                 [x, tr] = exp.viewTraces(view);
+                if strcmp(view, 'raw') && ~isempty(tr)
+                    hideKet = ExpFit.projectionKetHidden(proj);
+                    tr = tr(~arrayfun(@(t) ExpFit.isOfKet(t.name, hideKet), tr));
+                    if ~isempty(hideKet); passed.useProjection = proj; end
+                end
                 if isempty(tr)
                     error('ExpFit:noData', 'Nothing to fit in this view yet.');
                 end
@@ -249,23 +278,25 @@ classdef ExpFit
                 end
             end
             if ~exist('shifts', 'var'); shifts = 0; end
-            rec = ExpFit.record(exp, spec, view, passed, outs, names, scales, shifts);
+            rec = ExpFit.record(exp, spec, view, passed, outs, names, scales, shifts, x);
         end
 
-        function rec = record(exp, spec, view, passed, outs, names, scales, shifts)
+        function rec = record(exp, spec, view, passed, outs, names, scales, shifts, xData)
             % What the window draws and the file keeps.
             passed = rmfield(passed, intersect(fieldnames(passed), {'plotIt', 'verbose'}));
             rec = struct('view', view, 'fitter', spec.fitter, ...
                 'options', ExpFit.sanitize(passed), ...
                 'time', datestr(now, 'yyyy-mm-dd HH:MM:SS'), ...    %#ok<TNOW1,DATST>
                 'averages', exp.currIter, 'traces', []);
+            if ~exist('xData', 'var'); xData = []; end
             tr = struct('name', {}, 'ok', {}, 'why', {}, 'x', {}, 'y', {}, 'scale', {}, 'shift', {}, ...
-                'titleLines', {}, 'out', {}, 'rows', {}, 'env', {});
+                'titleLines', {}, 'out', {}, 'rows', {}, 'env', {}, 'removable', {}, 'without', {});
             for k = 1:numel(outs)
                 out = outs{k};
                 t = struct('name', names{k}, 'ok', isstruct(out) && isfield(out, 'ok') && isequal(out.ok, true), ...
                     'why', '', 'x', [], 'y', [], 'scale', scales(k), 'shift', shifts(k), ...
-                    'titleLines', {{}}, 'out', [], 'rows', {{}}, 'env', ExpFit.emptyEnv());
+                    'titleLines', {{}}, 'out', [], 'rows', {{}}, 'env', ExpFit.emptyEnv(), ...
+                    'removable', ExpFit.emptyRemovable(), 'without', ExpFit.emptyWithout());
                 if isfield(out, 'why') && ischar(out.why); t.why = out.why; end
                 if t.ok
                     try
@@ -279,6 +310,7 @@ classdef ExpFit
                     end
                     t.rows = ExpFit.rowNames(out, names{k}, size(t.y, 1));
                     t.env = ExpFit.envelopesOf(out, t.x, shifts(k), scales(k));
+                    [t.removable, t.without] = ExpFit.withoutOf(out, t.x, xData, shifts(k), scales(k));
                 end
                 t.out = ExpFit.sanitize(out);
                 tr(k) = t;
@@ -329,6 +361,149 @@ classdef ExpFit
             E = struct('name', {}, 'style', {}, 'hi', {}, 'lo', {}, 'key', {}, 'default', {});
         end
 
+        %% WITHOUT: the fit and the data with a part of the model taken out
+        % A fitter that can switch a part of its model off gives out.removable (key, name,
+        % envKeys: the envelopes that mean nothing without it) and out.withoutAt(t, keys). The
+        % record keeps, for every combination of parts (keys joined by '+'), the curve without
+        % them and, at the window's data points, delta = fit - fit without. The window then
+        % draws that curve and the points minus delta: the data as they would be without
+        % that part, each point keeping its own noise. Subtracting, never dividing: a factor
+        % such as Ramsey's hyperfine beat crosses zero, and a division would blow up there.
+        function R = emptyRemovable()
+            R = struct('key', {}, 'name', {}, 'envKeys', {});
+        end
+
+        function W = emptyWithout()
+            W = struct('key', {}, 'y', {}, 'dataX', {}, 'delta', {});
+        end
+
+        function [R, W] = withoutOf(out, x, xData, shift, scale)
+            R = ExpFit.emptyRemovable(); W = ExpFit.emptyWithout();
+            if ~isfield(out, 'removable') || isempty(out.removable) || ~isfield(out, 'withoutAt') ...
+                    || ~isa(out.withoutAt, 'function_handle')
+                return
+            end
+            try
+                for j = 1:numel(out.removable)
+                    e = out.removable(j);
+                    R(end+1) = struct('key', e.key, 'name', e.name, 'envKeys', {ExpFit.fieldOr(e, 'envKeys', {})}); %#ok<AGROW>
+                end
+                keys = {R.key};
+                xd = reshape(xData, 1, []);
+                xd = xd(isfinite(xd));
+                full = [];
+                if ~isempty(xd); full = out.curveAt(xd); end
+                for m = 1:(2^numel(keys) - 1)
+                    ks = sort(keys(logical(bitget(m, 1:numel(keys)))));
+                    yW = (out.withoutAt(x, ks) - shift) * scale;
+                    d = [];
+                    if ~isempty(xd); d = (full - out.withoutAt(xd, ks)) * scale; end
+                    W(end+1) = struct('key', strjoin(ks, '+'), 'y', yW, 'dataX', xd, 'delta', d); %#ok<AGROW>
+                end
+            catch err
+                warning('ExpFit:without', 'The fit without its parts could not be drawn: %s', err.message);
+                R = ExpFit.emptyRemovable(); W = ExpFit.emptyWithout();
+            end
+        end
+
+        function [items, keys] = removeChoices(rec)
+            % The window's "Show without" choices for a fit record: nothing, each part, and
+            % all of them together when there are several.
+            items = {'nothing'}; keys = {''};
+            if isempty(rec) || ~isfield(rec, 'traces'); return; end
+            R = ExpFit.emptyRemovable();
+            for k = 1:numel(rec.traces)
+                r = ExpFit.fieldOr(rec.traces(k), 'removable', ExpFit.emptyRemovable());
+                for j = 1:numel(r)
+                    if ~ismember(r(j).key, {R.key}); R(end+1) = r(j); end %#ok<AGROW>
+                end
+            end
+            for j = 1:numel(R)
+                items{end+1} = ExpFit.removeWords(ExpFit.texToPlain(R(j).name)); %#ok<AGROW>
+                keys{end+1} = R(j).key; %#ok<AGROW>
+            end
+            if numel(R) >= 2
+                items{end+1} = 'all of them';
+                keys{end+1} = strjoin(sort({R.key}), '+');
+            end
+        end
+
+        function d = deltaFor(rec, removeKey, seriesName, x, nSeries)
+            % fit - fit without, at x, for the plotted series called seriesName ([] if this
+            % record has nothing for it). nSeries: how many data series the plot has (a lone
+            % series takes a lone fit row whatever the names).
+            d = [];
+            if isempty(rec) || isempty(removeKey) || ~isfield(rec, 'traces'); return; end
+            name = ExpFit.plainName(seriesName);
+            nRows = 0;
+            for k = 1:numel(rec.traces); nRows = nRows + size(rec.traces(k).y, 1); end
+            for k = 1:numel(rec.traces)
+                t = rec.traces(k);
+                W = ExpFit.fieldOr(t, 'without', ExpFit.emptyWithout());
+                w = W(strcmp({W.key}, removeKey));
+                if isempty(w) || isempty(w.delta); continue; end
+                rows = ExpFit.fieldOr(t, 'rows', {});
+                r = find(strcmp(rows, name), 1);
+                if isempty(r) && strcmp(ExpFit.plainName(t.name), name) && size(w.delta, 1) == 1; r = 1; end
+                if isempty(r) && nRows == 1 && nSeries == 1; r = 1; end
+                if isempty(r) || r > size(w.delta, 1); continue; end
+                x = reshape(x, 1, []);
+                d = zeros(size(x));
+                [tf, loc] = ismembertol(x, w.dataX, 1e-9, 'DataScale', 1);
+                d(tf) = w.delta(r, loc(tf));
+                return
+            end
+        end
+
+        function applied = applyRemoval(gAxes, rec, show, x, traces)
+            % The data points as the plot shows them: the experiment's values (traces, from
+            % viewTraces), minus the part of the fit "Show without" takes out. With nothing
+            % taken out, the values themselves -- so turning it off puts them back.
+            applied = false;
+            if isempty(gAxes) || ~isgraphics(gAxes); return; end
+            key = ExpFit.fieldOr(show, 'remove', '');
+            series = gobjects(0);
+            for h = reshape(gAxes.Children, 1, [])
+                if ~strcmp(h.Tag, ExpFit.TAG) && any(strcmp(h.Type, {'errorbar', 'line'}))
+                    series(end+1) = h; %#ok<AGROW>
+                end
+            end
+            for h = series
+                name = ExpFit.plainName(h.DisplayName);
+                k = find(strcmp(cellfun(@ExpFit.plainName, {traces.name}, 'UniformOutput', false), name), 1);
+                if isempty(k) && numel(traces) == 1 && numel(series) == 1; k = 1; end
+                if isempty(k) || numel(traces(k).y) ~= numel(h.XData); continue; end
+                y = reshape(traces(k).y, 1, []);
+                d = ExpFit.deltaFor(rec, key, name, h.XData, numel(series));
+                if ~isempty(d); y = y - d; applied = true; end
+                if ~isequaln(h.YData, y); h.YData = y; end
+            end
+        end
+
+        function [y, off, names] = withoutCurve(t, key)
+            % A trace's curve with "Show without" applied, the envelope keys / styles that no
+            % longer apply, and the names of what was taken out ({} when nothing was).
+            y = t.y; off = {}; names = {};
+            if isempty(key); return; end
+            W = ExpFit.fieldOr(t, 'without', ExpFit.emptyWithout());
+            w = W(strcmp({W.key}, key));
+            if isempty(w) || isempty(w.y); return; end
+            y = w.y;
+            R = ExpFit.fieldOr(t, 'removable', ExpFit.emptyRemovable());
+            ks = strsplit(key, '+');
+            for j = 1:numel(R)
+                if ismember(R(j).key, ks)
+                    off = [off, reshape(R(j).envKeys, 1, [])]; %#ok<AGROW>
+                    names{end+1} = R(j).name; %#ok<AGROW>
+                end
+            end
+        end
+
+        function s = removeWords(s)
+            % 'hyperfine beat (A = 2.158 MHz)' -> 'hyperfine beat' for the drop-down
+            s = strtrim(regexprep(s, '\s*\(.*\)\s*$', ''));
+        end
+
         function k = envKey(name)
             % An envelope's name up to its first number: 'decay, T_2^* = 1.02 \mus' -> 'decay'
             k = strtrim(regexp(char(name), '^[^,=]*', 'match', 'once'));
@@ -362,11 +537,40 @@ classdef ExpFit
     methods (Static)
         function show = defaultShow()
             % What the window shows (Experiment.plotShow): the data points, the fit, its
-            % envelopes, and the series hidden by a legend click or by the Projections choice
-            % (plain names). Envelopes by key: hiddenEnv are hidden although on by default,
-            % envOn shown although off by default (see envWanted).
+            % envelopes, and the series hidden by a legend click (plain names). projHide: the
+            % projection the Projections choice leaves out ('|0>' or '|1>'), which hides every
+            % series of that ket -- '|0>' and the raw view's '|0> signal', '|0> reference' --
+            % unless a legend click brought it back (unhidden). Envelopes by key: hiddenEnv are
+            % hidden although on by default, envOn shown although off by default (envWanted).
+            % remove: the "Show without" choice, keys joined by '+' ('' = nothing; see WITHOUT)
             show = struct('data', true, 'fit', true, 'envelopes', true, ...
-                'hidden', {{}}, 'hiddenEnv', {{}}, 'envOn', {{}});
+                'hidden', {{}}, 'hiddenEnv', {{}}, 'envOn', {{}}, 'projHide', '', 'unhidden', {{}}, ...
+                'remove', '');
+        end
+
+        function tf = isHidden(show, name)
+            % Is the series (plain name) hidden: by a legend click, or by the Projections choice.
+            name = ExpFit.plainName(name);
+            if isempty(name); tf = false; return; end
+            hidden = cellfun(@ExpFit.plainName, ExpFit.fieldOr(show, 'hidden', {}), 'UniformOutput', false);
+            if ismember(name, hidden); tf = true; return; end
+            tf = ExpFit.isOfKet(name, ExpFit.fieldOr(show, 'projHide', '')) ...
+                && ~ismember(name, ExpFit.fieldOr(show, 'unhidden', {}));
+        end
+
+        function tf = isOfKet(name, ket)
+            % '|0>', '|0> signal', '|0> reference' are all of ket '|0>'
+            name = ExpFit.plainName(name);
+            tf = ~isempty(ket) && (strcmp(name, ket) || startsWith(name, [ket ' ']));
+        end
+
+        function ket = projectionKetHidden(proj)
+            % The ket a Projections choice leaves out: 'one' (|1> only) -> '|0>'
+            switch proj
+                case 'one';  ket = '|0>';
+                case 'zero'; ket = '|1>';
+                otherwise;   ket = '';
+            end
         end
 
         function tf = envWanted(show, key, dflt)
@@ -428,14 +632,14 @@ classdef ExpFit
         end
 
         function show = projectionShow(show, proj)
-            % Hide the projection the fit leaves out ('one' = |1> only, 'zero' = |0> only);
-            % 'both' shows both again. A legend click can still bring the other one back.
+            % Hide the projection the fit leaves out ('one' = |1> only, 'zero' = |0> only), in
+            % the normal view and the raw windows alike; 'both' shows both again. A legend click
+            % can still bring a hidden one back.
             if ~isfield(show, 'hidden'); show.hidden = {}; end
-            show.hidden = setdiff(show.hidden, {'|0>', '|1>'}, 'stable');
-            switch proj
-                case 'one';  show.hidden{end+1} = '|0>';
-                case 'zero'; show.hidden{end+1} = '|1>';
-            end
+            keep = ~cellfun(@(n) ExpFit.isOfKet(n, '|0>') || ExpFit.isOfKet(n, '|1>'), show.hidden);
+            show.hidden = show.hidden(keep);
+            show.projHide = ExpFit.projectionKetHidden(proj);
+            show.unhidden = {};
         end
 
         function env = envFields(env)
@@ -469,13 +673,17 @@ classdef ExpFit
             inLegend = gobjects(0);
             firstFit = true;
             envShown = {};
+            removedNames = {};
             for k = 1:numel(rec.traces)
                 t = rec.traces(k);
                 if ~t.ok || isempty(t.y); continue; end
+                % "Show without": the curve with that part of the model switched off
+                [Y, envOff, nm] = ExpFit.withoutCurve(t, ExpFit.fieldOr(show, 'remove', ''));
+                removedNames = union(removedNames, nm, 'stable');
                 rows = ExpFit.fieldOr(t, 'rows', {});
-                if numel(rows) ~= size(t.y, 1); rows = repmat({ExpFit.plainName(t.name)}, 1, size(t.y, 1)); end
-                for r = 1:size(t.y, 1)
-                    h = line('Parent', gAxes, 'XData', t.x, 'YData', t.y(r, :), ...
+                if numel(rows) ~= size(Y, 1); rows = repmat({ExpFit.plainName(t.name)}, 1, size(Y, 1)); end
+                for r = 1:size(Y, 1)
+                    h = line('Parent', gAxes, 'XData', t.x, 'YData', Y(r, :), ...
                         'Color', C.fit, 'LineWidth', 2.2, 'LineStyle', '-', ...
                         'Tag', ExpFit.TAG, 'DisplayName', 'fit', ...
                         'UserData', struct('kind', 'fit', 'trace', rows{r}, 'name', 'fit'));
@@ -487,6 +695,9 @@ classdef ExpFit
                     firstFit = false;
                 end
                 env = ExpFit.envFields(ExpFit.fieldOr(t, 'env', ExpFit.emptyEnv()));
+                if ~isempty(envOff) && ~isempty(env)
+                    env = env(~(ismember({env.key}, envOff) | ismember({env.style}, envOff)));
+                end
                 for j = 1:numel(env)
                     pr = ExpFit.envelopeProps(env(j).style);
                     for r = 1:min(size(env(j).hi, 1), numel(rows))
@@ -517,6 +728,10 @@ classdef ExpFit
                 lines{end+1} = sprintf('{\\color[rgb]{0.55 0.35 0.05}fit of %d average%s, the plot now shows %d -- refit}', ...
                     rec.averages, ExpFit.plural(rec.averages), nowAverages);
             end
+            if ~isempty(removedNames)
+                lines{end+1} = sprintf('{\\color[rgb]{0.30 0.32 0.62}shown WITHOUT the %s  (data minus that part of the fit)}', ...
+                    strjoin(removedNames, ' and the '));
+            end
             title(gAxes, lines, 'FontWeight', 'normal', 'FontSize', 8.5, 'Color', C.ink, ...
                 'Interpreter', 'tex');
         end
@@ -526,7 +741,6 @@ classdef ExpFit
             % what a legend click hid. A hidden series takes its fit and envelopes with it.
             if isempty(gAxes) || ~isgraphics(gAxes); return; end
             if ~isfield(show, 'hiddenEnv'); show.hiddenEnv = {}; end
-            hidden = cellfun(@ExpFit.plainName, show.hidden, 'UniformOutput', false);
             % Envelopes around ONE trace only -- the first one not hidden -- as the fit figure
             % does: |0> and |1> mirror each other, and two sets of outlines bury the data.
             % Hide |1> with a legend click and the outlines move to |0>.
@@ -534,7 +748,7 @@ classdef ExpFit
             kids = flipud(gAxes.Children(:))';              % drawing order
             for h = kids
                 if strcmp(h.Tag, ExpFit.TAG) && isstruct(h.UserData) && strcmp(h.UserData.kind, 'env') ...
-                        && ~ismember(h.UserData.trace, hidden)
+                        && ~ExpFit.isHidden(show, h.UserData.trace)
                     envOf = h.UserData.trace; break
                 end
             end
@@ -547,9 +761,9 @@ classdef ExpFit
                         otherwise;  on = show.envelopes && ExpFit.envWanted(show, ExpFit.udKey(ud), ...
                                 ExpFit.fieldOr(ud, 'default', true)) && strcmp(ud.trace, envOf);
                     end
-                    on = on && ~(~isempty(ud.trace) && ismember(ud.trace, hidden));
+                    on = on && ~ExpFit.isHidden(show, ud.trace);
                 elseif any(strcmp(h.Type, {'errorbar', 'line'}))
-                    on = show.data && ~ismember(ExpFit.plainName(h.DisplayName), hidden);
+                    on = show.data && ~ExpFit.isHidden(show, h.DisplayName);
                 else
                     continue
                 end
@@ -617,7 +831,7 @@ classdef ExpFit
                     show.envelopes = true;
                 end
             else
-                show.hidden = ExpFit.toggle(show.hidden, ExpFit.plainName(peer.DisplayName));
+                show = ExpFit.toggleSeries(show, peer.DisplayName);
             end
             exp.plotShow = show;
             ExpFit.applyShow(gAxes, show);
@@ -744,6 +958,202 @@ classdef ExpFit
         end
     end
 
+    %% Defaults: one JSON file per kind of experiment (Setup 7\jsons\fitDefaults\<key>.json)
+    % What a new experiment's fit starts with, before anything is set in its window: the
+    % panel's options ("always fit A", "t min 0", "the fringe spectrum in Open In Figure"),
+    % Auto-fit, and the parameter dialog's starts, limits and fixed values. The file IS a
+    % fitOptions struct, plus autoFit:
+    %
+    %   { "autoFit": "off",
+    %     "options": { "fitHyperfine": true, "tMin": 0, "showSpectrum": true,
+    %                  "limits": { "T2star": [0.5, 5] } },
+    %     "about": "...", "available": { ...every option, its values, what it does... } }
+    %
+    % "about" and "available" are documentation, written by saveDefaults and ignored when
+    % reading. The parameter dialog has Save as defaults / Reset to defaults; the file can
+    % also be edited by hand (ExpFit.editDefaults(a)). The window's values win over the file:
+    % defaults fill in only what is not already set (a script's a.fitOptions, a loaded run's).
+    methods (Static)
+        function f = defaultsFile(spec)
+            % The defaults file of this kind of experiment ('' if there is no fitter / key).
+            f = '';
+            if isempty(spec) || ~isfield(spec, 'key') || isempty(spec.key); return; end
+            p = which(spec.fitter);
+            if isempty(p); return; end
+            f = fullfile(fileparts(fileparts(p)), 'jsons', 'fitDefaults', [spec.key '.json']);
+        end
+
+        function [opts, autoFit, file] = loadDefaults(spec)
+            % The defaults as a fitOptions struct, and autoFit ('' = not set). No file: none.
+            opts = struct(); autoFit = '';
+            file = ExpFit.defaultsFile(spec);
+            if isempty(file) || ~isfile(file); return; end
+            try
+                J = jsondecode(fileread(file));
+            catch err
+                warning('ExpFit:defaults', 'Fit defaults not read (%s): %s', file, err.message);
+                return
+            end
+            if isfield(J, 'options') && isstruct(J.options); opts = ExpFit.fromJson(J.options); end
+            if isfield(J, 'autoFit') && ischar(J.autoFit); autoFit = J.autoFit; end
+            % keep only options this fitter's window knows, plus start / limits / fixed and
+            % ESR's hyperfineLines (a typo would otherwise go to the fitter on every fit)
+            known = [{spec.controls.key}, {'start', 'limits', 'fixed', 'hyperfineLines'}];
+            bad = setdiff(fieldnames(opts), known);
+            if ~isempty(bad)
+                warning('ExpFit:defaults', '%s: unknown option%s %s, ignored.', file, ...
+                    ExpFit.plural(numel(bad)), strjoin(bad, ', '));
+                opts = rmfield(opts, bad);
+            end
+        end
+
+        function file = saveDefaults(spec, opts, autoFit)
+            % Write these options (a.fitOptions) and autoFit as this kind of experiment's
+            % defaults, with the documentation of every option.
+            file = ExpFit.defaultsFile(spec);
+            if isempty(file)
+                error('ExpFit:defaults', 'This experiment has no defaults file (no fitter key).');
+            end
+            if ~isfolder(fileparts(file)); mkdir(fileparts(file)); end
+            if isempty(opts); opts = struct(); end
+            J = struct();
+            J.about = sprintf(['Defaults for the %s fit in the experiment window: what a new ' ...
+                'experiment starts with. "options" is a.fitOptions (the panel''s options, and ' ...
+                'start / limits / fixed from the Parameters dialog), "autoFit" is off | end | ' ...
+                'average. The window''s own settings win over these. "available" lists every ' ...
+                'option; values not listed are the fitter''s own defaults.'], spec.fitter);
+            J.autoFit = char(autoFit);
+            J.options = opts;
+            J.available = ExpFit.describeOptions(spec);
+            txt = jsonencode(J, 'PrettyPrint', true);
+            fid = fopen(file, 'w');
+            if fid < 0; error('ExpFit:defaults', 'Cannot write %s', file); end
+            fwrite(fid, txt, 'char');
+            fclose(fid);
+        end
+
+        function editDefaults(exp)
+            % Open this experiment's defaults file in the editor (written first if missing).
+            spec = exp.fitSpec();
+            file = ExpFit.defaultsFile(spec);
+            if isempty(file); error('ExpFit:defaults', '%s has no fit defaults.', exp.name); end
+            if ~isfile(file); ExpFit.saveDefaults(spec, struct(), 'off'); end
+            edit(file);
+        end
+
+        function merged = mergeOptions(base, over)
+            % over wins; start / limits / fixed merged name by name
+            merged = base;
+            for f = fieldnames(over)'
+                k = f{1};
+                if any(strcmp(k, {'start', 'limits', 'fixed'})) && isfield(merged, k) ...
+                        && isstruct(merged.(k)) && isstruct(over.(k))
+                    for g = fieldnames(over.(k))'
+                        merged.(k).(g{1}) = over.(k).(g{1});
+                    end
+                else
+                    merged.(k) = over.(k);
+                end
+            end
+        end
+
+        function D = describeOptions(spec)
+            % Every option of the window, as documentation for the defaults file.
+            D = struct();
+            for c = spec.controls
+                switch c.style
+                    case 'popup'
+                        parts = {};
+                        for k = 1:numel(c.items)
+                            if isempty(c.values{k})
+                                parts{end+1} = sprintf('leave it out = %s', c.items{k}); %#ok<AGROW>
+                            else
+                                parts{end+1} = sprintf('%s = %s', ExpFit.jsonValue(c.values{k}), c.items{k}); %#ok<AGROW>
+                            end
+                        end
+                        vals = strjoin(parts, ', ');
+                    case 'check'
+                        vals = sprintf('true | false (fitter default %s)', ExpFit.jsonValue(c.default));
+                    otherwise
+                        vals = 'numbers, e.g. 0 or [1, 2]';
+                end
+                where = '';
+                if strcmp(c.scope, 'figure') && ~contains(c.tip, 'Open In Figure')
+                    where = ' In the fit figure (Open In Figure).';
+                end
+                D.(c.key) = sprintf('%s: %s. %s%s', c.label, vals, c.tip, where);
+            end
+            names = strjoin({spec.params.name}, ', ');
+            if isempty(names); names = 'see the Parameters dialog'; end
+            ex = 'T2star';
+            if ~isempty(spec.params); ex = spec.params(1).name; end
+            D.start = sprintf(['Start values by parameter name (%s; after a fit the Parameters ' ...
+                'dialog shows every name: hover a label), e.g. {"%s": 1.5}'], names, ex);
+            D.limits = sprintf('Limits by parameter name, e.g. {"%s": [0.5, 5]}', ex);
+            D.fixed = sprintf('Fixed values by parameter name, e.g. {"%s": 2}', ex);
+        end
+    end
+
+    methods (Static, Access = private)
+        function v = fromJson(v)
+            % JSON arrays come back as columns; the window keeps rows (sscanf(...)')
+            if isstruct(v)
+                for f = fieldnames(v)'
+                    v.(f{1}) = ExpFit.fromJson(v.(f{1}));
+                end
+            elseif isnumeric(v) || islogical(v)
+                v = reshape(v, 1, []);
+            end
+        end
+
+        function s = jsonValue(v)
+            if ischar(v); s = ['"' v '"']; return; end
+            if islogical(v); s = lower(mat2str(v)); return; end
+            s = mat2str(v);
+        end
+    end
+
+    %% Data tips in a figure the window opened (Open In Figure, a copy of the plot)
+    methods (Static)
+        function labelTips(ax)
+            % The window's data tips on a copied plot: what each point is, and each fit line.
+            if isempty(ax) || ~isgraphics(ax); return; end
+            [xName, yName] = ExpFit.axisNames(ax);
+            ExpFit.tipDataSeries(ax, xName, yName);
+            for h = reshape(findobj(ax, 'Tag', ExpFit.TAG), 1, [])
+                ud = h.UserData;
+                name = 'fit';
+                if isstruct(ud) && isfield(ud, 'name'); name = ud.name; end
+                if isstruct(ud) && isfield(ud, 'trace'); name = ExpFit.joinName(name, ud.trace); end
+                ExpFit.tipRows(h, xName, name);
+            end
+        end
+
+        function s = texToHtml(s)
+            % A fitter's TeX label as HTML, for the parameter dialog: T_2^* -> T<sub>2</sub><sup>*</sup>,
+            % |\delta| -> |&delta;|, c_{1,1} -> c<sub>1,1</sub>, \mus -> &micro;s.
+            s = char(s);
+            greek = {'\mus', '&micro;s'; '\mu', '&micro;'; '\delta', '&delta;'; '\Delta', '&Delta;'; ...
+                '\phi', '&phi;'; '\varphi', '&phi;'; '\theta', '&theta;'; '\tau', '&tau;'; ...
+                '\gamma', '&gamma;'; '\Gamma', '&Gamma;'; '\Omega', '&Omega;'; '\omega', '&omega;'; ...
+                '\pi', '&pi;'; '\chi', '&chi;'; '\nu', '&nu;'; '\sigma', '&sigma;'; '\alpha', '&alpha;'; ...
+                '\beta', '&beta;'; '\lambda', '&lambda;'; '\pm', '&plusmn;'; '\times', '&times;'; ...
+                '\langle', '&lang;'; '\rangle', '&rang;'; '\circ', '&deg;'};
+            % HTML's own characters first, but not the ones the TeX above maps to
+            s = strrep(strrep(s, '<', '&lang;'), '>', '&rang;');
+            for i = 1:size(greek, 1)
+                s = strrep(s, greek{i, 1}, greek{i, 2});
+            end
+            % _{...} / ^{...} and the single-character forms _x / ^x
+            s = regexprep(s, '_\{([^}]*)\}', '<sub>$1</sub>');
+            s = regexprep(s, '\^\{([^}]*)\}', '<sup>$1</sup>');
+            s = regexprep(s, '_(&[a-zA-Z]+;|[^\s<&])', '<sub>$1</sub>');
+            s = regexprep(s, '\^(&[a-zA-Z]+;|[^\s<&])', '<sup>$1</sup>');
+            s = regexprep(s, '\\([a-zA-Z]+)', '$1');
+            s = strrep(strrep(s, '{', ''), '}', '');
+        end
+    end
+
     %% Helpers
     methods (Static)
         function v = sanitize(v, depth)
@@ -770,10 +1180,10 @@ classdef ExpFit
             end
         end
 
-        function o = dropScope(o, spec, scope)
-            % Remove the options a control marks as belonging to another view.
+        function o = dropScope(o, spec, view)
+            % Remove the options whose control does not apply to this view (see inScope).
             for c = spec.controls
-                if strcmp(c.scope, scope) && isfield(o, c.key)
+                if ~ExpFit.inScope(c.scope, view) && isfield(o, c.key)
                     o = rmfield(o, c.key);
                 end
             end
@@ -878,6 +1288,25 @@ classdef ExpFit
 
         function c = toggle(c, name)
             if ismember(name, c); c = setdiff(c, {name}, 'stable'); else; c{end+1} = name; end
+        end
+
+        function show = toggleSeries(show, name)
+            % A legend click on a series: hide it, or bring it back -- also one the
+            % Projections choice hid (kept in unhidden, so the choice itself stays).
+            name = ExpFit.plainName(name);
+            if ~isfield(show, 'hidden'); show.hidden = {}; end
+            if ~isfield(show, 'unhidden'); show.unhidden = {}; end
+            if ExpFit.isHidden(show, name)
+                show.hidden = setdiff(show.hidden, {name}, 'stable');
+                if ExpFit.isOfKet(name, ExpFit.fieldOr(show, 'projHide', ''))
+                    show.unhidden = union(show.unhidden, {name}, 'stable');
+                end
+            else
+                show.unhidden = setdiff(show.unhidden, {name}, 'stable');
+                if ~ExpFit.isOfKet(name, ExpFit.fieldOr(show, 'projHide', ''))
+                    show.hidden{end+1} = name;
+                end
+            end
         end
 
         function s = texEscape(s)

@@ -1,0 +1,22 @@
+{
+  "about": "Defaults for the ramseyFitRobust fit in the experiment window: what a new experiment starts with. \"options\" is a.fitOptions (the panel's options, and start / limits / fixed from the Parameters dialog), \"autoFit\" is off | end | average. The window's own settings win over these. \"available\" lists every option; values not listed are the fitter's own defaults.",
+  "autoFit": "off",
+  "options": {
+    "fitHyperfine": true,
+    "tMin": 0,
+    "showSpectrum": true
+  },
+  "available": {
+    "nHyperfine": "Hyperfine lines: 3 = 3 (14N), 2 = 2 (15N), 1 = 1 (none). 3 for 14N, 2 for 15N, 1 for a plain damped cosine.",
+    "useProjection": "Projections: \"both\" = both, \"one\" = |1> only, \"zero\" = |0> only. Which projections are shown and fitted. In the raw view: the |1> windows or the |0> windows. Not in the |0> - |1> view.",
+    "autoHyperfine": "Free A if it wins: true | false (fitter default true). Also fit the hyperfine splitting A, and keep it only if it wins by 3 sigma.",
+    "fitHyperfine": "Always fit A: true | false (fitter default false). Free the hyperfine splitting A unconditionally (or give A limits in Parameters).",
+    "robust": "Robust (Tukey): true | false (fitter default true). Tukey bisquare re-weighting after the first pass.",
+    "tMin": "t min (us): numbers, e.g. 0 or [1, 2]. Drop taus below this. Empty: 2 x halfPiTime from the experiment.",
+    "showResid": "Residuals panel: true | false (fitter default false). In the fit figure (Open In Figure).",
+    "showSpectrum": "Fringe spectrum: true | false (fitter default false). In the fit figure (Open In Figure).",
+    "start": "Start values by parameter name (delta, T2star, p, A), e.g. {\"delta\": 1.5}",
+    "limits": "Limits by parameter name, e.g. {\"delta\": [0.5, 5]}",
+    "fixed": "Fixed values by parameter name, e.g. {\"delta\": 2}"
+  }
+}

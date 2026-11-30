@@ -731,6 +731,13 @@ function out = echoFitRobust(args)
     out.curveAt = @(tt) echoCurveAt(oc, tt);
     % The envelope lines drawIt draws, as data, from the same copy -- see echoEnvelopesAt.
     out.envelopesAt = @(tt) echoEnvelopesAt(oc, tt);
+    % What the window can take out of the data: the revival comb, leaving the monotone
+    % envelope (envelopeOf) that T2 describes. The window shows data - (fit - envelope).
+    out.removable = struct('key', {}, 'name', {}, 'envKeys', {});
+    if o.revivalsUsed
+        out.removable(1) = struct('key', 'revivals', 'name', '^{13}C revivals', 'envKeys', {{}});
+    end
+    out.withoutAt = @(tt, keys) echoWithoutAt(oc, tt, keys);
     % The parameter table and the model in words, for the window's dialog. Wrapped like the
     % title: a bug here must not cost the fit, but it must not be silent either.
     try
@@ -750,6 +757,17 @@ function M = echoCurveAt(o, tt)
 % The fitted model at any t, one row per projection -- what drawIt draws.
     nLin = 2 + double(o.opts.fitDrift);
     M = modelOf(paramVec(o), reshape(tt, 1, []), linFromModel(o), nLin, o.revivalsUsed);
+end
+
+function M = echoWithoutAt(o, tt, keys)
+% The fitted model with the revival comb taken out ('revivals'): the monotone envelope.
+    if ischar(keys); keys = {keys}; end
+    if any(strcmp(keys, 'revivals')) && o.revivalsUsed
+        nLin = 2 + double(o.opts.fitDrift);
+        M = envelopeOf(paramVec(o), reshape(tt, 1, []), linFromModel(o), nLin);
+    else
+        M = echoCurveAt(o, tt);
+    end
 end
 
 function E = echoEnvelopesAt(o, tt)

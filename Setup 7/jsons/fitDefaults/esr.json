@@ -1,0 +1,17 @@
+{
+  "about": "Defaults for the esrFitRobust fit in the experiment window: what a new experiment starts with. \"options\" is a.fitOptions (the panel's options, and start / limits / fixed from the Parameters dialog), \"autoFit\" is off | end | average. The window's own settings win over these. \"available\" lists every option; values not listed are the fitter's own defaults.",
+  "autoFit": "off",
+  "options": {},
+  "available": {
+    "nLines": "NV lines: leave it out = auto, 1 = 1, 2 = 2, 3 = 3, 4 = 4, 5 = 5, 6 = 6, 7 = 7, 8 = 8. Force the number of NV lines. The resonator's dip is not counted.",
+    "hyperfine": "Hyperfine: leave it out = auto, true = test, \"force\" = force, false = skip. 14N / 15N multiplet. auto: tested on a lone line with a step of 0.6 MHz or less. test: tested, kept only if it wins. force: fitted and drawn whatever the test says. Which lines: tick them in Parameters (after a fit); none ticked = a lone line.",
+    "resonance": "Resonator dip: leave it out = auto, true = look for it, false = none. The resonator's broad dip, fitted as its own component and kept out of the field.",
+    "field": "Field solve: leave it out = auto, false = off. |B|, the tilt from the aligned axis and D, from the lines.",
+    "baselineOrder": "Baseline: leave it out = auto, 0 = order 0, 1 = order 1, 2 = order 2, 3 = order 3. Polynomial baseline. auto: 2 for spans of 60 MHz or more, else 1.",
+    "range": "Range (MHz): numbers, e.g. 0 or [1, 2]. fmin fmax: fit only this part of the sweep. Empty: all of it.",
+    "showResid": "Residuals panel: true | false (fitter default false). In the fit figure (Open In Figure).",
+    "start": "Start values by parameter name (hfA), e.g. {\"hfA\": 1.5}",
+    "limits": "Limits by parameter name, e.g. {\"hfA\": [0.5, 5]}",
+    "fixed": "Fixed values by parameter name, e.g. {\"hfA\": 2}"
+  }
+}

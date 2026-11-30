@@ -646,6 +646,9 @@ function out = ramseyFitRobust(args)
     oc = out; oc.opts.exp = [];
     out.curveAt = @(tt) ramseyCurveAt(oc, tt);
     out.envelopesAt = @(tt) ramseyEnvelopesAt(oc, tt);
+    % What the window can take out of the data to show the fringe without it (see WITHOUT)
+    out.removable = ramseyRemovable(out);
+    out.withoutAt = @(tt, keys) ramseyWithoutAt(oc, tt, keys);
     try; out.titleLines = titleLines(out); catch; out.titleLines = {}; end
 
     if opts.verbose;  report(out);  end
@@ -655,6 +658,56 @@ end
 function M = ramseyCurveAt(o, tt)
 % The fitted model at any tau, one row per projection -- what drawIt draws.
     M = modelOf(paramVec(o), reshape(tt, 1, []), linFromModel(o), o.A, o.nHyperfine);
+end
+
+% ======================================================================
+% WITHOUT: the fit with a factor switched off
+% ======================================================================
+%
+% Every projection is  base(t) + amp * D(t) * Bt(t) * cos(2*pi*delta*t + phi)  (see ENVELOPES),
+% so a factor can be switched off exactly:
+%
+%   'hyperfine'   Bt -> 1        the multiplet collapsed onto one line: the fringe as a single
+%                                line would give it
+%   'detuning'    delta -> 0     on resonance: cos(phi) instead of the detuning cosine
+%   both                         base + amp * D * cos(phi): the decay alone
+%
+% The experiment window shows data - (fit - fit without), which keeps every point's own noise,
+% and draws the fit without. SUBTRACTING, not dividing: Bt crosses zero (14N: (1 + 2cos)/3 at
+% A*t = 1/3, 2/3, ...), and data / Bt would blow the noise up at those taus.
+
+function R = ramseyRemovable(o)
+% The factors this fit can switch off: key, name (tex), and the envelopes that stop meaning
+% anything once it is gone (the window hides them).
+    R = struct('key', {}, 'name', {}, 'envKeys', {});
+    if o.nHyperfine > 1
+        % (the detuning outline goes too: its lopsided shape is the beat's -1/3 floor)
+        R(end+1) = struct('key', 'hyperfine', 'name', sprintf('hyperfine beat (A = %.3f MHz)', o.A), ...
+            'envKeys', {{'beat', 'carrier'}});
+    end
+    R(end+1) = struct('key', 'detuning', 'name', sprintf('detuning (|\\delta| = %.3f MHz)', o.delta), ...
+        'envKeys', {{'carrier'}});
+end
+
+function M = ramseyWithoutAt(o, tt, keys)
+% The fitted model at any tau with the factors in keys switched off, one row per projection.
+    if ischar(keys); keys = {keys}; end
+    tt = reshape(tt, 1, []);
+    lin = linFromModel(o);
+    D = exp(-(max(tt, 0)/max(o.T2star, eps)).^o.p);
+    if any(strcmp(keys, 'hyperfine')) || o.nHyperfine <= 1
+        Bt = ones(size(tt));
+    elseif o.nHyperfine == 3
+        Bt = (1 + 2*cos(2*pi*o.A*tt))/3;
+    else
+        Bt = cos(pi*o.A*tt);
+    end
+    delta = o.delta;
+    if any(strcmp(keys, 'detuning')); delta = 0; end
+    M = zeros(size(lin, 1), numel(tt));
+    for i = 1:size(lin, 1)
+        M(i,:) = lin(i,1) + lin(i,2)*tt + o.amp(i) * D .* Bt .* cos(2*pi*delta*tt + o.phi(i));
+    end
 end
 
 % ======================================================================

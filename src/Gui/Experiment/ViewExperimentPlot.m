@@ -32,10 +32,8 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         btnOpenInFig
         btnSave
         txtSaveStatus
-        bgDisplay
-        radioNormalDisplay
-        radioAlterDisplay
-        radioRawDisplay
+        txtViewTitle        % the view selector: a title and one button per view (segmented)
+        viewBtns            % gobjects; UserData = 'normal' | 'alternate' | 'raw'
         btnEmergencyStop
 
         % fit panel
@@ -45,10 +43,13 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         txtFitWhat
         fitControls         % struct array: the spec's control, plus its handle (h)
         popupAutoFit
+        popupRemove         % "Show without": a part of the model taken out of the fit and the data
+        removeKeys = {''}   % its items' keys (plotShow.remove)
         cbShowData          % show: the data points, the fit, its envelopes (exp.plotShow)
         cbShowFit
         cbShowEnv
-        btnEnvMenu          % beside Envelopes: which ones (decay, each frequency), a pop-up checklist
+        btnEnvMenu          % beside Envelopes: which ones (decay, each frequency), a pop-over checklist
+        envPanel            % that pop-over: a panel over the window, hidden until the arrow is pressed
         btnFitParams       % the parameter dialog (ExpFitParams): opt-in, nothing shown until asked
         txtFitResult
         btnFitCopy
@@ -88,6 +89,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                 'UserData', 'experiment');     % To be plotted on by the Experiment
             obj.hasFitPanel = ~isempty(exp.fitSpec());
             if obj.hasFitPanel
+                exp.ensureFitDefaults();    % this kind of experiment's defaults (fitDefaults\<key>.json)
                 obj.buildFitPanel(boxMain, exp);
                 boxMain.Widths = [-1, obj.FIT_PANEL_WIDTH];
             end
@@ -104,10 +106,19 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             obj.btnStartStop = ButtonStartStop(hboxControls, 'Start', 'Pause');
                 obj.btnStartStop.startCallback = @obj.btnStartCallback;
                 obj.btnStartStop.stopCallback  = @obj.btnStopCallback;
-            obj.btnRestart = uicontrol(obj.PROP_BUTTON_BIG_BLUE{:}, ...
-                'Parent', hboxControls, ...
-                'String', 'Restart', ...
-                'Callback', @obj.btnRestartCallback);
+            if exp.isPastRun
+                % A past run (pastRun) does not run: Restart is where another file is loaded
+                obj.btnRestart = uicontrol(obj.PROP_BUTTON_BIG_BLUE{:}, ...
+                    'Parent', hboxControls, ...
+                    'String', 'Load...', ...
+                    'Tooltip', sprintf('Open another saved %s run in this window', exp.NAME), ...
+                    'Callback', @(~, ~) obj.loadPastCallback());
+            else
+                obj.btnRestart = uicontrol(obj.PROP_BUTTON_BIG_BLUE{:}, ...
+                    'Parent', hboxControls, ...
+                    'String', 'Restart', ...
+                    'Callback', @obj.btnRestartCallback);
+            end
             wView = obj.buildViewSelector(hboxControls, exp);
             if isMATLABReleaseOlderThan('R2025a')
                 openLabel = '<html><center>Open In<br />Figure</center></html>';  % Java-based uicontrols render HTML
@@ -166,10 +177,8 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             set(obj.btnEmergencyStop, 'FontSize', 12);
             set(obj.txtSaveStatus, 'FontSize', 9, 'ForegroundColor', C.ink);
 
-            % View selector: title and options in the main window's text style
-            set(obj.bgDisplay, 'FontSize', 9, 'FontWeight', 'bold', 'ForegroundColor', C.ink2);
-            radios = findobj(obj.bgDisplay, 'Style', 'radiobutton');
-            set(radios, 'FontSize', 9, 'ForegroundColor', C.ink);
+            % View selector: a small title over segmented buttons (painted in refreshControls)
+            set(obj.txtViewTitle, 'FontSize', 9, 'ForegroundColor', C.ink2);
 
             % Progress bars: blue fill on white, normal-weight titles
             for ax = [obj.progressbarAverages, obj.progressbarParameters]
@@ -205,33 +214,52 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         end
 
         function wTotal = buildViewSelector(obj, parent, exp)
-            % Normal | the experiment's alternate view | the raw detection windows
-            obj.bgDisplay = uibuttongroup( ...
-                'Parent', parent, ...
-                'Title', 'View', ...
-                'SelectionChangedFcn', @obj.callbackRadioSelection);
+            % Normal | the experiment's alternate view | the raw detection windows, as a
+            % segmented control: one button per view, the one shown filled blue. (It was a
+            % radio-button group, whose frame drew a hard black border on R2025a+ figures, and
+            % whose round radio marks cannot be styled.)
             strings = {exp.displayType1, Spcm.localiseUnits(exp.displayType2)};   % older experiments say 'kcps'
             tags = {'normal', 'alternate'};
+            tips = {'The normalised data (signal / reference)', ...
+                    'The experiment''s second view'};
+            if strcmp(exp.displayType2, ExpPlotStyle.VIEW_DIFFERENCE)
+                tips{2} = 'The difference of the two projections, |0> - |1>, with their errors combined';
+            end
             if exp.hasRawView()
                 strings{end+1} = exp.displayTypeRaw;
                 tags{end+1} = 'raw';
+                tips{end+1} = 'Every detection window on its own, in counts, before any ratio';
             end
-            x = 8;
-            radios = gobjects(1, numel(strings));
+            box = uix.VBox('Parent', parent, 'Spacing', 1);
+            obj.txtViewTitle = uicontrol(obj.PROP_TEXT_NO_BG{:}, 'Parent', box, 'String', 'View', ...
+                'HorizontalAlignment', 'left');
+            row = uix.HBox('Parent', box, 'Spacing', 2);
+            widths = zeros(1, numel(strings));
+            obj.viewBtns = gobjects(1, numel(strings));
             for i = 1:numel(strings)
-                w = 28 + 7*numel(strings{i});
-                radios(i) = uicontrol(obj.PROP_RADIO{:}, 'Parent', obj.bgDisplay, ...
-                    'String', strings{i}, ...
-                    'Position', [x, 6, w, 20], ...    % [fromLeft, fromBottom, width, height]
-                    'UserData', tags{i});
-                x = x + w + 6;
+                widths(i) = 26 + 7*numel(strings{i});
+                obj.viewBtns(i) = uicontrol('Style', 'pushbutton', 'Parent', row, ...
+                    'String', strings{i}, 'FontSize', 9, 'UserData', tags{i}, 'Tooltip', tips{i}, ...
+                    'Callback', @(src, ~) obj.viewCallback(src.UserData));
             end
-            obj.radioNormalDisplay = radios(1);
-            obj.radioAlterDisplay = radios(2);
-            if numel(radios) > 2
-                obj.radioRawDisplay = radios(3);
+            row.Widths = widths;
+            box.Heights = [14, -1];
+            wTotal = sum(widths) + 2*(numel(widths) - 1);
+        end
+
+        function paintViewButtons(obj, view, canAlternate)
+            % The shown view filled in the accent colour, the others plain.
+            C = MainGuiStyle.col();
+            for b = obj.viewBtns
+                if ~isvalid(b); continue; end
+                if strcmp(b.UserData, view)
+                    set(b, 'BackgroundColor', C.accent, 'ForegroundColor', [1 1 1], 'FontWeight', 'bold');
+                else
+                    set(b, 'BackgroundColor', C.field, 'ForegroundColor', C.ink, 'FontWeight', 'normal');
+                end
+                on = ~strcmp(b.UserData, 'alternate') || canAlternate;
+                b.Enable = BooleanHelper.boolToOnOff(on);
             end
-            wTotal = x + 4;
         end
 
         function buildSave(obj, parent)
@@ -331,6 +359,22 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             r.Widths = [105, -1];
             heights(end+1) = 24;
 
+            % Show without: the fringe as it would be without one part of the model (Ramsey's
+            % hyperfine beat or detuning, Echo's revivals, Rabi's second frequency). The choices
+            % come from the fit (refreshFit), so it says "nothing" until there is one.
+            if spec.canRemove
+                r = uix.HBox('Parent', box, 'Spacing', 4);
+                uicontrol(obj.PROP_TEXT_NO_BG{:}, 'Parent', r, 'String', 'Show without', 'FontSize', 9);
+                obj.popupRemove = uicontrol(obj.PROP_POPUP{:}, 'FontSize', 9, 'Parent', r, ...
+                    'String', {'nothing'}, ...
+                    'Tooltip', ['Take a part of the model out: the fit is drawn with it switched off, ' ...
+                                'and every point minus that part of the fit (subtracted, so each point ' ...
+                                'keeps its own noise). The view only: the fit itself is unchanged.'], ...
+                    'Callback', @(src, ~) obj.removeCallback(src));
+                r.Widths = [105, -1];
+                heights(end+1) = 24;
+            end
+
             % Show: data / fit / envelopes (a quick look at the fit alone, say), and the
             % parameter dialog -- start values, limits, fixed values, the formula and every
             % parameter with its error. It is opt-in: nothing of it shows until it is opened.
@@ -398,7 +442,8 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             end
             view = exp.currentView();
             rec = exp.fitOf(view);
-            if ~isempty(rec) && numel(rec.traces) == 1 && exp.canFit() && ~exp.isRunning
+            removing = ~isempty(ExpFit.fieldOr(exp.plotShow, 'remove', ''));
+            if ~isempty(rec) && numel(rec.traces) == 1 && exp.canFit() && ~exp.isRunning && ~removing
                 % The fitter's own figure: the same call as the fit on the plot, with plotIt
                 % on. With several traces (raw windows) a copy of the plot, which has every
                 % trace and its fit on one axes, compares them better than one figure each.
@@ -414,6 +459,10 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             ExpPlotStyle.styleFigure(fig);
             expNameFixed = strrep(obj.expName, '_', ' ');
             set(fig, 'Name', expNameFixed, 'NumberTitle', 'off');
+            % the window's data tips (what each point is), which a copy does not keep
+            for ax = reshape(findobj(fig, 'Type', 'axes'), 1, [])
+                ExpFit.labelTips(ax);
+            end
             if isempty(rec)
                 % With a fit, the title is the fit's numbers; keep them.
                 ax = findobj(fig, 'Type', 'axes', 'UserData', 'experiment');   % the plot, not a top/right axis
@@ -449,14 +498,33 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             end
         end
 
-        function callbackRadioSelection(obj, ~, event)
+        function viewCallback(obj, view)
             exp = getExpByName(obj.expName);
-            view = event.NewValue.UserData;
+            if strcmp(view, exp.currentView()); return; end
+            obj.hideEnvPanel();
             exp.isPlotAlternate = strcmp(view, 'alternate');
             exp.isPlotRaw = strcmp(view, 'raw');
             exp.plotResultsWhenSwitchingViews;
+            obj.refreshControls;
             obj.refreshFit;
             drawnow
+        end
+
+        function loadPastCallback(obj)
+            % Another saved run of this kind, into this past-run window
+            exp = getObjByName(obj.expName);
+            start = SaveLoad.PATH_DEFAULT_AUTO_SAVE;
+            if ~isempty(exp.savedFile); start = fileparts(exp.savedFile); end
+            [file, folder] = uigetfile('*.mat', sprintf('Open a saved %s run', exp.NAME), start);
+            if isequal(file, 0); return; end
+            obj.hideEnvPanel();
+            try
+                exp.loadPastRun(fullfile(folder, file));
+            catch err
+                EventStation.anonymousWarning('Could not open %s: %s', file, err.message);
+            end
+            obj.refresh;
+            obj.update;
         end
 
         function btnEmergencyStopCallback(obj, ~, ~)
@@ -525,6 +593,31 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             exp.autoFit = obj.AUTOFIT_VALUES{src.Value};
         end
 
+        function removeCallback(obj, src)
+            exp = getObjByName(obj.expName);
+            show = exp.plotShow;
+            show.remove = obj.removeKeys{min(src.Value, numel(obj.removeKeys))};
+            exp.plotShow = show;
+            exp.showChanged();      % the fit redrawn without it, the points corrected
+            obj.syncEnvPanel(exp);  % (its envelopes may be gone)
+        end
+
+        function syncRemove(obj, exp, rec)
+            % The choices of this fit; a choice the new fit does not offer goes back to nothing.
+            if isempty(obj.popupRemove) || ~isvalid(obj.popupRemove); return; end
+            [items, keys] = ExpFit.removeChoices(rec);
+            obj.removeKeys = keys;
+            show = exp.plotShow;
+            cur = ExpFit.fieldOr(show, 'remove', '');
+            k = find(strcmp(keys, cur), 1);
+            if isempty(k)
+                k = 1;
+                if ~isempty(cur); show.remove = ''; exp.plotShow = show; end
+            end
+            set(obj.popupRemove, 'String', items, 'Value', k, ...
+                'Enable', BooleanHelper.boolToOnOff(numel(items) > 1));
+        end
+
         function showCallback(obj, what, src)
             % Data / Fit / Envelopes: visibility only, nothing is refitted.
             exp = getObjByName(obj.expName);
@@ -544,41 +637,100 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             end
             exp.plotShow = show;
             exp.showChanged();
+            obj.syncEnvPanel(exp);
         end
 
-        function envMenuCallback(obj, src)
-            % The Envelopes arrow: a checklist of this fit's envelopes, then the presets.
+        function envMenuCallback(obj, ~)
+            % The Envelopes arrow: open (or close) a pop-over with a tick per envelope of this
+            % fit, each in its own line style and colour, and the presets.
+            %
+            % It was a context menu opened from the button (open(cm, x, y)). On R2025a+
+            % figures that menu never appeared -- the click that ran the callback is the
+            % click that dismisses it -- so the arrow seemed to do nothing. A panel over the
+            % window stays until it is closed (the arrow again, or its x).
+            if obj.envPanelShown()
+                obj.hideEnvPanel();
+            else
+                obj.buildEnvPanel();
+            end
+        end
+
+        function tf = envPanelShown(obj)
+            tf = ~isempty(obj.envPanel) && isvalid(obj.envPanel) && strcmp(obj.envPanel.Visible, 'on');
+        end
+
+        function hideEnvPanel(obj)
+            if ~isempty(obj.envPanel) && isvalid(obj.envPanel); delete(obj.envPanel); end
+            obj.envPanel = [];
+        end
+
+        function buildEnvPanel(obj)
             exp = getObjByName(obj.expName);
-            fig = ancestor(src, 'figure');
-            cm = getappdata(fig, 'ExpEnvMenu');
-            if ~isempty(cm) && isvalid(cm); delete(cm); end
-            cm = uicontextmenu(fig);
-            setappdata(fig, 'ExpEnvMenu', cm);
+            obj.hideEnvPanel();
+            fig = ancestor(obj.btnEnvMenu, 'figure');
+            C = MainGuiStyle.col();
             show = exp.plotShow;
             L = ExpFit.envelopeList(exp.fitOf(exp.currentView()));
+            styleWord = struct('decay', 'dashed', 'beat', 'dash-dot', 'carrier', 'dotted');
+            rowH = 24;
+            nRows = max(numel(L), 1);
+            w = 330; h = 30 + nRows*rowH + 36 + 12;
+            b = getpixelposition(obj.btnEnvMenu, true);
+            x = max(4, b(1) + b(3) - w);
+            y = max(4, b(2) - h - 2);
+            obj.envPanel = uipanel('Parent', fig, 'Units', 'pixels', 'Position', [x y w h], ...
+                'BorderType', 'line', 'BackgroundColor', C.panel, 'Tag', 'ExpEnvPanel');
+            MainGuiStyle.borderColor(obj.envPanel, C.accent);
+            box = uix.VBox('Parent', obj.envPanel, 'Padding', 6, 'Spacing', 2, 'BackgroundColor', C.panel);
+            head = uix.HBox('Parent', box, 'Spacing', 4, 'BackgroundColor', C.panel);
+            uicontrol('Style', 'text', 'Parent', head, 'String', 'Envelopes to draw', ...
+                'FontSize', 9, 'FontWeight', 'bold', 'HorizontalAlignment', 'left', ...
+                'ForegroundColor', C.ink, 'BackgroundColor', C.panel);
+            bx = uicontrol('Style', 'pushbutton', 'Parent', head, 'String', char(10005), ...
+                'FontSize', 9, 'Tooltip', 'Close', 'Callback', @(~, ~) obj.hideEnvPanel());
+            MainGuiStyle.paintButton(bx, 'quiet');
+            head.Widths = [-1, 24];
+            heights = 24;
             if isempty(L)
-                uimenu(cm, 'Text', 'No envelopes: fit first (an unmeasured fringe has none)', 'Enable', 'off');
-            else
-                styleWord = struct('decay', 'dashed', 'beat', 'dash-dot', 'carrier', 'dotted');
-                for j = 1:numel(L)
-                    on = show.envelopes && ExpFit.envWanted(show, L(j).key, L(j).default);
-                    w = 'dashed';
-                    if isfield(styleWord, L(j).style); w = styleWord.(L(j).style); end
-                    uimenu(cm, 'Text', sprintf('%s   (%s)', L(j).name, w), ...
-                        'Checked', BooleanHelper.boolToOnOff(on), ...
-                        'MenuSelectedFcn', @(~, ~) obj.envPick(L(j), ~on));
-                end
-                hasFreq = any(~strcmp({L.style}, 'decay'));
-                uimenu(cm, 'Text', 'Decay only', 'Separator', 'on', ...
-                    'MenuSelectedFcn', @(~, ~) obj.envPreset('decay'));
-                uimenu(cm, 'Text', 'Frequencies only', 'Enable', BooleanHelper.boolToOnOff(hasFreq), ...
-                    'MenuSelectedFcn', @(~, ~) obj.envPreset('frequencies'));
-                uimenu(cm, 'Text', 'All', 'MenuSelectedFcn', @(~, ~) obj.envPreset('all'));
-                uimenu(cm, 'Text', 'Defaults (as the fit figure draws them)', ...
-                    'MenuSelectedFcn', @(~, ~) obj.envPreset('default'));
+                uicontrol('Style', 'text', 'Parent', box, 'FontSize', 9, 'HorizontalAlignment', 'left', ...
+                    'ForegroundColor', C.ink3, 'BackgroundColor', C.panel, ...
+                    'String', 'No envelopes yet: fit first (an unmeasured fringe has none).');
+                heights(end+1) = rowH;
             end
-            p = getpixelposition(src, true);
-            open(cm, p(1), p(2));
+            for j = 1:numel(L)
+                on = show.envelopes && ExpFit.envWanted(show, L(j).key, L(j).default);
+                word = 'dashed';
+                if isfield(styleWord, L(j).style); word = styleWord.(L(j).style); end
+                col = C.ink;
+                pr = ExpFit.envelopeProps(L(j).style);
+                k = find(strcmp(pr(1:2:end), 'Color'), 1);
+                if ~isempty(k); col = pr{2*k}; end
+                nm = regexprep(L(j).name, '\<delta\>', char(948));             % |delta| -> |δ|
+                nm = strrep(nm, 'T2*', ['T' char(8322) '*']);                 % T2* -> T₂*
+                uicontrol('Style', 'checkbox', 'Parent', box, 'Value', double(on), 'FontSize', 9, ...
+                    'String', sprintf('%s   (%s)', nm, word), 'ForegroundColor', col, ...
+                    'BackgroundColor', C.panel, 'Tag', ['env:' L(j).key], ...
+                    'Callback', @(src, ~) obj.envPick(L(j), logical(src.Value)));
+                heights(end+1) = rowH; %#ok<AGROW>
+            end
+            uix.Empty('Parent', box);
+            heights(end+1) = -1;
+            presets = uix.HBox('Parent', box, 'Spacing', 4, 'BackgroundColor', C.panel);
+            hasFreq = ~isempty(L) && any(~strcmp({L.style}, 'decay'));
+            spec = {'Decay only', 'decay', ~isempty(L); 'Frequencies', 'frequencies', hasFreq; ...
+                    'All', 'all', ~isempty(L); 'Defaults', 'default', ~isempty(L)};
+            tips = {'Only the decay', 'Only the frequencies'' outlines (the beat, the detuning)', ...
+                    'Every envelope', 'As the fit figure draws them'};
+            for k = 1:size(spec, 1)
+                pb = uicontrol('Style', 'pushbutton', 'Parent', presets, 'String', spec{k, 1}, ...
+                    'FontSize', 8, 'Tooltip', tips{k}, 'Enable', BooleanHelper.boolToOnOff(spec{k, 3}), ...
+                    'Callback', @(~, ~) obj.envPreset(spec{k, 2}));
+                MainGuiStyle.paintButton(pb, 'quiet');
+            end
+            presets.Widths = [-1.2, -1.3, -0.7, -1];
+            heights(end+1) = 26;
+            box.Heights = heights;
+            try; uistack(obj.envPanel, 'top'); catch; end
         end
 
         function envPick(obj, e, on)
@@ -600,6 +752,24 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                 obj.cbShowEnv.Value = double(show.envelopes);
             end
             exp.showChanged();
+            obj.syncEnvPanel(exp);
+        end
+
+        function syncEnvPanel(obj, exp)
+            % The pop-over's ticks follow plotShow (a preset, the master box, a legend click).
+            if ~obj.envPanelShown(); return; end
+            show = exp.plotShow;
+            L = ExpFit.envelopeList(exp.fitOf(exp.currentView()));
+            boxes = findobj(obj.envPanel, 'Style', 'checkbox');
+            if numel(boxes) ~= numel(L) || (~isempty(L) && ~all(ismember(cellstr(get(boxes, 'Tag')), strcat('env:', {L.key}))))
+                obj.buildEnvPanel();    % another fit, other envelopes
+                return
+            end
+            for j = 1:numel(L)
+                cb = findobj(boxes, 'Tag', ['env:' L(j).key]);
+                on = show.envelopes && ExpFit.envWanted(show, L(j).key, L(j).default);
+                set(cb, 'Value', double(on));
+            end
         end
 
         function copyFitCallback(obj)
@@ -675,6 +845,14 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                 str = sprintf('%s   |   %s per average, %s left', str, ...
                     ViewExperimentPlot.duration(per), ViewExperimentPlot.duration(left));
             end
+            if exp.isPastRun
+                if isempty(exp.savedFile)
+                    str = 'A past run: Load... opens one';
+                else
+                    [~, f, e] = fileparts(exp.savedFile);
+                    str = sprintf('%s   |   %s', strrep([f e], '_', '\_'), str);   % (a TeX title)
+                end
+            end
             progressbar(obj.progressbarAverages, frac, str);
             updateParameterProgressbar(obj);
         end
@@ -727,19 +905,18 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             obj.btnStartStop.isRunning = exp.isRunning;
             obj.btnRestart.Enable = BooleanHelper.boolToOnOff(~exp.isRunning && inTheMiddleOfRun);
 
+            if exp.isPastRun
+                % A past run: nothing here runs. Load... (in Restart's place) opens another file.
+                obj.btnStartStop.startString = 'Start';
+                obj.btnStartStop.isRunning = false;
+                obj.btnStartStop.Enable = 'off';
+                obj.btnRestart.Enable = 'on';
+                set(obj.btnEmergencyStop, 'Enable', 'off', 'String', ...
+                    'A past run, from its file: fit it and save it here (it does not run)');
+            end
+
             % Display type
-            obj.radioAlterDisplay.Enable = BooleanHelper.boolToOnOff(exp.isPlotAlternateAvailable);
-            switch exp.currentView()
-                case 'raw'
-                    selected = obj.radioRawDisplay;
-                case 'alternate'
-                    selected = obj.radioAlterDisplay;
-                otherwise
-                    selected = obj.radioNormalDisplay;
-            end
-            if ~isempty(selected) && ~isequal(obj.bgDisplay.SelectedObject, selected)
-                obj.bgDisplay.SelectedObject = selected;
-            end
+            obj.paintViewButtons(exp.currentView(), exp.isPlotAlternateAvailable);
         end
 
         function refreshSave(obj)
@@ -786,7 +963,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         end
 
         function refreshFit(obj)
-            if ~obj.hasFitPanel || ~isvalid(obj) || ~isvalid(obj.btnFit); return; end
+            if ~obj.hasFitPanel || ~isvalid(obj) || isempty(obj.btnFit) || ~isvalid(obj.btnFit); return; end
             exp = getObjByName(obj.expName);
             if isempty(exp); return; end
             spec = exp.fitSpec();
@@ -823,6 +1000,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             set([obj.btnFitCopy, obj.btnFitWorkspace], 'Enable', BooleanHelper.boolToOnOff(~isempty(rec)));
 
             obj.syncFitControls(exp);
+            obj.syncRemove(exp, rec);
             obj.popupAutoFit.Value = max(1, find(strcmp(obj.AUTOFIT_VALUES, exp.autoFit), 1));
             % The dialog's settings stay with the experiment, so a fixed value set last week
             % still steers today's fit: the button says how many are set, in the pending colour.
@@ -858,6 +1036,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                 txt = ExpFit.summary(rec, exp.currIter);
             end
             set(obj.txtFitResult, 'String', txt);
+            obj.syncEnvPanel(exp);      % a new fit brings new envelope names
         end
 
         function syncFitControls(obj, exp)
@@ -884,8 +1063,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                         if has; s = strtrim(sprintf('%g ', opts.(c.key))); end
                         c.h.String = s;
                 end
-                inScope = ~strcmp(c.scope, 'normal') || strcmp(view, 'normal');
-                c.h.Enable = BooleanHelper.boolToOnOff(inScope);
+                c.h.Enable = BooleanHelper.boolToOnOff(ExpFit.inScope(c.scope, view));
             end
         end
     end

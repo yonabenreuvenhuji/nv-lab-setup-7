@@ -52,8 +52,10 @@ classdef AWGExpEcho < ExperimentAWGWalk
             names = {'|1> signal', '|1> reference', '|0> signal', '|0> reference'};
         end
 
-        function obj = AWGExpEcho()
-            obj@ExperimentAWGWalk(AWGExpEcho.NAME);
+        function obj = AWGExpEcho(name)
+            % name: only for a past run's copy (pastRun), which lives beside the live one
+            if nargin < 1 || isempty(name); name = AWGExpEcho.NAME; end
+            obj@ExperimentAWGWalk(name);
             obj.parameterName = 'taus';
             obj.repeats = 5000;
             obj.averages = 10;
@@ -74,6 +76,7 @@ classdef AWGExpEcho < ExperimentAWGWalk
             obj.plotXLabel = ExpPlotStyle.X_ECHO;     % the x axis is 2*tau*cycles
             obj.plotYLabel = ExpPlotStyle.Y_NORMALISED;
             obj.plotYLabelAlternate = ExpPlotStyle.Y_CONTRAST;   % alternateSignal = |0> - |1>
+            obj.displayType2 = ExpPlotStyle.VIEW_DIFFERENCE;   % the view's button: what it shows
             obj.topParam = ExpParamDoubleVector(StringHelper.TAU, [], [], StringHelper.MICROSEC, obj.NAME);
             obj.signalParam = ExpResultDoubleVector('FL', [], [], 'Normalized', obj.NAME, '|1>');
             obj.signalParam2 = ExpResultDoubleVector('FL', [], [], 'Normalized', obj.NAME, '|0>');
