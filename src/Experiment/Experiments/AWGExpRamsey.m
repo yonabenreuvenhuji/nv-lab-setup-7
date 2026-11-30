@@ -18,32 +18,6 @@ classdef AWGExpRamsey < ExperimentAWGWalk
     %
     % Detection rows: 1-2 |1> (signal, reference), 3-4 |0>. signalParam is |1>,
     % signalParam2 |0>; the alternate view is |0> - |1>.
-    %
-    % THE SIGN OF THE DETUNING (virtualDetuning). A plain Ramsey cannot tell +delta from
-    % -delta: the fringe is cos(2*pi*delta*tau + phi), and flipping delta's sign is absorbed by
-    % phi. With virtualDetuning = fv (MHz) the second pulse's phase advances by 2*pi*fv*tau,
-    % so the fringe runs at |delta + s*fv| instead, s = rampSense = +1 or -1 (below). With |fv|
-    % bigger than any detuning you expect, delta + s*fv has s*fv's sign, so
-    %       delta = sign(s*fv)*|fringe| - s*fv,   sign included.
-    % ramseyFitRobust reads virtualDetuning and rampSense from the experiment and reports that
-    % signed detuning (out.detuning); the hyperfine components move with it.
-    %
-    %   +fv and -fv measure the SAME detuning, so they must agree, sign and all. The plots do
-    %   not look alike -- the fringe is at |delta + fv| for one and |delta - fv| for the other
-    %   (delta = 1.69: 4.69 and 1.31 MHz) -- and that is all the difference is.
-    %
-    %   Choosing fv: a few MHz (3 is a good start) -- above the detunings you expect plus a
-    %   few of their error bars, and with the tau step fine enough for the fastest component,
-    %   |fv| + |delta| + A, at 4 or more points per period (step <= 0.04 us for fv = 3).
-    %   0 (the default) is the plain Ramsey, exactly as before.
-    %
-    %   ONE-TIME CHECK OF THE SIGN CONVENTION (rampSense): whether the ramp adds to delta or
-    %   subtracts depends on which transition is driven (ms = 0 -> -1 or 0 -> +1 precess in
-    %   opposite senses) and on the AWG's phase sense -- not on the sign of fv. So once, with
-    %   fv set: run, note the detuning, step frequency UP by 0.5 MHz, run again. The detuning
-    %   (MW minus resonance) should go UP by 0.5. If it goes DOWN by 0.5, set rampSense = -1
-    %   below, for good on this setup and transition. (Flipping the sign of fv does NOT fix
-    %   it: both signs give the same answer.)
 
     properties (Constant)
         NAME = 'AWG Ramsey';
@@ -52,8 +26,6 @@ classdef AWGExpRamsey < ExperimentAWGWalk
     properties
         tau                     % (us) free evolution between the two pi/2 pulses
         doubleMeasurement       % logical. Also measure the |0> projection (second half)
-        virtualDetuning = 0     % (MHz) second pulse's phase ramp, 2*pi*virtualDetuning*tau: shows the detuning's sign (see above). 0 = plain Ramsey
-        rampSense = 1           % +1 or -1: which way the ramp moves the fringe on this setup and transition (the one-time check above). Only the fit reads it
     end
 
     methods
@@ -104,22 +76,6 @@ classdef AWGExpRamsey < ExperimentAWGWalk
             obj.changeFlag = true;
         end
 
-        function set.virtualDetuning(obj, v)
-            if ~isnumeric(v) || ~isscalar(v) || ~isfinite(v)
-                obj.sendError('virtualDetuning must be one number of MHz (0 = plain Ramsey)');
-            end
-            obj.virtualDetuning = double(v);
-            obj.changeFlag = true;
-        end
-
-        function set.rampSense(obj, v)
-            % no changeFlag: the waveforms do not depend on it, only the fit's sign does
-            if ~isnumeric(v) || ~isscalar(v) || ~ismember(v, [1 -1])
-                obj.sendError('rampSense must be +1 or -1 (see the one-time check in AWGExpRamsey''s header)');
-            end
-            obj.rampSense = double(v);
-        end
-
         function n = getTotalNumberOfParams(obj)
             n = length(obj.tau);
         end
@@ -132,7 +88,6 @@ classdef AWGExpRamsey < ExperimentAWGWalk
             parts.frequency = obj.frequency;
             parts.halfPiTime = obj.halfPiTime;
             parts.doubleMeasurement = logical(obj.doubleMeasurement);
-            parts.virtualDetuning = obj.virtualDetuning;    % the waveforms carry the ramp
         end
 
         function plan = buildWaveforms(obj)
@@ -147,17 +102,6 @@ classdef AWGExpRamsey < ExperimentAWGWalk
             phase = phase + obj.channelPhaseRadians();
             nCh = obj.nChannels;
             N = numel(obj.tau);
-            fv = obj.virtualDetuning;
-            if fv ~= 0 && N > 1
-                % the fastest component, |fv| + A (+ the detuning), wants 4+ points per period
-                step = median(diff(sort(obj.tau)));
-                fFast = abs(fv) + 2.16 + 0.5;
-                if step > 1/(4*fFast)
-                    fprintf(['Ramsey: virtualDetuning %.3g MHz puts components near %.1f MHz, and the tau ' ...
-                             'step (%.4f us) gives %.1f points per period there. Use a step <= %.4f us ' ...
-                             'or a smaller virtualDetuning.\n'], fv, fFast, step, 1/(step*fFast), 1/(4*fFast));
-                end
-            end
 
             plan = struct();
             plan.halfPiTime = h;
@@ -169,14 +113,13 @@ classdef AWGExpRamsey < ExperimentAWGWalk
                 for i = 1:N
                     ti = obj.tau(i);
                     len = p0 + 2*h + ti + minWave;
-                    ramp = 2*pi*fv*ti;          % the second pulse's extra phase (0 = plain Ramsey)
                     % (sums written as in the original: a pulse edge can fall exactly on a sample)
                     f = @(t) A(c) * ((p0 <= t & t < p0 + h) .* cos(w*t - phase(c)) + ...
-                                     (p0 + h + ti <= t & t < p0 + 2*h + ti) .* cos(w*t - phase(c) - ramp));
+                                     (p0 + h + ti <= t & t < p0 + 2*h + ti) .* cos(w*t - phase(c)));
                     plan.signal(c, i) = awg.AddWaveformByFunction(f, len, 0, 1);
                     if plan.double
                         f = @(t) A(c) * ((p0 <= t & t < p0 + h) .* cos(w*t - phase(c)) + ...
-                                         (p0 + h + ti <= t & t < p0 + 2*h + ti) .* cos(w*t - phase(c) - ramp + pi));
+                                         (p0 + h + ti <= t & t < p0 + 2*h + ti) .* cos(w*t - phase(c) + pi));
                         plan.second(c, i) = awg.AddWaveformByFunction(f, len, 0, 1);
                     end
                 end

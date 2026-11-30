@@ -103,10 +103,6 @@ classdef ExpFit
             s.params = ExpFit.paramList({'delta', '|\delta|', 'MHz'}, {'T2star', 'T_2^*', 'us'}, ...
                 {'p', 'p', ''}, {'A', 'A', 'MHz'});
             s.hasEnvelopes = true;
-            % the phase ramp, for the fits of single traces (the fitter reads it itself from
-            % the experiment in the normal view): without it the alternate view's |0> - |1>
-            % would report the fringe and no sign
-            s.fromExp = struct('virtualDetuningMHz', 'virtualDetuning', 'rampSense', 'rampSense');
         end
 
         function s = echo(~)

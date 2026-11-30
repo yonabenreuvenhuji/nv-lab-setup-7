@@ -194,17 +194,6 @@ function out = ramseyFitRobust(args)
 %                      fixed.A is hyperfineMHz with autoHyperfine off
 %                      fixed beats start and limits. The linear parameters (baseline, slope,
 %                      amplitude, phase) are solved exactly at every step, so they take none.
-%   virtualDetuningMHz ([])  the phase ramp on the second pi/2 pulse (AWGExpRamsey's
-%                      virtualDetuning; [] reads it from the experiment, else 0). With a ramp
-%                      fv the fringe runs at |detuning + s*fv|, so the SIGN of the detuning is
-%                      measured: out.detuning = sign(s*fv)*delta - s*fv, valid while |fv| is
-%                      bigger than the detuning. +fv and -fv give the SAME detuning: the
-%                      fringe is different (|d + fv| against |d - fv|), the answer is not.
-%                      delta, A and the components stay what the fringe shows. (A start /
-%                      limit / fixed delta is on the fringe frequency, too.)
-%   rampSense ([])     s above, +1 or -1: which way the ramp moves the fringe on this setup
-%                      and transition. [] reads AWGExpRamsey's rampSense, else +1. Found once
-%                      (AWGExpRamsey header): step the frequency up, the detuning must go up.
 %
 % ===================================================================
 % OUT
@@ -212,12 +201,8 @@ function out = ramseyFitRobust(args)
 %
 %   ok, why                did it work, and if not why
 %   T2star, T2starErr      microseconds
-%   delta, deltaErr        the fringe's detuning, MHz. |delta| only -- the model is even in
-%                          delta. With a phase ramp fv it is |detuning + fv|
-%   detuning, detuningErr  the SIGNED detuning, sign(s*fv)*delta - s*fv, when there is a phase
-%                          ramp (virtualDetuningMHz); NaN without one, where the sign is
-%                          unknowable
-%   virtualDetuning        the ramp used, MHz (0 = none); rampSense, the s used
+%   delta, deltaErr        the detuning, MHz. |delta| only -- the model is even in
+%                          delta: flipping its sign is absorbed by the phase
 %   contrast, contrastErr  peak-to-peak fringe over the baseline, extrapolated to t = 0
 %   p, pErr                stretched-exponential exponent
 %   A, AErr                hyperfine splitting used, and its error if it was fitted
@@ -252,8 +237,7 @@ function out = ramseyFitRobust(args)
         'useProjection', 'both', 'robust', true, 'tMin', [], 'deltaMaxMHz', [], ...
         'nGridDelta', 300, 'nGridT2', 16, 'avgOutlierMad', 4, ...
         'plotIt', true, 'verbose', true, 'showResid', false, 'showSpectrum', false, ...
-        'yLabel', '', 'start', struct(), 'limits', struct(), 'fixed', struct(), ...
-        'virtualDetuningMHz', [], 'rampSense', []);
+        'yLabel', '', 'start', struct(), 'limits', struct(), 'fixed', struct());
 
     if ~exist('args', 'var') || isempty(args); args = struct(); end
     if ~isstruct(args)
@@ -650,33 +634,6 @@ function out = ramseyFitRobust(args)
 
     o.coeffError = [o.T2starErr, o.deltaErr, o.contrastErr, o.pErr];
 
-    % ---- the SIGN of the detuning, from the phase ramp ------------------------------
-    % With the second pulse's phase advancing at fv, the fringe runs at |detuning + s*fv|,
-    % where s (rampSense, +1 or -1) is which way the ramp turns relative to the detuning: a
-    % property of the AWG's phase sense and of the transition, found once (AWGExpRamsey's
-    % one-time check), NOT something the sign of fv chooses. So detuning + s*fv = +/-delta,
-    % and of the two roots the one inside the ramp is taken:
-    %
-    %       detuning = sign(s*fv)*delta - s*fv
-    %
-    % Flipping fv must not flip the answer. +3 and -3 give fringes at |d + 3| and |d - 3|
-    % -- different pictures, one detuning. (The first version used delta - |fv|, which is
-    % this formula only for s*fv > 0, and so reported +1.69 and -1.69 MHz for the same
-    % detuning at fv = +3 and -3.) A fringe near zero means the detuning is near -s*fv: the
-    % sign is still right, but the ramp is then doing nothing for the size. Said in the report.
-    fv = opts.virtualDetuningMHz;
-    if isempty(fv) && ~fromVectors; fv = tryGet(Exp, 'virtualDetuning', 0); end
-    if isempty(fv) || ~isfinite(fv); fv = 0; end
-    sRamp = opts.rampSense;
-    if isempty(sRamp) && ~fromVectors; sRamp = tryGet(Exp, 'rampSense', 1); end
-    if isempty(sRamp) || ~isfinite(sRamp) || sRamp == 0; sRamp = 1; end
-    sRamp = sign(sRamp);
-    o.virtualDetuning = fv; o.rampSense = sRamp;
-    o.detuning = NaN; o.detuningErr = NaN;
-    if fv ~= 0
-        o.detuning = sign(sRamp*fv)*o.delta - sRamp*fv;
-        o.detuningErr = o.deltaErr;
-    end
     o.bounds = B; o.startVec = Pstart;
     o.fixedNames = U.names(B(1:min(end, numel(U.names)), 1)' == B(1:min(end, numel(U.names)), 2)');
     out = o; out.opts = opts;
@@ -772,9 +729,6 @@ function E = ramseyEnvelopesAt(o, tt)
         lo(i,:) = base(i,:) + min(c, Bmin*c);
     end
     nm = sprintf('detuning, |\\delta| = %.3f MHz', o.delta);
-    if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
-        nm = sprintf('fringe, |\\delta + f_v| = %.3f MHz', o.delta);
-    end
     E(end+1) = struct('name', nm, 'hi', hi, 'lo', lo, 'style', 'carrier', ...
         'key', 'carrier', 'default', ~beatSlower);
 end
@@ -845,16 +799,7 @@ function T = paramTable(o)
     T = struct('name', {}, 'label', {}, 'unit', {}, 'value', {}, 'err', {}, 'lo', {}, ...
                'hi', {}, 'start', {}, 'fixed', {}, 'settable', {}, 'kind', {}, 'note', {});
     T = addRow(T, o, 'T2star', 'T_2^*', 'us', o.T2star, o.T2starErr, 2, '');
-    if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
-        T = addRow(T, o, 'detuning', '\delta', 'MHz', o.detuning, o.detuningErr, 0, ...
-                   sprintf('signed, from the %g MHz phase ramp (rampSense %+d)', o.virtualDetuning, ...
-                           rampSenseOf(o)));
-        T = addRow(T, o, 'delta', '|\delta + f_v|', 'MHz', o.delta, o.deltaErr, 1, ...
-                   'the fringe: |detuning + phase ramp|');
-    else
-        T = addRow(T, o, 'delta', '|\delta|', 'MHz', o.delta, o.deltaErr, 1, ...
-                   'sign not measurable (virtualDetuning shows it)');
-    end
+    T = addRow(T, o, 'delta', '|\delta|', 'MHz', o.delta, o.deltaErr, 1, 'sign not measurable');
     T = addRow(T, o, 'contrast', 'contrast', '%', 100*o.contrast, 100*o.contrastErr, 0, ...
                'peak-to-peak at t = 0 over the baseline');
     T = addRow(T, o, 'p', 'p', '', o.p, o.pErr, 3, 'stretch exponent');
@@ -923,23 +868,11 @@ function F = formulaOf(o)
          '    = baseline_i + slope_i*t + amp_i * exp(-(t/T2star)^p) * Bt(t) * cos(2*pi*delta*t + phi_i)', ...
          '    Bt(t) = (1 + 2cos(2*pi*A*t))/3 for 14N, cos(pi*A*t) for 15N, 1 without hyperfine', ...
          '    contrast = 2*|amp_1| / baseline_1'};
-    if isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0
-        s = rampSenseOf(o);
-        F{end+1} = sprintf(['    phase ramp fv = %g MHz on the second pulse, rampSense s = %+d: ' ...
-                            'delta = |detuning + s*fv|, so detuning = sign(s*fv)*delta - s*fv (signed)'], ...
-                           o.virtualDetuning, s);
-    else
-        F{end+1} = '    the sign of delta is absorbed by phi (not measurable without a phase ramp)';
-    end
+    F{end+1} = '    the sign of delta is absorbed by phi (a plain Ramsey cannot measure it)';
 end
 
 function s = ketPlain(s)
     s = strrep(strrep(s, '\rangle', '>'), '\langle', '<');
-end
-
-function s = rampSenseOf(o)
-    s = 1;
-    if isfield(o, 'rampSense') && ~isempty(o.rampSense); s = o.rampSense; end
 end
 
 % ======================================================================
@@ -1551,19 +1484,8 @@ function report(o)
     u = userText(o.opts);
     if ~isempty(u); fprintf('user settings: %s\n', u); end
     fprintf('\n  T2*         %8.3f +/- %.3f us\n', o.T2star, o.T2starErr);
-    if o.virtualDetuning ~= 0
-        fprintf(['  detuning    %+8.3f +/- %.3f MHz   SIGNED: the fringe (%.3f) is |detuning + %+d*%g|,\n' ...
-                 '                                   rampSense %+d (AWGExpRamsey: checked once per setup)\n'], ...
-                o.detuning, o.detuningErr, o.delta, rampSenseOf(o), o.virtualDetuning, rampSenseOf(o));
-        if o.delta < 3*o.deltaErr
-            fprintf(['              *** the fringe is near zero, so the detuning is near -ramp:\n' ...
-                     '              the sign holds, but the ramp is doing nothing for the size.\n' ...
-                     '              Use a bigger |virtualDetuning| to measure it.\n']);
-        end
-    else
-        fprintf('  detuning    %8.3f +/- %.3f MHz   (|detuning|: virtualDetuning shows the sign)\n', ...
-                o.delta, o.deltaErr);
-    end
+    fprintf('  detuning    %8.3f +/- %.3f MHz   (|detuning|: a plain Ramsey cannot show the sign)\n', ...
+            o.delta, o.deltaErr);
     fprintf('  contrast    %8.3f +/- %.3f %%\n', 100*o.contrast, 100*o.contrastErr);
     if isfinite(o.contrastErr) && o.contrastErr >= o.contrast
         fprintf(['              *** the error is as big as the value, so the fringe is NOT\n' ...
@@ -1577,10 +1499,7 @@ function report(o)
                  '              the tau span.\n']);
     end
     fprintf('  components  %s MHz\n', numList(o.freqs, '%.3f'));
-    if o.virtualDetuning ~= 0 && abs(o.detuning) < 3*o.detuningErr
-        fprintf(['              the detuning is consistent with ZERO: on resonance (the\n' ...
-                 '              fringe is the %g MHz ramp).\n'], o.virtualDetuning);
-    elseif o.virtualDetuning == 0 && o.delta < 3*o.deltaErr
+    if o.delta < 3*o.deltaErr
         fprintf(['              the detuning is consistent with ZERO, so the oscillation you\n' ...
                  '              see is the %.3f MHz hyperfine beat alone. That is the expected\n' ...
                  '              on-resonance picture, not a problem.\n'], o.A);
@@ -1804,12 +1723,7 @@ end
 function T = titleLines(o)
     fx = {};
     if isfield(o, 'fixedNames'); fx = o.fixedNames; end
-    ramped = isfield(o, 'virtualDetuning') && o.virtualDetuning ~= 0;
-    if ramped
-        det = sprintf('detuning = %+.3f \\pm %.3f MHz', o.detuning, o.detuningErr);
-    else
-        det = sprintf('|detuning| = %s MHz', valErr(o.delta, o.deltaErr, ismember('delta', fx)));
-    end
+    det = sprintf('|detuning| = %s MHz', valErr(o.delta, o.deltaErr, ismember('delta', fx)));
     a = sprintf('T_2^* = %s \\mus     %s     contrast = %.3f \\pm %.3f %%', ...
                 valErr(o.T2star, o.T2starErr, ismember('T2star', fx)), det, ...
                 100*o.contrast, 100*o.contrastErr);
@@ -1820,9 +1734,6 @@ function T = titleLines(o)
             sprintf('\\chi^2_\\nu = %.2f', o.chi2Reduced), ...
             sprintf('R^2 = %.3f of %.3f', rKept(o), rCeil(o)), ...
             sprintf('resid acf %+.2f', o.residAutocorr)};
-    if ramped
-        bits = [{sprintf('ramp %g MHz, fringe %.3f', o.virtualDetuning, o.delta)}, bits];
-    end
     if o.traces == 2
         bits{end+1} = sprintf('|0\\rangle/|1\\rangle = %+.2f', o.ampRatio);
     end

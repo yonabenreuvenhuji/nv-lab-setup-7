@@ -176,11 +176,6 @@ r.tau              = round(0.01 : 0.015 : 2.5, 3);  % us; ~30 points per hyperfi
 r.repeats          = 3000;
 r.averages         = 2;
 r.balancedSequence = 1;
-% r.virtualDetuning = 3;   % MHz: phase ramp on the 2nd pulse, so o.detuning has its SIGN.
-%                          % +3 and -3 give the same detuning (different-looking fringes).
-%                          % Check the sign convention once (AWGExpRamsey header): step the
-%                          % frequency up 0.5 MHz, o.detuning should rise 0.5; if it falls,
-%                          % set rampSense = -1 in AWGExpRamsey (or r.rampSense = -1 here)
 
 r.AWG.resetCommandCount; tId = tic;
 r.run;
