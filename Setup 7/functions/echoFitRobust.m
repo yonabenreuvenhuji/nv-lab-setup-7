@@ -738,6 +738,7 @@ function out = echoFitRobust(args)
         out.removable(1) = struct('key', 'revivals', 'name', '^{13}C revivals', 'envKeys', {{}});
     end
     out.withoutAt = @(tt, keys) echoWithoutAt(oc, tt, keys);
+    try; out.panels = echoPanels(out); catch; out.panels = []; end   % the residuals, as data
     % The parameter table and the model in words, for the window's dialog. Wrapped like the
     % title: a bug here must not cost the fit, but it must not be silent either.
     try
@@ -2335,4 +2336,16 @@ function o = withDefaults(o, d, who)
     for i = 1:numel(known)
         if ~isfield(o, known{i}); o.(known{i}) = d.(known{i}); end
     end
+end
+
+function P = echoPanels(o)
+% The residual panel as data (fitStyle PANELS), the same as drawIt's showResid panel. The
+% experiment window draws it.
+    S = fitStyle();
+    keepMask = true(1, numel(o.t)); keepMask(o.downIdx) = false;
+    P = S.residPanel(o.t, o.resid ./ max(o.e, eps), o.labels, keepMask, ...
+        sprintf('\chi^2_\nu = %.2f     lag-1 autocorr %+.2f%s     short-t %+.2f\sigma', ...
+            o.chi2Reduced, o.residAutocorr, eitherText(abs(o.residAutocorr) > 0.4, ' (structured)', ''), ...
+            o.shortDeficitSigma), ...
+        xLabelOf(o));
 end

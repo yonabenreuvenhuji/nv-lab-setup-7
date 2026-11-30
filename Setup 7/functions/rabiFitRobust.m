@@ -316,6 +316,7 @@ function out = rabiFitRobust(args)
             sprintf('second frequency (f_2 = %.3f MHz)', out.fAll(2)), 'envKeys', {{'beat'}});
     end
     out.withoutAt = @(tt, keys) rabiWithoutAt(oc, tt, keys);
+    try; out.panels = rabiPanels(out); catch; out.panels = []; end   % residuals, frequency scan
     % The parameter table and the model in words, for the window's dialog. Wrapped like the
     % title: a bug here must not cost the fit, but it must not be silent either.
     try
@@ -1483,5 +1484,23 @@ function o = withDefaults(o, d, who)
         if ~isfield(o, known{i}) || isempty(o.(known{i}))
             o.(known{i}) = d.(known{i});
         end
+    end
+end
+
+function P = rabiPanels(o)
+% The panels under the fit, as data (fitStyle PANELS): the residuals and the frequency scan,
+% the same as showPlots' showResid panel and showScan figure. The experiment window draws them.
+    S = fitStyle();
+    P = S.residPanel(o.t, reshape(o.resid ./ max(o.e, eps), 1, []), {''}, [], ...
+        sprintf('\chi^2_\nu = %.2f, lag-1 autocorr %+.2f', o.chi2Reduced, o.residAutocorr), ...
+        'pulse duration \tau  (\mus)');
+    if isfield(o, 'periodogram') && isstruct(o.periodogram) && ~isempty(o.periodogram.f)
+        Q = S.panel('scan', sprintf('dashed = fitted %s MHz', ...
+                strjoin(cellstr(num2str(o.fAll(:), '%.3f'))', ', ')), ...
+            'trial frequency  (MHz)', 'weighted residual');
+        Q.series(1) = struct('x', reshape(o.periodogram.f, 1, []), 'y', reshape(o.periodogram.sse, 1, []), ...
+            'name', '', 'kind', 'line', 'slot', 1);
+        Q.marks = o.fAll;
+        P(end+1) = Q;
     end
 end

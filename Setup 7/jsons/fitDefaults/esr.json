@@ -9,8 +9,8 @@
     "field": "Field solve: leave it out = auto, false = off. |B|, the tilt from the aligned axis and D, from the lines.",
     "baselineOrder": "Baseline: leave it out = auto, 0 = order 0, 1 = order 1, 2 = order 2, 3 = order 3. Polynomial baseline. auto: 2 for spans of 60 MHz or more, else 1.",
     "range": "Range (MHz): numbers, e.g. 0 or [1, 2]. fmin fmax: fit only this part of the sweep. Empty: all of it.",
-    "showResid": "Residuals panel: true | false (fitter default false). In the fit figure (Open In Figure).",
-    "start": "Start values by parameter name (hfA), e.g. {\"hfA\": 1.5}",
+    "showResid": "Residuals panel: true | false (fitter default false). Residual / sigma of every point, in a panel below the plot (here and in Open In Figure).",
+    "start": "Start values by parameter name (hfA; after a fit the Parameters dialog shows every name: hover a label), e.g. {\"hfA\": 1.5}",
     "limits": "Limits by parameter name, e.g. {\"hfA\": [0.5, 5]}",
     "fixed": "Fixed values by parameter name, e.g. {\"hfA\": 2}"
   }

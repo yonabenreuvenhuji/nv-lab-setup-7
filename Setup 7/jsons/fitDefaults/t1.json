@@ -9,9 +9,9 @@
     "robust": "Robust (Tukey): true | false (fitter default true). Tukey bisquare re-weighting after the first pass.",
     "tMin": "tau min (us): numbers, e.g. 0 or [1, 2]. Drop taus below this. Empty: keep them all.",
     "tMax": "tau max (us): numbers, e.g. 0 or [1, 2]. Drop taus above this. Empty: keep them all.",
-    "logX": "Log tau axis: true | false (fitter default true). In the fit figure (Open In Figure).",
-    "showResid": "Residuals panel: true | false (fitter default false). In the fit figure (Open In Figure).",
-    "start": "Start values by parameter name (T1, p), e.g. {\"T1\": 1.5}",
+    "logX": "Log tau axis: true | false (fitter default true). A log tau axis for the plot and its residuals (here and in Open In Figure).",
+    "showResid": "Residuals panel: true | false (fitter default false). Residual / sigma of every point, in a panel below the plot (here and in Open In Figure).",
+    "start": "Start values by parameter name (T1, p; after a fit the Parameters dialog shows every name: hover a label), e.g. {\"T1\": 1.5}",
     "limits": "Limits by parameter name, e.g. {\"T1\": [0.5, 5]}",
     "fixed": "Fixed values by parameter name, e.g. {\"T1\": 2}"
   }

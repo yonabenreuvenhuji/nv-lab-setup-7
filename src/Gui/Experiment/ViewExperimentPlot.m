@@ -6,16 +6,22 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
     %   |   live plot, with the fit's curve and      |  [Fit][Clear]|
     %   |   the fit's numbers as its title           |  options     |
     %   |                                            |  Auto-fit    |
-    %   |                                            |  results     |
-    %   +--------------------------------------------+--------------+
+    %   +----------------------+---------------------+  results     |
+    %   | residuals (optional) | spectrum / scan     |              |
+    %   +----------------------+---------------------+--------------+
     %   | averages: n of N, time per average, left   | this average |
     %   | [Start] [Restart] (View) [Open In Figure] [Save] status   |
     %   | [                  Halt Experiment                       ] |
     %
     % THE FIT is the experiment's robust fitter (esrFitRobust, rabiFitRobust, ...), run on what
-    % the plot shows: a.fit from a script does the same thing as the Fit button, and Open In
-    % Figure is the fitter's own figure. The options are the experiment's (ExpFit, fitSpec);
-    % an experiment without one shows no panel.
+    % the plot shows: a.fit from a script does the same thing as the Fit button. The options
+    % are the experiment's (ExpFit, fitSpec); an experiment without one shows no panel. The
+    % fit's panels (residuals, Ramsey's fringe spectrum, Rabi's frequency scan) are drawn below
+    % the plot when their options are ticked.
+    %
+    % OPEN IN FIGURE is a copy of the plot area as it is: the envelopes picked, a projection
+    % hidden, "Show without", the panels. The saved .png and .fig are the same copy. The
+    % fitter's own figure is on its right-click menu.
     %
     % SAVE writes the run now -- over the file it was saved to, else where the autosave would
     % put it -- fits included. The status beside it follows the run: not saved, saved, changed
@@ -25,6 +31,9 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         expName
 
         vAxes
+        plotArea            % the plot and, below it, its panels (residuals, spectrum / scan)
+        bottomRow
+        axPanels            % the two panel axes, filled by drawPanels
         progressbarAverages
         progressbarParameters
         btnStartStop
@@ -83,10 +92,23 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
 
             %%% Plot, and the fit panel beside it
             boxMain = uix.HBox('Parent', fig, 'Spacing', 8);
-            obj.vAxes = axes('Parent', uicontainer('Parent', boxMain), ...
+            % The plot, and below it the fit's panels (residuals, Ramsey's fringe spectrum,
+            % Rabi's frequency scan) when their options are on: drawPanels. Open In Figure and
+            % the saved .png copy this whole area (ExpFit.copyView).
+            obj.plotArea = uix.VBox('Parent', boxMain, 'Spacing', 2);
+            obj.vAxes = axes('Parent', uicontainer('Parent', obj.plotArea), ...
                 'NextPlot', 'replacechildren', ...
                 'OuterPosition', [-0.02 0 1.06 1], ...
                 'UserData', 'experiment');     % To be plotted on by the Experiment
+            obj.bottomRow = uix.HBox('Parent', obj.plotArea, 'Spacing', 8);
+            obj.axPanels = gobjects(1, 2);
+            for k = 1:2
+                obj.axPanels(k) = axes('Parent', uicontainer('Parent', obj.bottomRow), ...
+                    'OuterPosition', [0 0 1 1], 'Visible', 'off', 'HandleVisibility', 'callback');
+            end
+            obj.bottomRow.Widths = [-1, 0];
+            obj.plotArea.Heights = [-1, 0];
+            exp.plotArea = obj.plotArea;
             obj.hasFitPanel = ~isempty(exp.fitSpec());
             if obj.hasFitPanel
                 exp.ensureFitDefaults();    % this kind of experiment's defaults (fitDefaults\<key>.json)
@@ -128,9 +150,16 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             obj.btnOpenInFig = uicontrol(obj.PROP_BUTTON{:}, ...
                 'Parent', hboxControls, ...
                 'String', openLabel, ...
-                'Tooltip', ['The fit''s own figure when the plot has a fit (the robust fitter''s look), ' ...
-                            'else a copy of the plot'], ...
+                'Tooltip', ['The plot as it is here, in a figure of its own: the fit, the envelopes ' ...
+                            'picked, what is hidden or taken out, the panels below. Right-click: the ' ...
+                            'fitter''s own figure.'], ...
                 'Callback', @obj.btnOpenInFigureCallback);
+            if obj.hasFitPanel
+                cmOpen = uicontextmenu(ancestor(hboxControls, 'figure'));
+                uimenu(cmOpen, 'Label', sprintf('The fitter''s own figure (%s, refits)', exp.fitSpec().fitter), ...
+                    'Callback', @(~, ~) obj.fitterFigureCallback());
+                obj.btnOpenInFig.UIContextMenu = cmOpen;
+            end
             obj.buildSave(hboxControls);
             hboxControls.Widths = [-1, 90, wView, 80, 230];
             hboxControls.MinimumWidths = [150, 90, wView, 80, 230];
@@ -321,7 +350,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                 c = ctl(i);
                 if strcmp(c.scope, 'figure') && ~shownFigureHeader
                     uicontrol(obj.PROP_TEXT_NO_BG{:}, 'Parent', box, ...
-                        'String', 'In the fit figure (Open In Figure):', 'ForegroundColor', [0.35 0.35 0.35]);
+                        'String', 'Panels and axes (here and in Open In Figure):', 'ForegroundColor', [0.35 0.35 0.35]);
                     heights(end+1) = 16; %#ok<AGROW>
                     shownFigureHeader = true;
                 end
@@ -440,34 +469,38 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                 EventStation.anonymousWarning('%s Experiment does not exist!', obj.expName)
                 return
             end
-            view = exp.currentView();
-            rec = exp.fitOf(view);
-            removing = ~isempty(ExpFit.fieldOr(exp.plotShow, 'remove', ''));
-            if ~isempty(rec) && numel(rec.traces) == 1 && exp.canFit() && ~exp.isRunning && ~removing
-                % The fitter's own figure: the same call as the fit on the plot, with plotIt
-                % on. With several traces (raw windows) a copy of the plot, which has every
-                % trace and its fit on one axes, compares them better than one figure each.
-                try
-                    exp.fit(struct('plotIt', true, 'verbose', false));
-                    return
-                catch err
-                    EventStation.anonymousWarning('The fit figure failed (%s). Showing a copy of the plot.', err.message);
-                end
-            end
-            isVisible = true;
-            fig = AxesHelper.copyToNewFigure(exp.gAxes, isVisible);
+            % A copy of the window's plot area: exactly what the window shows -- the envelopes
+            % picked, a projection hidden, "Show without", the panels below. (It was the
+            % fitter's own figure, which redrew the fit its own way and ignored all of that;
+            % that one is on the right-click menu now.)
+            rec = exp.fitOf(exp.currentView());
+            fig = ExpFit.copyView(obj.plotArea, true);
             ExpPlotStyle.styleFigure(fig);
             expNameFixed = strrep(obj.expName, '_', ' ');
             set(fig, 'Name', expNameFixed, 'NumberTitle', 'off');
-            % the window's data tips (what each point is), which a copy does not keep
-            for ax = reshape(findobj(fig, 'Type', 'axes'), 1, [])
-                ExpFit.labelTips(ax);
-            end
             if isempty(rec)
-                % With a fit, the title is the fit's numbers; keep them.
-                ax = findobj(fig, 'Type', 'axes', 'UserData', 'experiment');   % the plot, not a top/right axis
-                if isempty(ax); ax = gca; end
-                ExpPlotStyle.styleTitle(ax(1), expNameFixed);
+                % Without a fit there is no title of numbers: the experiment's name instead
+                axs = findobj(fig, 'Type', 'axes');
+                if ~isempty(axs)
+                    a = arrayfun(@(h) prod(h.Position(3:4)), axs);
+                    [~, i] = max(a);
+                    ExpPlotStyle.styleTitle(axs(i), expNameFixed);
+                end
+            end
+        end
+
+        function fitterFigureCallback(obj)
+            % The robust fitter's own figure (right-click on Open In Figure): the same call as
+            % the fit on the plot, with plotIt on. It refits, and draws the fit its own way.
+            exp = getObjByName(obj.expName);
+            if isempty(exp) || ~exp.canFit() || exp.currIter == 0 || exp.isRunning
+                EventStation.anonymousWarning('The fitter''s figure needs data and no run in progress.');
+                return
+            end
+            try
+                exp.fit(struct('plotIt', true, 'verbose', false));
+            catch err
+                EventStation.anonymousWarning('The fitter''s figure failed: %s', err.message);
             end
         end
 
@@ -585,7 +618,10 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             if ~isempty(rec) && ~strcmp(c.scope, 'figure') && ~exp.isRunning
                 obj.fitCallback();
             end
-            if strcmp(c.key, 'useProjection'); exp.showChanged(); end
+            if strcmp(c.key, 'useProjection') || strcmp(c.scope, 'figure')
+                % what is shown changed (a projection, a panel, the log axis): redraw, no refit
+                exp.showChanged(); obj.drawPanels(exp);
+            end
         end
 
         function autoFitCallback(obj, src)
@@ -598,7 +634,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             show = exp.plotShow;
             show.remove = obj.removeKeys{min(src.Value, numel(obj.removeKeys))};
             exp.plotShow = show;
-            exp.showChanged();      % the fit redrawn without it, the points corrected
+            exp.showChanged(); obj.drawPanels(exp);      % the fit redrawn without it, the points corrected
             obj.syncEnvPanel(exp);  % (its envelopes may be gone)
         end
 
@@ -636,7 +672,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                 show = ExpFit.projectionShow(show, ExpFit.projectionOf(exp.fitOptions));
             end
             exp.plotShow = show;
-            exp.showChanged();
+            exp.showChanged(); obj.drawPanels(exp);
             obj.syncEnvPanel(exp);
         end
 
@@ -751,8 +787,66 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             if ~isempty(obj.cbShowEnv) && isvalid(obj.cbShowEnv)
                 obj.cbShowEnv.Value = double(show.envelopes);
             end
-            exp.showChanged();
+            exp.showChanged(); obj.drawPanels(exp);
             obj.syncEnvPanel(exp);
+        end
+
+        function drawPanels(obj, exp)
+            % The fit's panels below the plot -- the residuals, Ramsey's fringe spectrum, Rabi's
+            % frequency scan -- for the options that are on (Residuals panel, Fringe spectrum,
+            % Frequency scan), drawn by fitStyle from the fit's own data (out.panels). Each
+            % series in the colour of its data above; a series hidden above is left out here.
+            if isempty(obj.axPanels) || ~all(isgraphics(obj.axPanels)); return; end
+            P = {};
+            try
+                spec = exp.fitSpec();
+                rec = exp.fitOf(exp.currentView());
+                for key = ExpFit.panelsWanted(spec, exp.fitOptions)
+                    p = ExpFit.panelOf(rec, key{1});
+                    if ~isempty(p); P{end+1} = p; end %#ok<AGROW>
+                end
+                P = P(1:min(2, end));
+                S = fitStyle();
+                show = exp.plotShow;
+                xs = ExpFit.xScaleOf(spec, exp.fitOptions, exp.viewTraces(exp.currentView()));
+                for i = 1:numel(P)
+                    names = cellfun(@ExpFit.plainName, {P{i}.series.name}, 'UniformOutput', false);
+                    hide = names(cellfun(@(n) ExpFit.isHidden(show, n), names));
+                    opts = struct('hide', {hide}, 'colorOf', @(n, s) obj.seriesColor(n));
+                    if strcmp(P{i}.key, 'resid'); opts.xScale = xs; end
+                    S.drawPanel(obj.axPanels(i), P{i}, opts);
+                    obj.axPanels(i).Visible = 'on';
+                    MainGuiStyle.makeInteractive(obj.axPanels(i));
+                end
+            catch err
+                warning('ViewExperimentPlot:panels', 'The panels could not be drawn: %s', err.message);
+                P = {};
+            end
+            for i = numel(P)+1 : 2
+                cla(obj.axPanels(i)); title(obj.axPanels(i), '');
+                obj.axPanels(i).Visible = 'off';
+            end
+            if isempty(P)
+                obj.plotArea.Heights = [-1, 0];
+            else
+                obj.plotArea.Heights = [-2.3, -1];
+                if numel(P) == 1; obj.bottomRow.Widths = [-1, 0]; else; obj.bottomRow.Widths = [-1, -1]; end
+            end
+        end
+
+        function c = seriesColor(obj, name)
+            % The colour of the plotted data series called name ('' = the lone one), [] if none.
+            c = [];
+            if isempty(obj.vAxes) || ~isgraphics(obj.vAxes); return; end
+            ser = gobjects(0);
+            for h = reshape(obj.vAxes.Children, 1, [])
+                if ~strcmp(h.Tag, ExpFit.TAG) && any(strcmp(h.Type, {'errorbar', 'line'})); ser(end+1) = h; end %#ok<AGROW>
+            end
+            if isempty(ser); return; end
+            nm = ExpFit.plainName(name);
+            k = find(arrayfun(@(h) strcmp(ExpFit.plainName(h.DisplayName), nm), ser), 1);
+            if isempty(k) && numel(ser) == 1; k = 1; end
+            if ~isempty(k); c = ser(k).Color; end
         end
 
         function syncEnvPanel(obj, exp)
@@ -1037,6 +1131,7 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             end
             set(obj.txtFitResult, 'String', txt);
             obj.syncEnvPanel(exp);      % a new fit brings new envelope names
+            obj.drawPanels(exp);        % and new residuals
         end
 
         function syncFitControls(obj, exp)

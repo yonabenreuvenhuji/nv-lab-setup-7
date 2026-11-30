@@ -124,6 +124,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         % A view preference: not saved, kept across averages.
         plotShow = ExpFit.defaultShow()
         removalShown = false    % the plotted points are the data minus a part of the fit (plotShow.remove)
+        plotArea = []           % the window's plot and its panels (ViewExperimentPlot): what the saved .png copies
     end
 
     properties (Hidden, SetAccess = protected)
@@ -1396,6 +1397,14 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             catch err
                 warning('Experiment:plotTips', 'Labelling the plot failed: %s', err.message);
             end
+            % A log x axis where the fit's options ask for one (T1's "Log tau axis")
+            try
+                spec = obj.fitSpec();
+                if ~isempty(spec)
+                    set(ax, 'XScale', ExpFit.xScaleOf(spec, obj.fitOptions, obj.mCurrentXAxisParam.value));
+                end
+            catch
+            end
             % "Show without": the points minus that part of the fit -- and, once it is turned
             % off, the points themselves again (a redraw of the fit alone does not replot them)
             removing = ~isempty(ExpFit.fieldOr(obj.plotShow, 'remove', ''));
@@ -1450,8 +1459,13 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                 return
             end
 
-            %%% Copy axes to an invisible figure
-            figureInvis = AxesHelper.copyToNewFigure(obj.gAxes);
+            %%% Copy the window's plot to an invisible figure: everything it shows, panels
+            %%% included (ExpFit.copyView), or the axes alone without a window to copy
+            if ~isempty(obj.plotArea) && isgraphics(obj.plotArea)
+                figureInvis = ExpFit.copyView(obj.plotArea, false);
+            else
+                figureInvis = AxesHelper.copyToNewFigure(obj.gAxes);
+            end
             ExpPlotStyle.styleFigure(figureInvis);
 
             %%% Get name for saving

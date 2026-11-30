@@ -649,6 +649,7 @@ function out = ramseyFitRobust(args)
     % What the window can take out of the data to show the fringe without it (see WITHOUT)
     out.removable = ramseyRemovable(out);
     out.withoutAt = @(tt, keys) ramseyWithoutAt(oc, tt, keys);
+    try; out.panels = ramseyPanels(out); catch; out.panels = []; end   % residuals, fringe spectrum
     try; out.titleLines = titleLines(out); catch; out.titleLines = {}; end
 
     if opts.verbose;  report(out);  end
@@ -1758,6 +1759,27 @@ end
 function s = yLabelOf(o, S)
     s = S.yLabel;
     if isfield(o.opts, 'yLabel') && ~isempty(o.opts.yLabel); s = o.opts.yLabel; end
+end
+
+function P = ramseyPanels(o)
+% The panels under the fit, as data (fitStyle PANELS): the residuals and the fringe spectrum,
+% the same as drawIt's showResid and showSpectrum panels. The experiment window draws them.
+    S = fitStyle();
+    keepMask = true(1, numel(o.t)); keepMask(o.downIdx) = false;
+    P = S.residPanel(o.t, o.resid ./ max(o.e, eps), o.labels, keepMask, ...
+        sprintf('\\chi^2_\\nu = %.2f, lag-1 autocorr %+.2f%s', o.chi2Reduced, o.residAutocorr, ...
+            eitherText(abs(o.residAutocorr) > 0.4, '  -- structured, model is missing something', '')), ...
+        '\tau  (\mus)');
+    [fAx, PA] = fringeSpectrum(o);
+    if ~isempty(fAx)
+        Q = S.panel('spectrum', sprintf('dashed = fitted %s MHz', numList(o.freqs, '%.2f')), ...
+            'frequency  (MHz)', '|amplitude|, normalised');
+        Q.series(1) = struct('x', fAx, 'y', PA, 'name', '', 'kind', 'band', 'slot', 1);
+        Q.marks = o.freqs;
+        Q.yLim = [0 1.3];
+        Q.xLim = [0, min(max(fAx), 3*max(max(o.freqs), o.A) + 1)];
+        P(end+1) = Q;
+    end
 end
 
 function r = rKept(o)

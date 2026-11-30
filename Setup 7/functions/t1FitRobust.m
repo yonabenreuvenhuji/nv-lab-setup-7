@@ -459,6 +459,7 @@ function out = t1FitRobust(args)
         fprintf('t1FitRobust: could not build out.params / out.formula (%s)\n', err.message);
         out.params = noParams(); out.formula = {};
     end
+    try; out.panels = t1Panels(out); catch; out.panels = []; end   % the residuals, as data
     try; out.titleLines = titleLines(out); catch; out.titleLines = {}; end
 
     if opts.verbose; report(out); end
@@ -1686,4 +1687,20 @@ function o = withDefaults(o, d, who)
     for i = 1:numel(known)
         if ~isfield(o, known{i}); o.(known{i}) = d.(known{i}); end
     end
+end
+
+function P = t1Panels(o)
+% The residual panel as data (fitStyle PANELS), the same as drawIt's showResid panel: of the
+% trace the fit is made on (|0> - |1> when both projections are there). The window draws it.
+    S = fitStyle();
+    keepMask = true(1, numel(o.t)); keepMask(o.downIdx) = false;
+    Rn = o.fit.resid ./ max(o.fit.e, eps);
+    names = {''};
+    if ~o.joint && size(Rn, 1) == numel(o.labels); names = o.labels; end
+    P = S.residPanel(o.t, Rn, names, keepMask, ...
+        sprintf('%s\chi^2_\nu = %.2f     lag-1 autocorr %+.2f%s', ...
+            eitherText(o.joint, '|0\rangle - |1\rangle:   ', ''), o.chi2Reduced, o.residAutocorr, ...
+            eitherText(abs(o.residAutocorr) > 0.4, ' (structured)', '')), ...
+        '\tau  (\mus)');
+    if o.opts.logX; P.xScale = 'log'; end
 end

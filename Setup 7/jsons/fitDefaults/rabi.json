@@ -7,9 +7,9 @@
     "q": "Decay: leave it out = search, 1 = exp (q = 1), 2 = gauss (q = 2). Decay exponent q of exp(-(t/T)^q). search: tries 1 and 2.",
     "linearDrift": "Linear drift: true | false (fitter default true). A sloped baseline, so slow laser drift is not taken for a decay.",
     "robust": "Outlier pass: true | false (fitter default true). One 4-sigma outlier pass after the fit, then refit.",
-    "showResid": "Residuals panel: true | false (fitter default false). In the fit figure (Open In Figure).",
-    "showScan": "Frequency scan: true | false (fitter default false). The periodogram, as a second figure (Open In Figure).",
-    "start": "Start values by parameter name (f1, T, q), e.g. {\"f1\": 1.5}",
+    "showResid": "Residuals panel: true | false (fitter default false). Residual / sigma of every point, in a panel below the plot (here and in Open In Figure).",
+    "showScan": "Frequency scan: true | false (fitter default false). The frequency search's scan with the fitted frequencies marked, in a panel below the plot.",
+    "start": "Start values by parameter name (f1, T, q; after a fit the Parameters dialog shows every name: hover a label), e.g. {\"f1\": 1.5}",
     "limits": "Limits by parameter name, e.g. {\"f1\": [0.5, 5]}",
     "fixed": "Fixed values by parameter name, e.g. {\"f1\": 2}"
   }

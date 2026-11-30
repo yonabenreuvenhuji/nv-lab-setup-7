@@ -483,6 +483,7 @@ function out = esrFitRobust(args)
     % the experiment object in it.
     oc = out; oc.opts.exp = [];
     out.curveAt = @(ff) esrCurveAt(oc, ff);
+    try; out.panels = esrPanels(out); catch; out.panels = []; end   % the residuals, as data
     try; out.titleLines = esrTitle(out); catch; out.titleLines = {}; end
 
     if opts.verbose; report(out, K); end
@@ -3693,4 +3694,13 @@ function o = withDefaults(o, d, who)
             o.(known{i}) = d.(known{i});
         end
     end
+end
+
+function P = esrPanels(o)
+% The residual panel as data (fitStyle PANELS), the same as drawIt's showResid panel. The
+% experiment window draws it.
+    S = fitStyle();
+    sg = o.e; if isempty(sg); sg = ones(size(o.residual)); end
+    P = S.residPanel(o.f, reshape(o.residual ./ max(sg, eps), 1, []), {''}, [], ...
+        sprintf('\chi^2_\nu = %.2f', o.chi2Reduced), 'frequency  (MHz)');
 end

@@ -13,9 +13,9 @@
     "fitHyperfine": "Always fit A: true | false (fitter default false). Free the hyperfine splitting A unconditionally (or give A limits in Parameters).",
     "robust": "Robust (Tukey): true | false (fitter default true). Tukey bisquare re-weighting after the first pass.",
     "tMin": "t min (us): numbers, e.g. 0 or [1, 2]. Drop taus below this. Empty: 2 x halfPiTime from the experiment.",
-    "showResid": "Residuals panel: true | false (fitter default false). In the fit figure (Open In Figure).",
-    "showSpectrum": "Fringe spectrum: true | false (fitter default false). In the fit figure (Open In Figure).",
-    "start": "Start values by parameter name (delta, T2star, p, A), e.g. {\"delta\": 1.5}",
+    "showResid": "Residuals panel: true | false (fitter default false). Residual / sigma of every point, in a panel below the plot (here and in Open In Figure).",
+    "showSpectrum": "Fringe spectrum: true | false (fitter default false). The spectrum of the fringe with the fitted frequencies marked, in a panel below the plot.",
+    "start": "Start values by parameter name (delta, T2star, p, A; after a fit the Parameters dialog shows every name: hover a label), e.g. {\"delta\": 1.5}",
     "limits": "Limits by parameter name, e.g. {\"delta\": [0.5, 5]}",
     "fixed": "Fixed values by parameter name, e.g. {\"delta\": 2}"
   }

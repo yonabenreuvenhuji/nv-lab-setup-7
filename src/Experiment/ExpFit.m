@@ -63,7 +63,7 @@ classdef ExpFit
                 ExpFit.popup('baselineOrder', 'Baseline', {'auto', 'order 0', 'order 1', 'order 2', 'order 3'}, ...
                     {[], 0, 1, 2, 3}, 'Polynomial baseline. auto: 2 for spans of 60 MHz or more, else 1.'), ...
                 ExpFit.edit('range', 'Range (MHz)', 'fmin fmax: fit only this part of the sweep. Empty: all of it.'), ...
-                ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure')];
+                ExpFit.check('showResid', 'Residuals panel', false, 'Residual / sigma of every point, in a panel below the plot (here and in Open In Figure).', 'figure')];
             s.params = ExpFit.paramList({'hfA', 'A_{hf}', 'MHz'});
             s.lineHyperfine = true;
         end
@@ -79,9 +79,9 @@ classdef ExpFit
                 ExpFit.check('linearDrift', 'Linear drift', true, ...
                     'A sloped baseline, so slow laser drift is not taken for a decay.'), ...
                 ExpFit.check('robust', 'Outlier pass', true, 'One 4-sigma outlier pass after the fit, then refit.'), ...
-                ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure'), ...
+                ExpFit.check('showResid', 'Residuals panel', false, 'Residual / sigma of every point, in a panel below the plot (here and in Open In Figure).', 'figure'), ...
                 ExpFit.check('showScan', 'Frequency scan', false, ...
-                    'The periodogram, as a second figure (Open In Figure).', 'figure')];
+                    'The frequency search''s scan with the fitted frequencies marked, in a panel below the plot.', 'figure')];
             s.params = ExpFit.paramList({'f1', 'f_1', 'MHz'}, {'T', 'T', 'us'}, {'q', 'q', ''});
             s.hasEnvelopes = true;
             s.canRemove = true;     % the second frequency
@@ -99,8 +99,8 @@ classdef ExpFit
                     'Free the hyperfine splitting A unconditionally (or give A limits in Parameters).'), ...
                 ExpFit.check('robust', 'Robust (Tukey)', true, 'Tukey bisquare re-weighting after the first pass.'), ...
                 ExpFit.edit('tMin', 't min (us)', 'Drop taus below this. Empty: 2 x halfPiTime from the experiment.'), ...
-                ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure'), ...
-                ExpFit.check('showSpectrum', 'Fringe spectrum', false, 'In the fit figure (Open In Figure).', 'figure')];
+                ExpFit.check('showResid', 'Residuals panel', false, 'Residual / sigma of every point, in a panel below the plot (here and in Open In Figure).', 'figure'), ...
+                ExpFit.check('showSpectrum', 'Fringe spectrum', false, 'The spectrum of the fringe with the fitted frequencies marked, in a panel below the plot.', 'figure')];
             s.params = ExpFit.paramList({'delta', '|\delta|', 'MHz'}, {'T2star', 'T_2^*', 'us'}, ...
                 {'p', 'p', ''}, {'A', 'A', 'MHz'});
             s.hasEnvelopes = true;
@@ -120,7 +120,7 @@ classdef ExpFit
                 ExpFit.check('robust', 'Robust (Tukey)', true, 'Tukey bisquare re-weighting after the first pass.'), ...
                 ExpFit.edit('tMin', 't min (us)', 'Drop points below this t (the window''s x axis). Empty: from the pulse times.'), ...
                 ExpFit.edit('tMax', 't max (us)', 'Drop points above this t. Empty: keep them all.'), ...
-                ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure')];
+                ExpFit.check('showResid', 'Residuals panel', false, 'Residual / sigma of every point, in a panel below the plot (here and in Open In Figure).', 'figure')];
             s.params = ExpFit.paramList({'T2', 'T_2', 'us'}, {'p', 'p', ''});
             s.hasEnvelopes = true;
             s.canRemove = true;     % the 13C revival comb
@@ -137,8 +137,8 @@ classdef ExpFit
                 ExpFit.check('robust', 'Robust (Tukey)', true, 'Tukey bisquare re-weighting after the first pass.'), ...
                 ExpFit.edit('tMin', 'tau min (us)', 'Drop taus below this. Empty: keep them all.'), ...
                 ExpFit.edit('tMax', 'tau max (us)', 'Drop taus above this. Empty: keep them all.'), ...
-                ExpFit.check('logX', 'Log tau axis', true, 'In the fit figure (Open In Figure).', 'figure'), ...
-                ExpFit.check('showResid', 'Residuals panel', false, 'In the fit figure (Open In Figure).', 'figure')];
+                ExpFit.check('logX', 'Log tau axis', true, 'A log tau axis for the plot and its residuals (here and in Open In Figure).', 'figure'), ...
+                ExpFit.check('showResid', 'Residuals panel', false, 'Residual / sigma of every point, in a panel below the plot (here and in Open In Figure).', 'figure')];
             s.params = ExpFit.paramList({'T1', 'T_1', 'us'}, {'p', 'p', ''});
         end
     end
@@ -290,13 +290,13 @@ classdef ExpFit
                 'averages', exp.currIter, 'traces', []);
             if ~exist('xData', 'var'); xData = []; end
             tr = struct('name', {}, 'ok', {}, 'why', {}, 'x', {}, 'y', {}, 'scale', {}, 'shift', {}, ...
-                'titleLines', {}, 'out', {}, 'rows', {}, 'env', {}, 'removable', {}, 'without', {});
+                'titleLines', {}, 'out', {}, 'rows', {}, 'env', {}, 'removable', {}, 'without', {}, 'panels', {});
             for k = 1:numel(outs)
                 out = outs{k};
                 t = struct('name', names{k}, 'ok', isstruct(out) && isfield(out, 'ok') && isequal(out.ok, true), ...
                     'why', '', 'x', [], 'y', [], 'scale', scales(k), 'shift', shifts(k), ...
                     'titleLines', {{}}, 'out', [], 'rows', {{}}, 'env', ExpFit.emptyEnv(), ...
-                    'removable', ExpFit.emptyRemovable(), 'without', ExpFit.emptyWithout());
+                    'removable', ExpFit.emptyRemovable(), 'without', ExpFit.emptyWithout(), 'panels', []);
                 if isfield(out, 'why') && ischar(out.why); t.why = out.why; end
                 if t.ok
                     try
@@ -311,6 +311,7 @@ classdef ExpFit
                     t.rows = ExpFit.rowNames(out, names{k}, size(t.y, 1));
                     t.env = ExpFit.envelopesOf(out, t.x, shifts(k), scales(k));
                     [t.removable, t.without] = ExpFit.withoutOf(out, t.x, xData, shifts(k), scales(k));
+                    if isfield(out, 'panels') && isstruct(out.panels); t.panels = ExpFit.sanitize(out.panels); end
                 end
                 t.out = ExpFit.sanitize(out);
                 tr(k) = t;
@@ -1077,11 +1078,7 @@ classdef ExpFit
                     otherwise
                         vals = 'numbers, e.g. 0 or [1, 2]';
                 end
-                where = '';
-                if strcmp(c.scope, 'figure') && ~contains(c.tip, 'Open In Figure')
-                    where = ' In the fit figure (Open In Figure).';
-                end
-                D.(c.key) = sprintf('%s: %s. %s%s', c.label, vals, c.tip, where);
+                D.(c.key) = sprintf('%s: %s. %s', c.label, vals, c.tip);
             end
             names = strjoin({spec.params.name}, ', ');
             if isempty(names); names = 'see the Parameters dialog'; end
@@ -1151,6 +1148,118 @@ classdef ExpFit
             s = regexprep(s, '\^(&[a-zA-Z]+;|[^\s<&])', '<sup>$1</sup>');
             s = regexprep(s, '\\([a-zA-Z]+)', '$1');
             s = strrep(strrep(s, '{', ''), '}', '');
+        end
+    end
+
+    %% Panels under the plot, and the copy of the window's plot (Open In Figure, the .png)
+    % The residuals, Ramsey's fringe spectrum and Rabi's frequency scan are drawn in the
+    % window, below its plot, when their options are ticked (showResid, showSpectrum,
+    % showScan: the same options the fitter's figure reads). The fitters give them as data
+    % (out.panels, see fitStyle PANELS); the record keeps them. Open In Figure and the
+    % autosaved .png are a COPY of the window's plot area -- whatever the window shows (the
+    % envelopes picked, a projection hidden, "Show without", the panels) is what they show.
+    properties (Constant)
+        PANEL_OPTIONS = {'resid', 'showResid'; 'spectrum', 'showSpectrum'; 'scan', 'showScan'}
+    end
+
+    methods (Static)
+        function keys = panelsWanted(spec, fitOptions)
+            % The panel keys whose option is on (fitOptions, else the control's default).
+            keys = {};
+            if isempty(spec); return; end
+            for i = 1:size(ExpFit.PANEL_OPTIONS, 1)
+                opt = ExpFit.PANEL_OPTIONS{i, 2};
+                c = spec.controls(strcmp({spec.controls.key}, opt));
+                if isempty(c); continue; end
+                on = logical(c(1).default);
+                if isstruct(fitOptions) && isfield(fitOptions, opt); on = logical(fitOptions.(opt)); end
+                if on; keys{end+1} = ExpFit.PANEL_OPTIONS{i, 1}; end %#ok<AGROW>
+            end
+        end
+
+        function P = panelOf(rec, key)
+            % A panel of a fit record, ready to draw: the residuals of every trace together
+            % (each series named after its trace when a view fits traces one by one), the
+            % spectrum / scan of the first trace that has one. [] if the fit has none.
+            P = [];
+            if isempty(rec) || ~isfield(rec, 'traces'); return; end
+            multi = numel(rec.traces) > 1;
+            for k = 1:numel(rec.traces)
+                t = rec.traces(k);
+                if ~t.ok; continue; end
+                Q = ExpFit.fieldOr(t, 'panels', []);
+                if isempty(Q) || ~isstruct(Q) || ~isfield(Q, 'key'); continue; end
+                Q = Q(strcmp({Q.key}, key));
+                if isempty(Q); continue; end
+                Q = Q(1);
+                if multi || ~isempty(t.name)
+                    for j = 1:numel(Q.series)
+                        if isempty(Q.series(j).name) || numel(Q.series) == 1; Q.series(j).name = t.name; end
+                        Q.series(j).slot = min(k, 3);
+                    end
+                end
+                if isempty(P)
+                    P = Q;
+                    if multi && strcmp(key, 'resid')
+                        P.title = sprintf('%s:   %s', ExpFit.texEscape(t.name), Q.title);
+                    end
+                elseif strcmp(key, 'resid')
+                    P.series = [P.series, Q.series];
+                    if ~isempty(Q.yLim) && ~isempty(P.yLim)
+                        P.yLim = [min(P.yLim(1), Q.yLim(1)), max(P.yLim(2), Q.yLim(2))];
+                    end
+                end
+            end
+        end
+
+        function xs = xScaleOf(spec, fitOptions, x)
+            % 'log' when the experiment has a log-x option (T1's "Log tau axis") that is on and
+            % every x is positive, else 'linear'. The window's plot and its residuals follow it.
+            xs = 'linear';
+            if isempty(spec); return; end
+            c = spec.controls(strcmp({spec.controls.key}, 'logX'));
+            if isempty(c); return; end
+            on = logical(c(1).default);
+            if isstruct(fitOptions) && isfield(fitOptions, 'logX'); on = logical(fitOptions.logX); end
+            x = x(isfinite(x));
+            if on && ~isempty(x) && all(x > 0); xs = 'log'; end
+        end
+
+        function fig = copyView(area, isVisible)
+            % A new figure with everything the plot area shows: the plot, its legend and top
+            % axis, and the panels below it, laid out as in the window. Hidden lines (a series
+            % or envelope switched off) are left out, so its legend lists what is drawn.
+            if ~exist('isVisible', 'var'); isVisible = true; end
+            pa = getpixelposition(area, true);
+            scale = 1.2;
+            fig = figure('Visible', BooleanHelper.boolToOnOff(isVisible), ...
+                'Color', ExpPlotStyle.col().surface, ...
+                'Position', [80 80 round(scale*pa(3)) round(scale*pa(4))]);
+            holders = findobj(area, 'Type', 'uicontainer');
+            for c = reshape(flipud(holders(:)), 1, [])
+                kids = allchild(c);     % (the panel axes are HandleVisibility 'callback')
+                if isempty(kids); continue; end
+                kids = kids(arrayfun(@(h) ~strcmp(h.Type, 'uicontainer'), kids));
+                axs = kids(arrayfun(@(h) strcmp(h.Type, 'axes'), kids));
+                if isempty(axs) || ~any(arrayfun(@(h) strcmp(h.Visible, 'on'), axs)); continue; end
+                pc = getpixelposition(c, true);
+                if pc(3) < 10 || pc(4) < 10; continue; end
+                pos = arrayfun(@(a) getpixelposition(a, true), axs, 'UniformOutput', false);
+                copies = copyobj(flipud(kids(:)), fig);
+                cAxs = copies(arrayfun(@(h) strcmp(h.Type, 'axes'), copies));
+                cAxs = flipud(cAxs(:));     % back to the order of axs
+                for i = 1:numel(cAxs)
+                    p = pos{i};
+                    set(cAxs(i), 'Units', 'normalized', 'Position', ...
+                        [(p(1) - pa(1))/pa(3), (p(2) - pa(2))/pa(4), p(3)/pa(3), p(4)/pa(4)]);
+                    cAxs(i).HandleVisibility = 'on';
+                    delete(findobj(cAxs(i).Children, 'flat', 'Visible', 'off'));
+                    ExpFit.labelTips(cAxs(i));
+                end
+                for lg = reshape(copies(arrayfun(@(h) strcmp(h.Type, 'legend'), copies)), 1, [])
+                    lg.ItemHitFcn = [];
+                end
+            end
         end
     end
 

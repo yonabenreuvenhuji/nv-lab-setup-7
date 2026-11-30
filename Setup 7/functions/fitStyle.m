@@ -108,6 +108,105 @@ function S = fitStyle()
     S.tight     = @tightX;
     S.title     = @titleBlock;
     S.zeroLine  = @zeroLine;
+    S.panel     = @panelStruct;     % a side panel (residuals, a spectrum) as data -- see PANELS
+    S.residPanel = @residPanel;
+    S.drawPanel = @drawPanel;
+end
+
+% ======================================================================
+% PANELS: the residuals and spectra under a fit, as data
+% ======================================================================
+%
+% Every fitter returns its extra panels in out.panels -- the residuals (key 'resid'), Ramsey's
+% fringe spectrum ('spectrum'), Rabi's frequency scan ('scan') -- as plain data, and the
+% experiment window draws them with drawPanel, below its plot. Open In Figure copies the
+% window, so the figure shows what the window shows, panels included.
+%
+%   P.key, .title, .xLabel, .yLabel, .xScale ('linear' | 'log'), .xLim, .yLim ([] = auto),
+%   .marks (x positions of dashed vertical lines: the fitted frequencies),
+%   .series(k): x, y, name (the plotted series it belongs to: '|1\rangle', '' for a lone one),
+%               kind ('resid': markers only | 'line' | 'band': filled to 0 under a line), slot
+
+function P = panelStruct(key, ttl, xLabel, yLabel)
+    P = struct('key', key, 'title', ttl, 'xLabel', xLabel, 'yLabel', yLabel, ...
+        'xScale', 'linear', 'xLim', [], 'yLim', [], 'marks', [], ...
+        'series', struct('x', {}, 'y', {}, 'name', {}, 'kind', {}, 'slot', {}));
+end
+
+function P = residPanel(x, R, names, keep, ttl, xLabel)
+% Residuals over sigma, one row of R per plotted series (names), scaled to the kept points
+% (keep: logical over x, [] = all) -- two 40-sigma outliers would flatten the rest to a line.
+    P = panelStruct('resid', ttl, xLabel, 'residual / \sigma');
+    x = reshape(x, 1, []);
+    if ischar(names); names = {names}; end
+    for i = 1:size(R, 1)
+        nm = ''; if i <= numel(names); nm = names{i}; end
+        P.series(end+1) = struct('x', x, 'y', R(i,:), 'name', nm, 'kind', 'resid', 'slot', min(i, 3));
+    end
+    if isempty(keep); keep = true(1, numel(x)); end
+    v = R(:, logical(keep)); v = v(isfinite(v));
+    if ~isempty(v)
+        lo = min(v); hi = max(v); span = max(hi - lo, eps);
+        P.yLim = [lo - 0.15*span, hi + 0.15*span];
+    end
+    xf = x(isfinite(x));
+    if ~isempty(xf)
+        pad = 0.02*max(max(xf) - min(xf), eps);
+        P.xLim = [min(xf) - pad, max(xf) + pad];
+    end
+end
+
+function H = drawPanel(ax, P, opts)
+% Draw a panel on ax (cleared first). opts (optional): hide -- plain names of series to
+% leave out; colorOf -- @(name, slot) a colour, so a series matches its data in the plot
+% above; xScale -- overrides P.xScale.
+    if ~exist('opts', 'var') || isempty(opts); opts = struct(); end
+    C = fitStyle().col;
+    cla(ax);
+    styleAxes(ax);
+    H = gobjects(0);
+    if isfield(opts, 'xScale') && ~isempty(opts.xScale); xs = opts.xScale; else; xs = P.xScale; end
+    set(ax, 'XScale', xs);
+    hide = {}; if isfield(opts, 'hide'); hide = opts.hide; end
+    plainOf = @(s) strtrim(strrep(strrep(char(s), '\rangle', '>'), '\langle', '<'));
+    if strcmp(P.key, 'resid') && ~isempty(P.xLim)
+        zeroLine(ax, P.xLim);
+    end
+    for k = 1:numel(P.series)
+        s = P.series(k);
+        if ~isempty(s.name) && ismember(plainOf(s.name), hide); continue; end
+        col = fitStyle().slots{max(1, min(s.slot, 3))};
+        if isfield(opts, 'colorOf') && isa(opts.colorOf, 'function_handle')
+            c = opts.colorOf(s.name, s.slot);
+            if ~isempty(c); col = c; end
+        end
+        switch s.kind
+            case 'resid'
+                h = residSeries(ax, s.x, s.y, col);
+            case 'band'
+                bandFill(ax, s.x, s.y, zeros(size(s.y)));
+                h = plot(ax, s.x, s.y, '-', 'Color', col, 'LineWidth', 1.2);
+            otherwise
+                h = plot(ax, s.x, s.y, '-', 'Color', col, 'LineWidth', 1.4);
+        end
+        try; set(h, 'DisplayName', s.name); catch; end
+        H(end+1) = h; %#ok<AGROW>
+    end
+    if ~isempty(P.xLim) && all(isfinite(P.xLim)) && P.xLim(2) > P.xLim(1)
+        if strcmp(xs, 'log'); P.xLim(1) = max(P.xLim(1), min([P.series.x], [], 'omitnan') * 0.9); end
+        if P.xLim(1) > 0 || ~strcmp(xs, 'log'); xlim(ax, P.xLim); end
+    end
+    if ~isempty(P.yLim) && all(isfinite(P.yLim)) && P.yLim(2) > P.yLim(1)
+        ylim(ax, P.yLim);
+    end
+    yl = ylim(ax);
+    for m = reshape(P.marks, 1, [])
+        plot(ax, [m m], yl, '--', 'Color', C.flag, 'LineWidth', 1.2);
+    end
+    ylim(ax, yl);
+    xlabel(ax, P.xLabel, 'Color', C.ink2);
+    ylabel(ax, P.yLabel, 'Color', C.ink2);
+    titleBlock(ax, P.title);
 end
 
 % ======================================================================
