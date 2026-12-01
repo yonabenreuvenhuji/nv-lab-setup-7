@@ -9,6 +9,13 @@ Branch: `awg-rebuild`, cut from `setup-7` at `cab337c` (2026-11-28).
 Detailed method-by-method comparisons (reference, see their headers): `awg-rebuild/compare-driver.md`,
 `awg-rebuild/compare-esr-base.md`, `awg-rebuild/compare-pulsed.md`.
 
+> **1 Dec 2026, branch `daq-father-merge`:** the code below now runs on the lab repo's
+> `DAQ_father_class` design. The driver files moved from `src/Physical/FrequencyGenerator/` to
+> `src/Physical/SignalGenerator/`, the Tektronix sits on that design's `FrequencyGenerator` base,
+> and the setup json lists it under `signalGenerators`. Nothing the AWG or the Pulse Streamer is
+> sent changed: all twelve golden configurations give the same SCPI commands, uploads and data
+> as before the move. See `DAQ_MERGE_LOG.md` at the repo root.
+
 ---
 
 ## 1. Why

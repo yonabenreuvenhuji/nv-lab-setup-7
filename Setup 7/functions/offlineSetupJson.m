@@ -14,7 +14,7 @@ function S = offlineSetupJson(detector)
     s7 = fileparts(fileparts(mfilename('fullpath')));
     S = jsondecode(fileread(fullfile(s7, 'jsons', 'setupInfo.json')));
     S.showEvents = false;
-    S.niDaq.dummy = true;
+    S.daq.dummy = true;
     S.pulseGenerator = struct('type', 'dummy', 'channelNames', {S.pulseGenerator.channelNames}, ...
         'channelValues', S.pulseGenerator.channelValues);
     switch lower(detector)
@@ -27,10 +27,10 @@ function S = offlineSetupJson(detector)
     for k = 1:numel(S.lasers)
         S.lasers(k).aomControl.classname = 'dummy';
     end
-    fg = S.frequencyGenerators(1);
-    fg.type = 'AWGdummy';
-    fg.name = 'AWGdummy';
-    S.frequencyGenerators = fg;
+    sg = S.signalGenerators(1);     % the Tektronix AWG, with its MW and MW2 channels
+    sg.type = 'AWGdummy';
+    sg.name = 'AWGdummy';
+    S.signalGenerators = sg;
     S.savesFolder = fullfile(tempdir, 'nv-lab-offline-saves', filesep);
     if ~exist(S.savesFolder, 'dir'); mkdir(S.savesFolder); end
 end

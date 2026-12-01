@@ -1,7 +1,7 @@
 classdef FrequencyGeneratorTektronixAWGDummy < FrequencyGeneratorTektronixAWGBase
     %FREQUENCYGENERATORTEKTRONIXAWGDUMMY The Tektronix AWG on no hardware.
     %
-    %   "frequencyGenerators": [{"type": "AWGdummy", "name": "AWGdummy", ...}]
+    %   "signalGenerators": [{"type": "AWGdummy", "name": "AWGdummy", "isFreqGen": true, ...}]
     %
     % Same code as FrequencyGeneratorTektronixAWG (both are FrequencyGeneratorTektronixAWGBase);
     % only the transport differs: every command goes to an in-memory instrument, obj.model

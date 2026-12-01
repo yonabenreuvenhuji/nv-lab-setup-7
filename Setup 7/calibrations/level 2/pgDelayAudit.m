@@ -289,20 +289,19 @@ function D = readDelays()
     catch
     end
     try
-        f = fieldnames(j.microwave);
-        for i = 1:numel(f)
-            m = j.microwave.(f{i});
-            D.(vname(m.switchChannelName)) = [m.onDelay, m.offDelay];
-        end
-    catch
-    end
-    try
-        for G = asList(j.frequencyGenerators)
+        % the signal generators: each one's trigger, and its channels' MW gates (fgChannels)
+        for G = asList(j.signalGenerators)
             g = G{1};
             if isfield(g, 'trigger1ChannelName')
                 offd = 0;
                 if isfield(g, 'offDelay1'); offd = g.offDelay1; end
                 D.(vname(g.trigger1ChannelName)) = [g.onDelay1, offd];
+            end
+            if isfield(g, 'fgChannels')
+                for M = asList(g.fgChannels)
+                    m = M{1};
+                    D.(vname(m.switchChannelName)) = [m.onDelay, m.offDelay];
+                end
             end
         end
     catch

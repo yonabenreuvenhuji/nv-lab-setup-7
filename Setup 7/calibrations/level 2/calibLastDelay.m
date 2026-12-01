@@ -680,10 +680,14 @@ function [good, bad, limit, limCh] = safeGaps(g)
     catch
     end
     try
-        f = fieldnames(j.microwave);
-        for i = 1:numel(f)
-            m = j.microwave.(f{i});
-            D.(vname(m.switchChannelName)) = [m.onDelay, m.offDelay];
+        % the MW gates: the signal generators' channels (fgChannels)
+        for G = asList(j.signalGenerators)
+            g = G{1};
+            if ~isfield(g, 'fgChannels'); continue; end
+            for M = asList(g.fgChannels)
+                m = M{1};
+                D.(vname(m.switchChannelName)) = [m.onDelay, m.offDelay];
+            end
         end
     catch
     end

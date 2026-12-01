@@ -45,7 +45,13 @@ classdef SignalGenerator < BaseObject
         NEEDED_FIELDS = {'address', 'isFreqGen', 'isAWG', 'MWchannel'}
         OPTIONAL_FIELDS = {'AWGchannel'}
     end
-    
+
+    properties (Access = private)
+        % true while initialize copies what the generators report into frequency, amplitude,
+        % output and phase: the setters store the values and send nothing back
+        syncingFromDevices = false
+    end
+
     methods (Access = protected)
         function obj = SignalGenerator(name)
             obj@BaseObject(name);
@@ -143,11 +149,21 @@ classdef SignalGenerator < BaseObject
             %      obj.phase(end+1)     = obj.queryValue('phase', obj.FGchannels{i}.pgChannelNumber);
             % end
 
-            obj.frequency = obj.queryValue('frequency');
-            obj.amplitude = obj.queryValue('amplitude');
-            obj.output    = obj.queryValue('enableOutput');
-            obj.phase     = obj.queryValue('phase');
-            
+            % The generators' current settings. Stored only: writing them back would change
+            % nothing on most generators, but on the Tektronix AWG switching an output means
+            % stopping the AWG, or putting it in FGEN mode.
+            obj.syncingFromDevices = true;
+            try
+                obj.frequency = obj.queryValue('frequency');
+                obj.amplitude = obj.queryValue('amplitude');
+                obj.output    = obj.queryValue('enableOutput');
+                obj.phase     = obj.queryValue('phase');
+            catch err
+                obj.syncingFromDevices = false;
+                rethrow(err);
+            end
+            obj.syncingFromDevices = false;
+
             % persistent fgCellContainer
             % if isempty(fgCellContainer) || ~isvalid(fgCellContainer) || isempty(fgCellContainer.cells)
             %     FGjson = JsonInfoReader.getJson.frequencyGenerators;
@@ -267,13 +283,15 @@ classdef SignalGenerator < BaseObject
             % Enable/Disable the output
             for i = 1:length(pgChannels)
                 fg = obj.FGchannels{idx(i)}.device;
-                switch value(i)
-                    case {'1', 1, 'on', true}
-                        fg.setValue('enableOutput', '1', obj.FGchannels{idx(i)}.deviceChannel)
-                    case {'0', 0, 'off', false}
-                        fg.setValue('enableOutput', '0', obj.FGchannels{idx(i)}.deviceChannel)
-                    otherwise
-                        error('Unknown command. Ignoring')
+                if ~obj.syncingFromDevices %#ok<MCSUP> (only initialize sets it)
+                    switch value(i)
+                        case {'1', 1, 'on', true}
+                            fg.setValue('enableOutput', '1', obj.FGchannels{idx(i)}.deviceChannel)
+                        case {'0', 0, 'off', false}
+                            fg.setValue('enableOutput', '0', obj.FGchannels{idx(i)}.deviceChannel)
+                        otherwise
+                            error('Unknown command. Ignoring')
+                    end
                 end
                 obj.output(idx(i)) = value(i);
             end
@@ -298,7 +316,9 @@ classdef SignalGenerator < BaseObject
                     % error('MW amplitude must be between %g and %g.\nRequested: %g', ...
                     %     obj.minAmpl, obj.maxAmpl, newAmplitude(i))
                 end
-                fg.setValue('amplitude', newAmplitude(i,1), obj.FGchannels{idx(i)}.deviceChannel);
+                if ~obj.syncingFromDevices %#ok<MCSUP> (only initialize sets it)
+                    fg.setValue('amplitude', newAmplitude(i,1), obj.FGchannels{idx(i)}.deviceChannel);
+                end
                 obj.amplitude(idx(i)) = newAmplitude(i,1);
             end
         end
@@ -322,7 +342,9 @@ classdef SignalGenerator < BaseObject
                     % error('MW frequency must be between %d and %d.\nRequested: %d', ...
                     %     fg.minFreq, fg.maxFreq, newFrequency)
                 end
-                fg.setValue('frequency', newFrequency(i,1), obj.FGchannels{idx(i)}.deviceChannel);
+                if ~obj.syncingFromDevices %#ok<MCSUP> (only initialize sets it)
+                    fg.setValue('frequency', newFrequency(i,1), obj.FGchannels{idx(i)}.deviceChannel);
+                end
                 obj.frequency(idx(i)) = newFrequency(i,1);
             end
         end
@@ -346,7 +368,9 @@ classdef SignalGenerator < BaseObject
                     % error('phase must be between %d and %d.\nRequested: %d', ...
                     %     fg.minPhase, fg.maxPhase, newPhase)
                 end
-                fg.setValue('phase', newPhase(i,1), obj.FGchannels{idx(i)}.deviceChannel);
+                if ~obj.syncingFromDevices %#ok<MCSUP> (only initialize sets it)
+                    fg.setValue('phase', newPhase(i,1), obj.FGchannels{idx(i)}.deviceChannel);
+                end
                 obj.phase(idx(i)) = newPhase(i,1);
             end
         end
@@ -422,6 +446,18 @@ classdef SignalGenerator < BaseObject
             addBaseObject(obj);
         end
 
+
+        function fgs = getFG()
+            % The frequency generators, a cell in the order of the json's "signalGenerators"
+            % ({} before Setup.init). nChannelsAvailable, getDefaultFgName and
+            % FrequencyGenerator.getFG() use it; it was called here but not defined.
+            sg = getObjByName(SignalGenerator.NAME);
+            if isempty(sg)
+                fgs = {};
+            else
+                fgs = sg.FGs;
+            end
+        end
 
         function num = nChannelsAvailable()
             num = 0;

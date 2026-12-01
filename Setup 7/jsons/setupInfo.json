@@ -2,7 +2,8 @@
     "debugMode": false,
     "showEvents": false,
     "setupNumber": "7",
-    "niDaq": {
+    "daq": {
+        "type": "nidaq",
         "dummy": false,
         "deviceName": "dev1"
     },
@@ -114,7 +115,7 @@
             }
         }
     ],
-    "frequencyGenerators": [
+    "signalGenerators": [
         {
             "type": "TektronixAWG",
             "address": "TCPIP::132.64.56.37::INSTR",
@@ -123,29 +124,34 @@
             "maxFrequency": 4e3,
             "minAmplitude": -70,
             "maxAmplitude": 10,
-            "default": true,
             "trigger1Channel": 4,
             "trigger1ChannelName": "trigger",
             "onDelay1": 1.4029,
-            "offDelay1": 0
+            "offDelay1": 0,
+            "isFreqGen": true,
+            "isAWG": false,
+            "fgChannels": [
+                {
+                    "classname": "pulseBlaster",
+                    "switchChannel": 5,
+                    "switchChannelName": "MW",
+                    "onDelay": 0.1738,
+                    "offDelay": 0,
+                    "deviceChannel": 1,
+                    "default": true
+                },
+                {
+                    "classname": "pulseBlaster",
+                    "switchChannel": 6,
+                    "switchChannelName": "MW2",
+                    "onDelay": 0.1791,
+                    "offDelay": 0,
+                    "deviceChannel": 2,
+                    "default": false
+                }
+            ]
         }
     ],
-    "microwave": {
-        "MW": {
-            "classname": "pulseBlaster",
-            "switchChannel": 5,
-            "switchChannelName": "MW",
-            "onDelay": 0.1738,
-            "offDelay": 0
-        },
-        "MW2": {
-            "classname": "pulseBlaster",
-            "switchChannel": 6,
-            "switchChannelName": "MW2",
-            "onDelay": 0.1791,
-            "offDelay": 0
-        }
-    },
     "Helmholtz": {
         "flip_direction": {
             "available": false

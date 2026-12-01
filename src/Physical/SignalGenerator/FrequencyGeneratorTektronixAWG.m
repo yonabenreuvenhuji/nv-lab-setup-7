@@ -2,7 +2,8 @@ classdef FrequencyGeneratorTektronixAWG < FrequencyGeneratorTektronixAWGBase
     %FREQUENCYGENERATORTEKTRONIXAWG Tektronix AWG70002A over VISA (visadev).
     %
     % All behaviour is in FrequencyGeneratorTektronixAWGBase; this class is the transport.
-    % Created from setupInfo.json ("type": "TektronixAWG") by FrequencyGenerator.getFG.
+    % Created from setupInfo.json ("signalGenerators", "type": "TektronixAWG") by
+    % SignalGenerator.create, through FrequencyGenerator.getFG.
     % Needs the Instrument Control Toolbox (visadev).
 
     properties (Constant, Hidden)

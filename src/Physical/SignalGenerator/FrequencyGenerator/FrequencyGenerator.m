@@ -218,6 +218,14 @@ classdef (Abstract) FrequencyGenerator < SignalGenerator
     %% Initializtion and Setup
     methods (Static)
         function freqGen = getFG(FgStruct)
+            % getFG(FgStruct)  creates the frequency generator a json entry describes (used by
+            %                  SignalGenerator.create), or returns it if it exists.
+            % getFG()          the frequency generators that exist, as a cell, the way it worked
+            %                  before SignalGenerator (SignalGenerator.getFG).
+            if nargin == 0
+                freqGen = SignalGenerator.getFG();
+                return
+            end
             try
                 % If there is no type, then it is a dummy
                 if isfield(FgStruct, 'type'); type = FgStruct.type; ...
@@ -227,7 +235,8 @@ classdef (Abstract) FrequencyGenerator < SignalGenerator
                 missingField = FactoryHelper.usualChecks(FgStruct, ...
                     FrequencyGenerator.NEEDED_FIELDS);
                 if ischar(missingField) && ~any(isnan(missingField)) && ...  Some field is missing
-                        ~strcmp(type, FrequencyGeneratorDummy.TYPE) % This FG is not dummy
+                        ~strcmp(type, FrequencyGeneratorDummy.TYPE) && ... % This FG is not dummy
+                        ~strcmp(type, FrequencyGeneratorTektronixAWGDummy.TYPE)
                     EventStation.anonymousError(...
                         'Trying to create a %s frequency generator, encountered missing field - "%s". Aborting',...
                         type, missingField);
@@ -251,6 +260,8 @@ classdef (Abstract) FrequencyGenerator < SignalGenerator
                             freqGen = FrequencyGeneratorRigolAWG.getInstance(FgStruct);
                         case lower(FrequencyGeneratorDummy.TYPE)
                             freqGen = FrequencyGeneratorDummy.getInstance(FgStruct);
+                        case lower(FrequencyGeneratorTektronixAWGDummy.TYPE)
+                            freqGen = FrequencyGeneratorTektronixAWGDummy.getInstance(FgStruct);
                         otherwise
                             EventStation.anonymousWarning('Could not create Frequency Generator of type %s!', type)
                     end

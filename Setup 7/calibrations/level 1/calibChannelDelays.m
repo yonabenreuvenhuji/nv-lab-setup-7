@@ -1338,28 +1338,29 @@ function s = storedDelays()
         end
     catch
     end
-    try
-        f = fieldnames(j.microwave);
-        for i = 1:numel(f)
-            m = j.microwave.(f{i});
-            s.(matlab.lang.makeValidName(m.switchChannelName)) = ...
-                struct('on', m.onDelay, 'off', m.offDelay, ...
-                       'onPath',  sprintf('microwave.%s.onDelay', f{i}), ...
-                       'offPath', sprintf('microwave.%s.offDelay', f{i}));
-        end
-    catch
-    end
+    % The signal generators: each one's trigger (onDelay1/offDelay1) and the pulse-generator
+    % gate of each of its channels (fgChannels: MW, MW2).
     try
         k = 0;
-        for G = asList(j.frequencyGenerators)
+        for G = asList(j.signalGenerators)
             g = G{1}; k = k + 1;
             if isfield(g, 'trigger1ChannelName')
                 offd = 0;
                 if isfield(g, 'offDelay1'); offd = g.offDelay1; end
                 s.(matlab.lang.makeValidName(g.trigger1ChannelName)) = ...
                     struct('on', g.onDelay1, 'off', offd, ...
-                           'onPath',  sprintf('frequencyGenerators(%d).onDelay1', k), ...
-                           'offPath', sprintf('frequencyGenerators(%d).offDelay1', k));
+                           'onPath',  sprintf('signalGenerators(%d).onDelay1', k), ...
+                           'offPath', sprintf('signalGenerators(%d).offDelay1', k));
+            end
+            if isfield(g, 'fgChannels')
+                c = 0;
+                for M = asList(g.fgChannels)
+                    m = M{1}; c = c + 1;
+                    s.(matlab.lang.makeValidName(m.switchChannelName)) = ...
+                        struct('on', m.onDelay, 'off', m.offDelay, ...
+                               'onPath',  sprintf('signalGenerators(%d).fgChannels(%d).onDelay', k, c), ...
+                               'offPath', sprintf('signalGenerators(%d).fgChannels(%d).offDelay', k, c));
+                end
             end
         end
     catch

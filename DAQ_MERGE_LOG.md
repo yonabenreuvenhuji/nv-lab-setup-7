@@ -7,8 +7,8 @@ Lion. Newest step last.
 | | |
 |---|---|
 | Lab repo | `https://github.com/BarGillNVLab/NV_LAB.git`, remote `upstream` here |
-| Merged from | `upstream/DAQ_father_class` at `74f3549` (27 Nov 2026), 53 commits after `main` |
-| Work branch | `daq-father-merge`, cut from `setup-7` at `6637c20` |
+| Merged from | `upstream/DAQ_father_class` at `74f3549` (27 Nov 2026): 53 commits on top of `main`'s add_AWG merge (`593f616`) |
+| Work branch | `daq-father-merge`, cut from `setup-7` at `6637c20`; the merge is commit `bca19c7` |
 | Safety tag | `setup-7-before-daq-merge` = `6637c20`, the last setup-7 before this work (local tag) |
 | Goes back into | `setup-7`, once the lab PC has run it |
 
@@ -66,7 +66,7 @@ conflict, and one such case would have changed setup 7's measurements (section 4
 | `Physical/SignalGenerator/` (whole tree: `SignalGenerator`, `AWG/`, `FrequencyGenerator/`, SRS, SGT100A, Rigol) | `Physical/FrequencyGenerator/` is gone. SRS: their tcpclient version; our R2026b port of the old one is not needed. |
 | `Setup/Setup.m` | json needs `daq` (with `type`) and `signalGenerators` |
 | `Physical/NiDaq/` (`NiDaq` now a `Daq` subclass; `Daq`, `ArduinoDaq`, `ArduinoGP8413Dac`, `MyRioDaq`) | |
-| `Sequence/Pulse.m`, `PulseGenerator.m`, `PulseStreamer/old/PH.m`, `Trackables/TrackablePosition.m` | the Drive never changed these since the snapshot |
+| `Sequence/Pulse.m`, `PulseGenerator.m`, `PulseStreamer/old/PH.m`, `Trackables/TrackablePosition.m` | the Drive never changed these since the snapshot (the port reopens one method of `Pulse`, section 7) |
 | `ExpEcho`, `ExpEchoNpulse`, `ExpExtendedT1`, `ExpT1` (their `buildSequence`) | same |
 | `ExpESR`, `ExpRabi`, `ExpRamsey`, `ExpMagneticFieldAlignment`, `Calibrations/ExpCalibrateDelays` | their `MWChannel` / SignalGenerator code. The Drive's small edits ride along: ESR default -35 dBm, Ramsey 10000 repeats, field alignment's width plot, calibrate delays without tracking. |
 | `PulseStreamerNewClass`, `SwitchPgControlled`, `LaserGate`, `ViewLaserPart`, laser sources | outputs to 0 when cleared, the AOM switch checkbox follows the PG, Laser Quantum laser is never switched off automatically |
@@ -77,7 +77,7 @@ conflict, and one such case would have changed setup 7's measurements (section 4
 | Files | Note |
 |---|---|
 | `Setup 7/` (all of it), `Gui/Helmholtz`, main window, `ExpFit`, `ExpFitParams`, AWG experiments, `ExperimentAWG`, `ExperimentAWGWalk` | their branch never touched these |
-| Tektronix driver: `FrequencyGeneratorTektronixAWG`, `...Base`, `...Dummy`, `AwgScpiModel` | moved into `Physical/SignalGenerator/`, next to their copy's place. Still written for the old base class: adapting it is the port (section 7). |
+| Tektronix driver: `FrequencyGeneratorTektronixAWG`, `...Base`, `...Dummy`, `AwgScpiModel` | moved into `Physical/SignalGenerator/`, where their copy was. Put on their base class in the port (section 7). |
 | `Physical/Spcm/Spcm.m` | setup 7's photodiode "dual input" (`hasDualInput`), `photodiodedummy`, `signalUnits`, plus their new json switch and Arduino types |
 
 ### Both, combined by hand
@@ -111,10 +111,10 @@ conflict, and one such case would have changed setup 7's measurements (section 4
 2. **One autosave per run, not two.** Their `run()` calls `obj.save` at the end, but
    `SaveLoadCatExp` already autosaves on the "paused" event a moment earlier. Reading the
    code, every run then leaves two files: one named by the start time and one named by the
-   end time, with the end time saved as "start". Here the paused-event autosave is the only one. Their printout
-   of why and where it saved (`[ESR] Autosaved (run completed, 20 averages)`) is kept. A
-   manual Save keeps the run's own file name (setup 7's save-state fix), instead of their
-   "regenerate the file name on every save".
+   end time, with the end time saved as "start". Here the paused-event autosave is the only
+   one. Their printout of why and where it saved (`[ESR] Autosaved (run completed, 20
+   averages)`) is kept. A manual Save keeps the run's own file name (setup 7's save-state
+   fix), instead of their "regenerate the file name on every save".
 3. **`checkState` fixed.** Their rewrite inverted the test: it rejected 0, +1 and -1, the
    only valid values. Nothing calls it today.
 4. **Setup 7's input configuration.** Their `prepareInternal` sets the differential input
@@ -154,8 +154,8 @@ declared twice, an override with the wrong access, or a syntax error all show up
 from their branch. Most are style notes; one is their `buildSequence`, which errors on
 purpose in the base class. None is in a merged region.
 
-**Not run yet:** setup 7 itself. It cannot start in this state: the json is still in the old
-format, and the Tektronix driver still expects the old base class. That is the next step.
+**Not run at this step:** setup 7 itself. It could not start yet: the json was still in the old
+format, and the Tektronix driver still expected the old base class. Section 7 does that.
 
 ## 6. Worth knowing
 
@@ -163,28 +163,119 @@ format, and the Tektronix driver still expects the old base class. That is the n
   files for Claude Code, no code). Claude Code sessions in this repo now offer them as skills.
 - `src/helperFunctions/fits/ESRsensitivity.asv` is a MATLAB editor autosave that is tracked in
   their branch, though their `.gitignore` now ignores `*.asv`.
-- Upstream leftovers kept as they are: `Experiment.checkAmplitude`, `checkPhase` and
-  `getFgName` still call `FrequencyGenerator.nChannelsAvailable` / `getDefaultFgName`, which
-  their `FrequencyGenerator` no longer has. 65 older experiment files here (78 in their
-  branch) still set `freqGenName` or call `getFgName`, which their `Experiment` no longer
-  supports, so they would stop when constructed, in their branch as well. Setup 7 does not
-  run them; setup 7's own `ExperimentAWG` is ported in the next step.
+- `Experiment.checkAmplitude` and `checkPhase` call `FrequencyGenerator.nChannelsAvailable`,
+  which in their branch ends in `SignalGenerator.getFG`, called but never defined. So setting
+  a two-element amplitude (setup 7's `-16 + [0 0]`) errors there. The port defines it
+  (section 7).
+- Upstream leftovers kept as they are: 65 older experiment files here (78 in their branch)
+  still set `freqGenName` or call `getFgName`, which their `Experiment` no longer supports, so
+  they would stop when constructed, in their branch as well. Setup 7 does not run them.
 
-## 7. What is left
+## 7. The port: setup 7 on `SignalGenerator` (1 Dec 2026)
 
-1. **Port setup 7 onto `SignalGenerator`** (the plan from `SETUP7_SYNC_NOTES.md` section 5):
-   - setup 7's json: `niDaq` becomes `daq` with `"type": "nidaq"`; `frequencyGenerators` and
-     `microwave` become one `signalGenerators` entry for the Tektronix, with MW (PS ch 5) and
-     MW2 (ch 6) as its channels.
-   - Tektronix driver on their `FrequencyGenerator` base: `numChannels` in the constructor,
-     their `createCommand`, `queryValue`, and no FGEN switch from the base's startup queries.
-   - `ExperimentAWG` / `ExperimentAWGWalk`: find the AWG through `SignalGenerator`, and keep
-     the base's `validateCellInput` / `setFGparams` from turning frequency and amplitude into
-     cells or switching the AWG to FGEN mode.
-   - the `FrequencyGenerator.getFG()` calls in `Setup 7/` tools.
-2. **Test here without hardware** (dummy setup, the fit and window suites).
-3. **Lab PC:** run setup 7, then the calibration ladder (levels 0 to 4). Their
-   `PulseGenerator.changeSequence` edits the running sequence in place, and the AWG
-   experiments call it at every tau point.
-4. **Merge `daq-father-merge` into `setup-7`.** Same day, update `C:\lab\setupInfo.json` on
-   the lab PC to the new json format.
+The rule for this step: the AWG overhaul (the rebuilt Tektronix driver, the walk engine and the
+experiments on it) is how setup 7 works, so it must not change. Only what connects it to the
+rest changed, and the commands the AWG and the Pulse Streamer receive were checked to be the
+same as before.
+
+### What changed
+
+| File | Change |
+|---|---|
+| `Setup 7/jsons/setupInfo.json` | `niDaq` → `daq` with `"type": "nidaq"`. `frequencyGenerators` + `microwave` → one `signalGenerators` entry: the Tektronix (same address, limits and trigger) with `"isFreqGen": true` and two `fgChannels`, MW (PS channel 5, delays 0.1738 / 0) and MW2 (channel 6, 0.1791 / 0), which carry the old `microwave` settings. |
+| `FrequencyGeneratorTektronixAWGBase.m` | Constructor passes two outputs to their base. Overrides `initialize` and `queryValue` so startup does what it did before: read the FGEN settings and output states, write nothing. (Their base's `initialize` writes each value back, and its `queryValue` never sends the query.) Nothing else in the driver changed. |
+| `ExperimentAWG.m` | Finds the AWG through `SignalGenerator`. Their `Experiment` runs its own generator steps for every experiment; for the AWG experiments these now do what the old base did: at prepare, connect, set each output's FGEN power, check the frequency against the AWG's limits; at the end, the driver's disconnect (stop, both outputs off, unless keepOn). It no longer turns frequency/amplitude into cells or switches outputs (on the Tektronix that would mean FGEN mode). `MWChannel` stays as the experiment set it ('MW' by default, as before). |
+| `SignalGenerator.m` (theirs) | Adds `getFG`, which their `nChannelsAvailable` and `getDefaultFgName` call but which did not exist. Startup stores what the generators report instead of writing it back: on the Tektronix the write-back meant stopping the AWG or putting it in FGEN mode. On other generators it re-sent the values just read, except that an output whose state could not be read was switched off; now it is left as it is. |
+| `FrequencyGenerator.m` (theirs) | `getFG()` with no argument returns the generators, as before `SignalGenerator` (setup 7's tools and many older experiments call it that way). Knows the dummy AWG type. |
+| `Sequence/Pulse.m` (theirs) | `getOnChannels` is public again. Their branch had restricted it to `Pulse`, `Sequence` and `PulseGenerator`, but the walk engine reads its sequence with it. Changing a pulse stays restricted. |
+| `calibChannelDelays`, `calibLastDelay`, `pgDelayAudit` | Read the MW / MW2 gate delays and the trigger delay from `signalGenerators` (and print those json paths). |
+| `offlineSetupJson`, `tests/awg/awgTestSetup` | Build the dummy setup from the new json keys. |
+| `NiDaq/MyRioDaq.m` (theirs) | `checkError` / `reset` public, as in `Daq`, so the class loads. |
+
+Unchanged on purpose: the walk engine, every AWG experiment, the driver's waveform, sequence,
+run and FGEN code, the run scripts. Setup 7's tools still find the AWG with
+`FrequencyGenerator.getFG()`.
+
+### Checks
+
+**The AWG overhaul's offline bench, before and after.** The twelve golden configurations
+(CW ESR ×3, pulsed ESR, Rabi ×4, Ramsey, Hahn echo, XY8, T1) were run on setup-7 as it was
+before the merge and on the port, on the dummy AWG and simulated detector, with every SCPI
+command recorded. 13 of 13 runs are identical (the twelve, plus Rabi with keepOn = false to
+check the end of a run):
+- the same SCPI commands, in the same order, 44,693 in all;
+- the same AWG content for every point and channel, and the same pulse-generator sequence;
+- the same sequence as sent to the Pulse Streamer, delays applied (their branch subtracts the
+  delays in single precision; no edge moved in any of these runs, T1 up to 6000 µs included);
+- the same measured data, bit for bit;
+- all twelve still match the goldens recorded before the AWG rebuild.
+
+Startup ends with the instrument and the pulse-generator channels (names, numbers, delays) as
+before. Its command log (also recorded) starts with the same 13 commands in the same order,
+then 12 more, all queries: the two outputs' FGEN phase (the old code read these on the real
+instrument too, but not on the dummy, by a name check), then `SignalGenerator` reading both
+channels' frequency, power, output and phase.
+
+**Experiment-window tests** (the window rehaul's harness, t1-t6 and t8, on the dummy setup),
+both trees: the same checks pass on both, 33 in all, and each test stops at the same place on
+both. Those stops are in parts of the tests that predate the 30 Nov window changes (the old view
+radio buttons, the parameter table now in its own window, a probe class for the removed virtual
+detuning). The one difference is t4, which builds the non-AWG `ExpT1`: that class still sets
+`freqGenName`, so it fails on the port as it does in their branch. Setup 7 does not use it (the
+run script uses `AWGExpT1`). The same check with a setup 7 AWG experiment without a fit
+(`AWGsensingSingleDriveCont`) passes on both: no fit panel, Save off, "No data".
+
+**Main windows, dummy hardware:** setup 7's main window (`mainOffline`) and their `mainExp`
+both open on the port. An AWG Rabi window opens in each, and `mainExp`'s parameter table lists
+its 68 parameters. (Running an AWG experiment on `mainOffline`'s photodiode dummy stops at
+`segmentDuration`, a property the dummy lacks; it stops the same way on setup-7 before the
+merge.)
+
+**Class loading** (as in section 5): 38 of 421 classes do not load, one fewer than at the
+merge (`MyRioDaq` now loads); nothing newly fails.
+
+**Autosave:** one AWG Rabi run with autosave on leaves exactly one file, on both trees, and the
+window's save status names it. The port also prints why and where it saved
+(`[AWG Rabi] Autosaved (run completed, 2 averages)` and the path).
+
+**Setup 7's offline tests**, 22 suites, each in a fresh MATLAB, both trees: all pass on both,
+with the same lines. The AWG overhaul's own suites: driver (11 checks), walk engine (10), AWG
+classes (15: walk data equal classic data point by point, and a second run hits the load
+cache), walk reduce (34), walk audit (11), walk compare metrics (10). The fits: ESR (52),
+Ramsey (20), Echo (28), T1 (23), T1 gate (26), fit plots (42), contrast metric (4). The
+calibrations: level 2 fits, B1 predict, B1/Rabi chain, coil matrix, field pipeline, Helmholtz
+limits, the Helmholtz offline rig, MW pair chain, MW quadrature.
+
+### Behaviour that differs, and why
+
+- **MW contrast scans** (a scan option, `isMWContrastScan`): the scan sets the default
+  generator's frequency, amplitude and output. In the old code the AWG's output was never
+  switched on: an edit for another setup's SynthHD ("channel 2 only") together with an output
+  state the driver could not parse made every output command a no-op. Now it does what the
+  option says: an FGEN tone on both outputs during the scan, output off at the end.
+- **Their `changeSequence`** edits the running sequence in place. Setup 7's current code never
+  calls it (the pre-rebuild AWG experiments did), so it does not touch setup 7's runs.
+
+### Not changed, from their branch
+
+The five experiments that still declare `phase` (`ExpACsensing`,
+`ExpEchoNpulseWithACMagnetic`, `ExpEchoNpulseWithACMagnetic1Tau`,
+`Exp2DEchoNpulseWithACMagnetic1Tau`, `Exp2DRabiPhaseMatch`) need their own `phase` renamed, not
+deleted; Lion's commit `093992c` says the same. `WavePlateStage/ClassK10CR1.m` has a second,
+unfinished class pasted after its end. All six fail to load in their branch too.
+
+## 8. What is left
+
+1. **Lab PC, switch-over:**
+   - `git fetch`, check out `daq-father-merge`.
+   - Find where `C:\lab\setupInfoLocation.json` points. If it is the repo's
+     `Setup 7\jsons\setupInfo.json`, the json is already converted. If it is another file,
+     make the same change there (section 7, first row).
+   - Start setup 7 the usual way, `[jsonLocation, h, awg] = setup7Session;` (as in
+     runScriptBasicExpAWG; it runs `main`, loads the Helmholtz state and finds the AWG; no
+     change needed). Then `labDriverCheck(awg)` (Setup 7\tests\awg; emits no microwave).
+   - Run the run script's cells once each: CW ESR, Rabi, Ramsey, Echo, T1.
+   - `pgDelayAudit` (level 2) to confirm the pulse-generator delays.
+   The full calibration ladder is not needed for this change: the bench shows the AWG and
+   the Pulse Streamer receive what they did before. Run it if the lab results say otherwise.
+2. **Merge `daq-father-merge` into `setup-7`** once the lab PC has run it.

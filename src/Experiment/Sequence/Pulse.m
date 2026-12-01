@@ -118,9 +118,12 @@ classdef Pulse < matlab.mixin.Copyable
             % Removes all active channels in Pulse
             obj.onChannels = struct;
         end
-        
+    end
+
+    methods
         function chans = getOnChannels(obj)
-            % Get list (cell array) of on channels
+            % Get list (cell array) of on channels. Read only, so open to everyone: the
+            % AWG walk engine and its tests read sequences with it.
             chans = fields(obj.onChannels);
         end
     end

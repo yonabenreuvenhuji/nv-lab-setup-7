@@ -549,7 +549,7 @@ classdef MyRioDaq < Daq
     end % End Read/Write methods block
 
     %% Error Handling and Reset %%
-    methods (Access = protected)
+    methods % public, as in Daq (MATLAB refuses an override with narrower access)
         function checkError(obj, statusOrException)
             %checkError Handles errors from DAQ operations.
             % Can accept a status code (though less common with daq interface) or a MATLAB Exception object.

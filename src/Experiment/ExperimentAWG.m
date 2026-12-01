@@ -130,17 +130,19 @@ classdef (Abstract) ExperimentAWG < Experiment
     methods
         function obj = ExperimentAWG(name)
             obj@Experiment(name);
-            fgs = FrequencyGenerator.getFG();
+            % The base sets MWChannel = {first signal-generator channel}. The AWG experiments
+            % build their sequences from MWChannel as they always did, from 'MW' by default.
+            obj.MWChannel = 'MW';
+            fgs = SignalGenerator.getFG();
             for i = 1:length(fgs)
                 if contains(fgs{i}.name, 'TektronixAWG') || contains(fgs{i}.name, 'AWGdummy')
-                    obj.freqGenName = fgs{i}.name;
+                    obj.AWG = fgs{i};
                     break;
                 end
             end
-            if isempty(obj.freqGenName)
+            if isempty(obj.AWG)
                 obj.sendError('No AWG Found');
             end
-            obj.AWG = getObjByName(obj.freqGenName);
         end
 
 %         function prepareInternal(obj, S)
@@ -261,6 +263,63 @@ classdef (Abstract) ExperimentAWG < Experiment
             seam  = abs(round(exact) - exact) * freqMHz / S;   % jump, in cycles
             [~, k] = min(seam);
             nCycles = n(k);
+        end
+    end
+
+    %% Experiment's signal-generator steps, for the AWG
+    % Experiment.prepareInternal and wrapUpInternal drive the signal generator for every
+    % experiment: they make frequency, amplitude and phase cells (one per MWChannel), push them
+    % to the generator in FGEN form and switch its outputs on, and switch them off at the end.
+    % On the Tektronix, switching an output on puts it in FGEN mode. The AWG experiments set up
+    % the AWG themselves, so here these steps do what the base did for the AWG before
+    % SignalGenerator, and nothing else.
+    methods (Access = protected)
+        function prepareInternal(obj, S)
+            % The base checks MWChannel against the signal generator's channels and leaves it
+            % as a cell; the AWG experiments keep it as they set it.
+            mw = obj.MWChannel;
+            try
+                prepareInternal@Experiment(obj, S);
+            catch err
+                obj.MWChannel = mw;
+                rethrow(err);
+            end
+            obj.MWChannel = mw;
+        end
+
+        function validateCellInput(obj, varargin) %#ok<INUSD>
+            % frequency, amplitude and phase stay as the experiment set them.
+        end
+
+        function setFGparams(obj, varargin)
+            awg = obj.AWG;
+            if any(strcmp(varargin, 'connect'))
+                % Prepare: connect, and set each output's FGEN power when there is one amplitude
+                % per output (FGEN settings only matter in FGEN mode; the AWG plays the
+                % experiment's waveforms). The frequency is checked against the AWG's limits
+                % (unless keepOn), not sent.
+                awg.connect();
+                a = obj.amplitude;
+                if numel(a) <= awg.numChannels
+                    if ~ValidationHelper.isInBorders(a, awg.minAmpl, awg.maxAmpl)
+                        error('MW amplitude must be between %g and %g.\nRequested: %g', ...
+                            awg.minAmpl, awg.maxAmpl, a)
+                    end
+                    for i = 1:numel(a)
+                        awg.setValue('amplitude', a(i), i);
+                    end
+                end
+                f = obj.frequency;
+                if numel(f) <= awg.numChannels && ~awg.keepOn ...
+                        && ~ValidationHelper.isInBorders(f, awg.minFreq, awg.maxFreq)
+                    error('MW frequency must be between %d and %d.\nRequested: %d', ...
+                        awg.minFreq, awg.maxFreq, f)
+                end
+            end
+            if any(strcmp(varargin, 'disconnect'))
+                % End of the experiment: stop the AWG and switch both outputs off, unless keepOn
+                awg.disconnect();
+            end
         end
     end
 end

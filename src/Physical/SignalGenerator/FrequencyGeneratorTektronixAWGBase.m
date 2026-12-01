@@ -99,13 +99,24 @@ classdef (Abstract) FrequencyGeneratorTektronixAWGBase < FrequencyGenerator
     %% Construction and session
     methods (Access = protected)
         function obj = FrequencyGeneratorTektronixAWGBase(name, address, frequencyLimits, amplitudeLimits, triggersNames, channels, delays)
-            obj@FrequencyGenerator(name, frequencyLimits, amplitudeLimits);
+            obj@FrequencyGenerator(name, frequencyLimits, amplitudeLimits, 2);     % two outputs; keepOn false
             obj.address = address;
             obj.connect();
             obj.mode = upper(strtrim(obj.query('INST:MODE?')));
             obj.RegisterPgChannels(triggersNames, channels, delays);
             obj.Reset();
             obj.initialize();
+        end
+
+        function initialize(obj)
+            % Read the FGEN settings and output states, then clear the waveform and sequence
+            % lists, as at startup before SignalGenerator. FrequencyGenerator's initialize
+            % writes each value it reads back to the instrument, which here would mean FGEN
+            % commands and output switching at startup.
+            for what = {'frequency', 'amplitude', 'enableOutput', 'phase'}
+                obj.queryValue(what{1});
+            end
+            obj.ResetStoredData();
         end
     end
 
@@ -617,6 +628,19 @@ classdef (Abstract) FrequencyGeneratorTektronixAWGBase < FrequencyGenerator
 
     %% FGEN mode and the FrequencyGenerator interface
     methods
+        function value = queryValue(obj, what, channel)
+            % Send the query, then read and parse its reply (readOutput), one channel at a time.
+            % FrequencyGenerator.queryValue passes the query to readOutput instead of sending it.
+            if nargin < 3 || isempty(channel)
+                channel = 1:obj.numChannels;
+            end
+            value = zeros(1, numel(channel));
+            for i = 1:numel(channel)
+                obj.sendCommand(obj.createCommand(what, '?', channel(i)));
+                value(i) = str2double(obj.readOutput(what));
+            end
+        end
+
         function command = createCommand(obj, what, value, channel)
             space = repmat(' ', 1, ~strcmp(value, '?'));
             chan = num2str(channel);
