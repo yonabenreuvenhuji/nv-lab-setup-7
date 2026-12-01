@@ -321,7 +321,8 @@ function n = vname(s)
 end
 
 function c = asList(x)
-    if iscell(x); c = x; elseif isstruct(x); c = num2cell(x); else; c = {x}; end
+    % a row: `for` over a column runs once (the json's two fgChannels read as MW only)
+    if iscell(x); c = x(:)'; elseif isstruct(x); c = num2cell(x(:)'); else; c = {x}; end
 end
 
 function s = numList(v)

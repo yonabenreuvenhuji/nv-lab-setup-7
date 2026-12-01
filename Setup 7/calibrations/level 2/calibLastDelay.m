@@ -708,7 +708,8 @@ end
 
 function c = asList(x)
 % jsondecode gives a 1x1 STRUCT for a one-element array and a CELL for a heterogeneous one.
-    if iscell(x); c = x; elseif isstruct(x); c = num2cell(x); else; c = {x}; end
+% A row: `for` over a column runs once (the json's two fgChannels read as MW only).
+    if iscell(x); c = x(:)'; elseif isstruct(x); c = num2cell(x(:)'); else; c = {x}; end
 end
 
 function s = numList(v)

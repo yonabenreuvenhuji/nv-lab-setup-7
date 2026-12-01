@@ -347,9 +347,20 @@ session:
 `PulseStreamer.m` and `PulseStreamerNewClass.run` are unchanged by the merge. To check on the
 next probe run.
 
+**Lab, with the fix (`941be60`, 1 Dec 2026):** `setup7Session`, then `labDriverCheck`, then every
+cell of the run script. Everything ran and looked right, including the ESR right after
+`labDriverCheck` (Yona).
+
 ## 8. What is left
 
-1. **Lab PC, switch-over:**
+1. **Lab PC, switch-over:** done on 1 Dec (section 7). The json question settled itself:
+   `setup7Session` starts only with the converted json (`Daq.create` reads its `daq` block).
+   `pgDelayAudit` gave the same verdict as before the merge: its model of the level-2 scan
+   finds a negative duration at every gap, on both branches, with the same numbers. It runs
+   no hardware, and the scan itself already skips unsafe gaps. Its table had lost MW2. The
+   port's json reader looped over the two `fgChannels` as a column, and a MATLAB `for` loop
+   over a column runs once. `calibLastDelay`'s safe-gap floor had the same bug, but there it
+   made no difference (MW2's off - on is negative). Both are fixed.
    - `git fetch`, check out `daq-father-merge`.
    - Find where `C:\lab\setupInfoLocation.json` points. If it is the repo's
      `Setup 7\jsons\setupInfo.json`, the json is already converted. If it is another file,
@@ -361,4 +372,8 @@ next probe run.
    - `pgDelayAudit` (level 2) to confirm the pulse-generator delays.
    The full calibration ladder is not needed for this change: the bench shows the AWG and
    the Pulse Streamer receive what they did before. Run it if the lab results say otherwise.
-2. **Merge `daq-father-merge` into `setup-7`** once the lab PC has run it.
+2. **Merged, 1 Dec 2026.** `setup-7` and then `main` fast-forwarded to `daq-father-merge`. Both
+   were ancestors of it, so the merge needed no merge commit. **`main` is now the lab PC's
+   branch.** The lab's repo stays configured as the remote `upstream`: later `DAQ_father_class`
+   changes come in as plain merges (section 2). The tag `setup-7-before-daq-merge` marks
+   setup 7 before all this. It exists only on Yona's PC, not on GitHub.
