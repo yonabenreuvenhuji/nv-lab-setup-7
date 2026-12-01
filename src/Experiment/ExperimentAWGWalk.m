@@ -463,8 +463,8 @@ classdef (Abstract) ExperimentAWGWalk < ExperimentAWG
             % to the front, `lead` covering the largest delay of its channels. The stream is
             % the same and nothing wraps any more.
             pg = getObjByName(PulseGenerator.NAME);
-            if ~pg.fixDelays
-                return
+            if ~obj.fixDelays   % not pg.fixDelays: prepareInternal sets that only after this, so it
+                return          % still held what ran last (labDriverCheck leaves 0: lab, 1 Dec 2026)
             end
             chans = S.activeChannelNames();
             chans = chans(ismember(chans, pg.channelNames));    % asking about others warns, and a

@@ -19,6 +19,7 @@ function results = testWalkEngine()
         @passesPerRunFitTheBudgets
         @triggerCountMismatchIsRefused
         @tooManyStepsIsRefused
+        @leadInDespiteStaleFixDelays
     };
     results = struct('name', {}, 'ok', {}, 'msg', {});
     for k = 1:numel(tests)
@@ -193,4 +194,13 @@ function tooManyStepsIsRefused(~, ~)
         return
     end
     error('a walk sequence over the step limit must be refused');
+end
+
+function leadInDespiteStaleFixDelays(env, ref)
+    % labDriverCheck and the delay calibrations leave pg.fixDelays = 0 behind
+    env.pg.fixDelays = 0;
+    exp = newSweep('averages', 1);
+    runQuietly(exp);
+    assert(exp.walkStats.retries == 0, '%d retries: the walk lost its lead-in', exp.walkStats.retries);
+    assertMatches(exp, ref, 'after pg.fixDelays was left 0');
 end

@@ -205,8 +205,10 @@ command recorded. 13 of 13 runs are identical (the twelve, plus Rabi with keepOn
 check the end of a run):
 - the same SCPI commands, in the same order, 44,693 in all;
 - the same AWG content for every point and channel, and the same pulse-generator sequence;
-- the same sequence as sent to the Pulse Streamer, delays applied (their branch subtracts the
-  delays in single precision; no edge moved in any of these runs, T1 up to 6000 µs included);
+- (correction, 1 Dec evening: this line first said the sequence sent to the Pulse Streamer was
+  compared too. It was not: the bench's dummy pulse generator never applies the channel delays,
+  so both sides of that comparison were empty. It was then checked separately, see "First lab
+  run" below);
 - the same measured data, bit for bit;
 - all twelve still match the goldens recorded before the AWG rebuild.
 
@@ -263,6 +265,87 @@ The five experiments that still declare `phase` (`ExpACsensing`,
 `Exp2DEchoNpulseWithACMagnetic1Tau`, `Exp2DRabiPhaseMatch`) need their own `phase` renamed, not
 deleted; Lion's commit `093992c` says the same. `WavePlateStage/ClassK10CR1.m` has a second,
 unfinished class pasted after its end. All six fail to load in their branch too.
+
+### First lab run (1 Dec 2026): CW ESR walk loses position
+
+`setup7Session` started (the warnings are the five upstream experiments above, plus two that
+were there before the merge). `labDriverCheck`: all checks pass except the parked-step control,
+`[1 3 1 2]` instead of `[1 3 1 3]`; its timeline shows `SCSTep?` moving to step 3 about 450 ms
+after a trigger, where the 28 Nov run saw about 300 ms. The run script's zero-field ESR cell:
+every walk run failed its position check, "parked on step 5" on the first try (two extra
+blocks) and on step 3 or fine on retries (68 retries in 50 runs). On 29 Nov the same cell ran
+with 0 retries.
+
+Checked offline since:
+- the sequence the Pulse Streamer is sent for that cell (the real delay correction, then the
+  Pulse Streamer's conversion to whole ns), on setup-7 before the merge and on the port, for
+  `delayBetweenDetections` from 2 to 20 µs: identical to the nanosecond, with exactly one trigger
+  edge per repeat (202 per run). Their single-precision delay subtraction moves edges by at most
+  9 ps, which the rounding to whole ns removes;
+- `getRawData` and the walk's per-run steps are unchanged, and no listener of the pulse
+  generator's new "outputs zeroed" event sends the Pulse Streamer a command;
+- "Saving VISA resource objects to a MAT-file is not supported": the AWG ESR save holds the
+  AWG object on both trees (`myStruct.AWGESR.AWG`), so it predates the merge; only the real
+  driver holds a VISA session. The '\c' escape warning does not occur offline on either tree,
+  so it comes from a lab-only path.
+
+So far nothing in the port explains extra triggers. Next: the same three steps on the old code
+(`setup-7`) on the lab PC, to tell the port from the hardware.
+
+**A/B on the lab PC, same evening:** on `setup-7` (before the merge) `labDriverCheck` passed every
+check and the ESR cell ran without a retry. Back on `daq-father-merge`, the ESR retries came back
+the same way; `labDriverCheck`'s control failure did not (its `SCSTep?` timeline read about 445 ms
+on both branches, at the edge of the check's 0.45 s wait: a timing flake, not the port). This
+pointed at the port. It was not the port (below): what ran before the ESR decides it, not the
+branch.
+
+**Lab probe:** `Setup 7\tests\awg\labWalkProbe.m`. Run after `setup7Session` on each branch:
+1. triggers per `pg.run`, counted by the AWG itself: a chain of 1000 zero steps (no microwave),
+   streamed with the ESR's own Pulse Streamer sequence, three ways (re-armed, uploaded again
+   before each run, and with the digitizer as the walk uses it);
+2. one ESR average under the MATLAB profiler: how often each pulse-generator, Pulse Streamer,
+   switch, DAQ, digitizer, AWG and event method ran, and the walk's retries.
+The difference between the branches should point at what the port adds.
+
+**Probe results (both branches, same evening):** part 1, exactly 202 triggers per `pg.run` in
+all three ways on both branches. Part 2, one ESR average: 0 retries on both, the port included.
+The probe ran straight after `setup7Session`; the failing ESRs had run after `labDriverCheck`.
+
+**Cause.** `labDriverCheck` sends its test triggers with `pg.fixDelays = 0` and leaves it at 0.
+The walk decides whether to add its lead-in (`withLeadIn`, the 29 Nov fix) from
+`pg.fixDelays`, before `prepareInternal` copies the experiment's `fixDelays` (1) into the pulse
+generator. So the first walk prepared after `labDriverCheck` streams without the lead-in. The
+trigger is then delay-corrected and wrapped, giving 203 edges per run instead of 202, and the AWG
+ends on block 2.
+- **The bench reproduces it** on setup-7 before the merge and on the port alike (`labDriverCheck`'s
+  pulse, then the run script's ESR): 203 triggers per run, "parked on step 3". It is not the
+  port.
+- **The lab pattern fits.** A run that starts on step 1 ends on step 3. `SCSTep?` can still read 1
+  just after a run (it trails by up to about 0.45 s), so now and then such a run passes. The next
+  run then starts on step 3 and ends on step 5.
+- **Other triggers.** Anything else that leaves `pg.fixDelays` at 0 does the same, e.g. the
+  level-1 `calibChannelDelays`.
+- **Open question.** Why the setup-7 ESR in the A/B above ran clean is not known. Its code does
+  the same thing (same bench result), so something in that session must have set the flag back
+  to 1 first. Any experiment's prepare does that.
+
+**Fix (uncommitted):** `ExperimentAWGWalk.withLeadIn` now reads the experiment's `fixDelays`,
+the value `prepareInternal` gives the pulse generator, not the pulse generator's leftover one.
+- **The lab order on the bench:** before the fix, 203 triggers per run and 5 retries on run 1, on
+  both trees. After it, 202 triggers and 0 retries. A fresh session is unchanged.
+- **Golden bench:** 13 of 13 runs identical to setup-7 before the merge (commands, uploads, data).
+- **New test in `testWalkEngine`:** `leadInDespiteStaleFixDelays` (pg.fixDelays left at 0, then
+  a walk) fails on the pre-merge code (5 retries) and passes with the fix. All 11 engine tests
+  and 15 class tests pass.
+
+**Also seen in the probe, not the cause.** The port's Pulse Streamer calls were slower in that
+session:
+- `rearm`: 44 ms per call against 2.8 ms;
+- the upload: 243 ms against 21 ms;
+- `pg.run` + read, per 50 runs: 29 s against 24 s.
+
+`PulseStreamer.m` and `PulseStreamerNewClass.run` are unchanged by the merge. To check on the
+next probe run.
 
 ## 8. What is left
 
