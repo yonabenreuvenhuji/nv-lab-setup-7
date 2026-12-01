@@ -1,4 +1,4 @@
-classdef FrequencyGeneratorWindfreak < FrequencyGenerator & SerialControlled
+classdef FrequencyGeneratorWindfreak < FrequencyGenerator %& SerialControlled
     %FREQUENCYGENERATORWINDFREAK Windfreak frequency generator class
     % includes, for now, synthHD & synthNV
     
@@ -13,48 +13,61 @@ classdef FrequencyGeneratorWindfreak < FrequencyGenerator & SerialControlled
         NV_LOW_MAX = -21;
         NV_LOW_MIN = -52.5;
         NV_PWR_FACTOR = 2;
-        
+
         NEEDED_FIELDS = {'address', 'serialNumber', 'minFrequency', 'maxFrequency', 'minAmplitude', 'maxAmplitude'}
         OPTIONAL_FIELDS = {'keepOn'};
+
+        NUM_CHANNELS = 2;
+    end
+
+    properties (Access = private)
+        s       % serialport object
     end
     
     methods (Access = private)
-        function obj=FrequencyGeneratorWindfreak(name, address, frequencyLimits, amplitudeLimits, keepOn)
-            obj@FrequencyGenerator(name, frequencyLimits, amplitudeLimits, keepOn);
-            obj@SerialControlled(address);
+        function obj = FrequencyGeneratorWindfreak(name, address, frequencyLimits, amplitudeLimits, numChannels, keepOn)
+            obj@FrequencyGenerator(name, frequencyLimits, amplitudeLimits, numChannels, keepOn);
+            %obj@SerialControlled(address); % there's an issue with NAME property when calling SerialControlled
             
+            obj.s = serialport(address, 115200); % using 115200 as default, if doesn't work we should check for the windfreak's expected baudrate.
+            obj.s.Timeout = 1; % change timeout to 1s , defult is 10s
+
             obj.initialize;
-             % Force PLL chip enable ON for both channels of the SynthHD
+            % Force PLL chip enable ON for both channels of the SynthHD (from the lab Drive's copy)
             if contains(obj.name, FrequencyGeneratorWindfreak.TYPE_HD) % added by lion - this should be in the code but for now I did a quick fix for the PLL (osilator of teh windfreak) enable.
                 % obj.sendCommand('C0E1');
                 obj.sendCommand('C1E1');
             end
-
-           InstrObject.Timeout = 1; % change timeout to 1s , defult is 10s
         end
     end
 
     methods
         function connect(obj)
-            obj.open(); % SerialControlled
+            % obj.open(); % SerialControlled
         end
 
         function disconnect(obj)
-            obj.close(); % SerialControlled
+            % obj.close(); % SerialControlled
         end
 
         function delete(obj)
-            delete@SerialControlled(obj); % Just to make it implicit
+            % delete@SerialControlled(obj); % Just to make it implicit
+            delete(obj.s)
         end
         
         function sendCommand(obj, command)
             % Actually sends command to hardware
-            sendCommand@SerialControlled(obj, command) % Just to make it implicit
+            % sendCommand@SerialControlled(obj, command) % Just to make it implicit
+            writeline(obj.s, command);
+%             disp(command);
+%             value = writeread(obj.s, 'C0f?');
+%             disp(value);
         end
         
-        function value = readOutput(obj, what) %#ok<INUSD>
+        function value = readOutput(obj, command) %#ok<INUSD>
             % Get value returned from object
-            value = obj.readAll(); % SerialControlled
+            % value = obj.readAll(); % SerialControlled
+            value = writeread(obj.s, command);
         end
         
         function command = createCommand(obj, what, value, channel)
@@ -189,9 +202,10 @@ classdef FrequencyGeneratorWindfreak < FrequencyGenerator & SerialControlled
             name = [lower(type), '-', struct.serialNumber];
             frequencyLimits = [struct.minFrequency, struct.maxFrequency];
             amplitudeLimits = [struct.minAmplitude, struct.maxAmplitude];
+            numChannels = FrequencyGeneratorWindfreak.NUM_CHANNELS;
             keepOn = struct.keepOn;
 
-            obj = FrequencyGeneratorWindfreak(name, struct.address, frequencyLimits, amplitudeLimits, keepOn);
+            obj = FrequencyGeneratorWindfreak(name, struct.address, frequencyLimits, amplitudeLimits, numChannels, keepOn);
             addBaseObject(obj);
         end
     end

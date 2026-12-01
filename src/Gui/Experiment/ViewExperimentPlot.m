@@ -41,6 +41,8 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
         btnOpenInFig
         btnSave
         txtSaveStatus
+        menuAutosave        % on the Save button's right-click menu: ticked = autosave when the run ends
+        cbxBackground       % "Subtract BG": only for experiments with a backgroundKcps (DAQ_father_class's ExpESR)
         txtViewTitle        % the view selector: a title and one button per view (segmented)
         viewBtns            % gobjects; UserData = 'normal' | 'alternate' | 'raw'
         btnEmergencyStop
@@ -163,7 +165,18 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             obj.buildSave(hboxControls);
             hboxControls.Widths = [-1, 90, wView, 80, 230];
             hboxControls.MinimumWidths = [150, 90, wView, 80, 230];
-            wControls = sum(hboxControls.MinimumWidths) + 4*hboxControls.Spacing + 2*padding;
+            if isprop(exp, 'backgroundKcps')
+                % Background subtraction (ESR): enabled only when the experiment's background
+                % is above its threshold -- see refreshControls
+                obj.cbxBackground = uicontrol(obj.PROP_CHECKBOX{:}, ...
+                    'Parent', hboxControls, ...
+                    'String', 'Subtract BG', ...
+                    'Callback', @obj.cbxBackgroundCallback);
+                hboxControls.Widths(end + 1) = 150;
+                hboxControls.MinimumWidths(end + 1) = 150;
+            end
+            wControls = sum(hboxControls.MinimumWidths) ...
+                + (numel(hboxControls.MinimumWidths) - 1)*hboxControls.Spacing + 2*padding;
 
             obj.btnEmergencyStop = uicontrol(obj.PROP_BUTTON_BIG_RED{:}, ...
                 'Parent', fig, ...
@@ -205,6 +218,9 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             MainGuiStyle.paintButton(obj.btnEmergencyStop, 'stop');
             set(obj.btnEmergencyStop, 'FontSize', 12);
             set(obj.txtSaveStatus, 'FontSize', 9, 'ForegroundColor', C.ink);
+            if ~isempty(obj.cbxBackground)
+                set(obj.cbxBackground, 'FontSize', 9, 'ForegroundColor', C.ink);
+            end
 
             % View selector: a small title over segmented buttons (painted in refreshControls)
             set(obj.txtViewTitle, 'FontSize', 9, 'ForegroundColor', C.ink2);
@@ -310,6 +326,10 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             uimenu(cm, 'Label', 'Save as...', 'Callback', @(~, ~) obj.saveAsCallback());
             uimenu(cm, 'Label', 'Show the file in Explorer', 'Callback', @(~, ~) obj.showFileCallback());
             uimenu(cm, 'Label', 'Copy the file''s path', 'Callback', @(~, ~) obj.copyPathCallback());
+            % Ticked: the run is saved to _AutoSave when it ends (exp.shouldAutosave). Can be
+            % changed during the run: it is read when the run ends.
+            obj.menuAutosave = uimenu(cm, 'Label', 'Autosave when the run ends', 'Separator', 'on', ...
+                'Callback', @(~, ~) obj.autosaveMenuCallback());
             obj.btnSave.UIContextMenu = cm;
             obj.txtSaveStatus.UIContextMenu = cm;
         end
@@ -921,6 +941,20 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             exp = getObjByName(obj.expName);
             clipboard('copy', exp.savedFile);
         end
+
+        function autosaveMenuCallback(obj)
+            exp = getExpByName(obj.expName);
+            if isempty(exp); return; end
+            exp.shouldAutosave = ~logical(exp.shouldAutosave);
+            obj.refreshSave;
+        end
+
+        function cbxBackgroundCallback(obj, ~, ~)
+            exp = getExpByName(obj.expName);
+            if isempty(exp); return; end
+            exp.subtractBackground = logical(obj.cbxBackground.Value);   % redraws
+            drawnow
+        end
     end
 
     %% Updating display
@@ -1009,6 +1043,20 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                     'A past run, from its file: fit it and save it here (it does not run)');
             end
 
+            % Background subtraction: offered only when there is a background worth subtracting
+            if ~isempty(obj.cbxBackground) && isvalid(obj.cbxBackground)
+                hasBg = exp.hasBackground();
+                obj.cbxBackground.Enable = BooleanHelper.boolToOnOff(hasBg);
+                obj.cbxBackground.Value = hasBg && exp.subtractBackground;
+                if hasBg
+                    obj.cbxBackground.String = sprintf('Subtract BG (%.2f kcps)', exp.backgroundKcps);
+                    obj.cbxBackground.TooltipString = 'Ticked: plots show counts with the background removed. Unticked: as measured.';
+                else
+                    obj.cbxBackground.String = 'Subtract BG';
+                    obj.cbxBackground.TooltipString = 'Set backgroundKcps above 0.5 kcps in the ESR parameters to enable';
+                end
+            end
+
             % Display type
             obj.paintViewButtons(exp.currentView(), exp.isPlotAlternateAvailable);
         end
@@ -1047,6 +1095,9 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
                     tip = detail;
             end
             set(obj.txtSaveStatus, 'String', str, 'BackgroundColor', bg, 'Tooltip', tip);
+            if ~isempty(obj.menuAutosave) && isvalid(obj.menuAutosave)
+                obj.menuAutosave.Checked = BooleanHelper.boolToOnOff(logical(exp.shouldAutosave));
+            end
             canSave = ~exp.isRunning && exp.currIter > 0;
             set(obj.btnSave, 'Enable', BooleanHelper.boolToOnOff(canSave));
             if any(strcmp(state, {'saved'}))
@@ -1227,6 +1278,9 @@ classdef ViewExperimentPlot < ViewVBox & EventListener
             end
             if isfield(info, Experiment.EVENT_SAVE_STATE)
                 obj.refreshSave;
+            end
+            if isfield(info, 'backgroundChanged')    % ExpESR's backgroundKcps / subtractBackground
+                obj.refreshControls;
             end
         end
     end

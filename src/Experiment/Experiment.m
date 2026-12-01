@@ -69,7 +69,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         inputConfiguration = 'defult';  % When using photodiode and not SPCM, to define the input configuration. options: 'norm', 'diff', 'ref', or 'defult'.
         GIMeas = false;             % logical. true if detection by photodiode and gated integrator. defult is detection by SPCM
         digitizerFullDataAcquisition = false;    % logical. To get full data points from digitizer.
-        recordVoltageSpan = false;  % boolean. When true the experiment saves the measured voltage histogram
+        recordVoltageSpan = false;  % logical. When true the experiment saves the measured voltage histogram
         voltageHistogram            % struct with the measured voltage histogram
         voltageOffset = [];         % voltage offset point to generate from the DAQ to differential port.   
         acquisitionDuration = 0.3;  % when using gated integrator - acquisition time of the ADC
@@ -78,7 +78,22 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
 
         % AWG parameters:
         IQ = struct('IQ_arrays', [], 'clock', 1e9, 'switchWF', true, 'duration', 0.1, 'wfRepeats', -1, 'filename', '', 'function', '', 'useIQ', 0);
+        useAWG = false              % logical. When true, the signal generator will use AWG(s)
         create_triggers
+        envelope                    % function or vector (?)
+        phase                       % in radians
+        sequencesList               % cell array containing all experiment sequences. Used (mainly) for AWG preloading
+        userWaveform                % cell array containing the user waveform if specified. If the user inputs only for a 
+                                    % pulse, it needs to be wrapped around for the other pulses, e.g. userWaveform = {{[],[data],[]},{}} 
+                                    % defines a waveform for pulse #2 only for the AWGs of the first MWChannel
+        appendBlank = 0             % double. in us. the duration of zero I,Q to append to the waveform.
+        baseband = [];              % double, MHz. user defined baseband for the AWG
+        frequencyInternal           % double, MHz. populated automatically if needed to save obj.frequency parameters before they are changed
+        
+        autosaveReason = '';
+
+        
+        % clearAWG = true             % logical. Whether to clear the sequences from the awg or not. Default is true.
 %         IQ.wv_path;             % string array
 %         IQ.IQ_arrays; % creating a 2x1x3 matrix. [2,i,j] - 2: I&Q, i: IQ vector length, j: number of segments. if IQ vector length = 1, we will create a constant I&Q with that value.
 %         IQ.switchWF; % trigger switching between segments at the end of a segment (1 - switch, 0 - don't switch)
@@ -126,11 +141,11 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         removalShown = false    % the plotted points are the data minus a part of the fit (plotShow.remove)
         plotArea = []           % the window's plot and its panels (ViewExperimentPlot): what the saved .png copies
     end
-
-    properties (Hidden, SetAccess = protected)
-        freqGenName = [];   % The name of the FG used in the experiment. Default is empty. Can be a cell array of names.
-        givenFG     = [];   % The FG given during initilization.
-    end
+    
+    % properties (Hidden, SetAccess = protected)
+    %     freqGenName = [];   % The name of the FG used in the experiment. Default is empty. Can be a cell array of names.
+    %     givenFG     = [];   % The FG given during initilization.
+    % end
     
     properties (Hidden, SetAccess = {?Trackable, ?SpcmCounter})
         isRunning = false;          % boolean, used to check if currently running.
@@ -138,14 +153,23 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         emergencyStopFlag = false;  % if true, we stop the experiment as soon as possible
         restartFlag = true;         % if true, then starting now the experiment will delete old data
         pausedAverage = false;
+        clearAWG = true;            % if true, clear all waveforms and sequences from memory
+    end
+
+    properties (Hidden)
+        % false while an unattended loop (ScanLoop) runs this experiment: no
+        % dialogs at start - parameter changes restart it, and tracking
+        % carries on with its current reference instead of asking.
+        askQuestions = true;
+        lastSavedFile = '';     % full path of the last file this experiment was saved to
     end
     
-    properties (Dependent, Access = {?Experiment, ?ViewExperimentPlot}) % Inclusion of ?Experiment gives access to its subclasses
+    properties (Dependent, Access = {?Experiment, ?ViewExperimentPlot, ?ViewExperimentRunControl}) % Inclusion of ?Experiment gives access to its subclasses
         totalNumberOfParams
     end
     
     % For plotting
-    properties (Hidden, Access = {?Experiment, ?ViewExperimentPlot}) % Inclusion of ?Experiment gives access to its subclasses
+    properties (Hidden, Access = {?Experiment, ?ViewExperimentPlot, ?ViewExperimentRunControl}) % Inclusion of ?Experiment gives access to its subclasses
         gAxes
         isPlotAlternate = false;
         isPlotAlternateAvailable = false;
@@ -170,7 +194,11 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
     end
     
     properties (Constant)
-        PATH_ALL_EXPERIMENTS = [PathHelper.getPathToSrc(), 'Experiment\Experiments\']; % in this repo, not on Google Drive
+        % Resolved from the location of the source tree this code is running
+        % from, so that experiment discovery works in any checkout. It used
+        % to be hardcoded to 'C:\lab\NV_LAB\src\...', which silently made
+        % getExperimentNames() return nothing anywhere else.
+        PATH_ALL_EXPERIMENTS = PathHelper.getSourceSubfolder('Experiment', 'Experiments');
         PATH_CALIBRATIONS = [Experiment.PATH_ALL_EXPERIMENTS, 'Calibrations\']
         
         EVENT_DATA_UPDATED = 'dataUpdated'                  % when something changed regarding the plot (new data, change in x\y axis, change in x\y labels)
@@ -185,6 +213,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         % Exception handling
         EXCEPTION_ID_NO_EXPERIMENT = 'getExp:noExp';
         EXCEPTION_ID_NOT_CURRENT = 'getExp:notCurrExp';
+        EXCEPTION_ID_NO_SEQUENCE_PREVIEW = 'exp:noSequencePreview';
     end
     
     %% General
@@ -228,8 +257,61 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             obj.isTracking = true;   % Initialize tracking
             obj.trackThreshhold = 0.7;
             obj.shouldAutosave = true;
+
+            % set the default FG in the MWChannel property
+            % fgCell = FrequencyGenerator.getFG();
+            % obj.MWChannel = fgCell{1}.switchMW.switchChannelName;
+            sg = getObjByName(SignalGenerator.NAME);
+            fgCell = sg.FGchannels;
+            obj.MWChannel = {fgCell{1}.pgChannelName}; % this is temp, it should be chosen based on the default fg in signalGenerator
         end
         
+        function S = buildSequence(obj)
+            % Build this Experiment's pulse Sequence, WITHOUT touching any
+            % hardware.
+            %
+            % This exists so that a GUI can show what the sequence looks
+            % like while the user edits parameters, which it cannot do by
+            % calling prepare(): prepare() configures the frequency
+            % generator, pulse generator and SPCM as a side effect.
+            %
+            % An Experiment opts in by moving the sequence construction out
+            % of prepare() into here, and having prepare() call it:
+            %
+            %   function prepare(obj)
+            %       ... set up hardware ...
+            %       S = obj.buildSequence();
+            %       pg.setSequence(S);
+            %       ...
+            %   end
+            %
+            % The default implementation declines, and the GUI falls back to
+            % offering an explicit (hardware-touching) preview instead.
+            error(Experiment.EXCEPTION_ID_NO_SEQUENCE_PREVIEW, ...
+                '%s does not support building its sequence without hardware.', class(obj));
+        end
+
+        function tf = hasSequencePreview(obj)
+            % True when buildSequence() is implemented by this Experiment,
+            % and so a live (hardware-free) sequence preview is available.
+            mc = metaclass(obj);
+            idx = strcmp({mc.MethodList.Name}, 'buildSequence');
+            tf = any(idx) && ~strcmp(mc.MethodList(find(idx, 1)).DefiningClass.Name, 'Experiment');
+        end
+
+        function spec = guiParameterSpec(obj)
+            % Which properties the experiment sidebar should offer for
+            % editing, and how to present them.
+            %
+            % The default is built by reflection over the public properties,
+            % which works for every Experiment without any per-class effort.
+            % Override this to curate the list - order, labels, units and
+            % closed sets of values - for an Experiment people use often.
+            %
+            % See also EXPGUIPARAM
+            spec = ExpGuiParam.fromReflection(obj);
+        end
+
         function cellOfStrings = getAllExpParameterProperties(obj)
             % Get all the property-names of properties from the
             % Experiment object that are from type "ExpParameter"
@@ -539,9 +621,9 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             if ~ValidationHelper.isValuePositiveInteger(newVal)
                 obj.sendError('Number of channels must be a positive integer!')
             end
-            if ~ValidationHelper.isInBorders(newVal, 1, FrequencyGenerator.nChannelsAvailable)
-                obj.sendError('Number of channels cannot exceed the number of available channels!')
-            end
+            % if ~ValidationHelper.isInBorders(newVal, 1, FrequencyGenerator.nChannelsAvailable)
+            %     obj.sendError('Number of channels cannot exceed the number of available channels!')
+            % end
         end
         
         function checkBoolean(obj, newVal)
@@ -556,7 +638,8 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
         end
         
         function checkState(obj, newVal)
-            if ~all(newVal == 1 || newVal == 0 || newVal == -1)
+            % if ~all(newVal == 1 || newVal == 0 || newVal == -1)
+            if ~all(ismember(newVal, [-1, 0, 1]))   % (DAQ_father_class had this inverted: it rejected the valid values)
                 errMsg = sprintf(...
                     'Parameter must be 0, +1 or -1!');
                 obj.sendError(errMsg);
@@ -702,7 +785,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             spcm = getObjByName(Spcm.NAME);
             if isa(spcm, 'SpcmTimeTaggerControlledNiDaqEnabled') %currently available only with the timetagger
                 spcm.countWithLifeTime = obj.countWithLifeTime;
-            elseif isa(spcm, 'SpcmTimeTaggerControlledArduinoDaqEnabled') %currently available only with the timetagger
+            elseif isa(spcm, 'SpcmTimeTaggerControlledArduinoDaqEnabled')
                 spcm.countWithLifeTime = obj.countWithLifeTime;
             end
             obj.changeFlag = true; %use different method to compute counts
@@ -747,7 +830,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                 % Dialog box
                 strQuestion = sprintf('Critical parameters have been changed!\n Do you want to restart the Experiment?');
                 strTitle = 'Parameters changed';
-                if QuestionUserYesNo(strTitle, strQuestion)
+                if ~obj.askQuestions || QuestionUserYesNo(strTitle, strQuestion)
                     obj.restartFlag = true;
                 end
             end
@@ -766,7 +849,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                     tracker = getObjByName(Tracker.NAME);
                     if isempty(tracker); throwBaseObjException(Tracker.Name); end
                     trackablePos = tracker.getTrackable(TrackablePosition.NAME);
-                    if ~trackablePos.isHistoryEmpty ...
+                    if obj.askQuestions && ~trackablePos.isHistoryEmpty ...
                             && QuestionUserYesNo('Restart tracking?', 'Do you want to restart tracking?')
                         trackablePos.resetTrack
                     end
@@ -842,9 +925,28 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             obj.stopFlag = true;
             obj.wrapUp;
             obj.fitDuringRun(true);     % Auto-fit 'end': before the autosave, so the file has it
-            sendEventExpPaused(obj);
-            
-            % Torn off helmholtz if exist
+
+            % Autosave when the run stops -- completed, paused, or halted. The save itself is
+            % SaveLoadCatExp's, on the paused event just below (when shouldAutosave), so the
+            % run has one file. Saying why here lets onEvent print it with the file's path.
+            % currIter >= first: at least one average completed in THIS invocation.
+            % (DAQ_father_class also called obj.save here, which wrote a second file, named
+            % by the end time, next to the one the paused event writes.)
+            if obj.shouldAutosave && obj.currIter >= first
+                if obj.currIter >= obj.averages
+                    obj.autosaveReason = sprintf('run completed, %d averages', obj.currIter);
+                else
+                    obj.autosaveReason = sprintf('run stopped after %d of %d averages', ...
+                        obj.currIter, obj.averages);
+                end
+            end
+            sendEventExpPaused(obj);    % SaveLoadCatExp autosaves on this
+            if ~isempty(obj.autosaveReason)
+                % No success event arrived -- the save did not complete
+                obj.autosaveReason = '';
+                obj.sendWarning('Autosave was requested, but no file was written.')
+            end
+            % Turn off helmholtz if exist
             if ~isempty(h)
                 if strcmp(h.helmControl, h.CONTROL_STATE{2})
                     h.output('off');
@@ -904,6 +1006,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             if isempty(pg); throwBaseObjException(PulseGenerator.Name); end
             axisHandle = pg.plotSequence(varargin{:});
             title(axisHandle, obj.NAME)
+            obj.wrapUp(); % we called obj.prepare(); so we should also turn everything off.
         end
         
         function plotDelayedSequence(obj, varargin)
@@ -1594,6 +1697,8 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                     xAxisParam = obj.mCurrentXAxisParam;
                 end
             else % We are not in alternate plot, but there is something to plot
+%                 obj.signalParam.value = mean(obj.normSig,2);
+%                 obj.signalParam.sterr = mean(obj.normSterr,2);
                 dataParam = obj.signalParam;
                 if isa(obj.signalParam2, 'ExpParameter') && ~isempty(obj.signalParam2.value) % Check if we have a second signal to plot over the first
                     dataParam2Plus = obj.signalParam2;
@@ -1725,11 +1830,17 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
 
                 folder = event.extraInfo.(SaveLoad.EVENT_FOLDER);
                 filename = event.extraInfo.(SaveLoad.EVENT_FILENAME);
+                obj.lastSavedFile = PathHelper.joinToFullPath(folder, filename);
                 obj.savePlot(folder, filename);
                 if strcmp(obj.NAME, obj.current)    % SaveLoad saves the current experiment
                     obj.savedFile = PathHelper.joinToFullPath(folder, filename);
                     obj.savedVersion = obj.dataVersion;
                     obj.sendEvent(struct(obj.EVENT_SAVE_STATE, true));
+                end
+                if ~isempty(obj.autosaveReason)
+                    fprintf('[%s] Autosaved (%s)\n       %s\n', ...
+                        obj.NAME, obj.autosaveReason, PathHelper.joinToFullPath(folder, filename));
+                    obj.autosaveReason = '';
                 end
                 return
             end
@@ -1849,6 +1960,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             if spcm.hasPhotodiode; spcm.stopExperimentCount; end
             if isa(spcm, 'SpcmTimeTaggerControlledNiDaqEnabled'); spcm.stopExperimentCount; end
             if isa(spcm, 'SpcmTimeTaggerControlledArduinoDaqEnabled'); spcm.stopExperimentCount; end
+
         end
         
         function name = getFgName(FG)
@@ -1885,7 +1997,7 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             n = obj.repeats;
         end
 
-        function [signal, sterr] = processData(obj, rawData)
+        function [signal, sterr, normSig, normSterr] = processData(obj, rawData)
             kc = 1e3;     % kilocounts
             musec = 1e-6;   % microseconds
             
@@ -1929,10 +2041,9 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             s = (reshape(rawData, m, n))';
             
             timeNormalization = [obj.detectionDuration obj.referenceDetectionDuration]*musec;
-%             if isprop(obj, 'weakDetectionDuration') timeNormalization = [obj.weakDetectionDuration(obj.param_idx) obj.detectionDuration obj.referenceDetectionDuration]*musec; end;
-            if isprop(obj, 'weakDetectionDuration') timeNormalization = [obj.tauProbe obj.detectionDuration obj.referenceDetectionDuration]*musec; end;
-
-            if isprop(obj, 'changeDetectionDuration') if obj.changeDetectionDuration timeNormalization = [obj.tau(obj.param_idx) obj.referenceDetectionDuration]*musec; end; end;
+%             if isprop(obj, 'weakDetectionDuration'), timeNormalization = [obj.weakDetectionDuration(obj.param_idx) obj.detectionDuration obj.referenceDetectionDuration]*musec; end
+            if isprop(obj, 'weakDetectionDuration'), timeNormalization = [obj.tauProbe obj.detectionDuration obj.referenceDetectionDuration]*musec; end
+            if isprop(obj, 'changeDetectionDuration') && obj.changeDetectionDuration, timeNormalization = [obj.tau(obj.param_idx) obj.referenceDetectionDuration]*musec; end
 
             if length(timeNormalization) ~= m &&  length(timeNormalization) > 1
                 if length(timeNormalization) == m/2
@@ -1948,9 +2059,49 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                 s = obj.checkGlitchInRawData(rawData, s);
             end
 
+%             start = BooleanHelper.ifTrueElse(size(s,1) > 10, 2, 1);     % removing the first repeat because the first detection is not after init sequence. Yachel 08.05.22
+% %             if spcm.hasPhotodiode
+%                 % normalization of the signal before avarage, to reduce low frequency noise. Yachel 03/25
+%                 refSignal = s(:, 1:2:end) ./ s(:, 2:2:end);
+%                 ref = mean(s(start:end, 2:2:end), "omitnan");
+%                 s(:, 1:2:end) = ref .* refSignal;
+%                 s(:, 2:2:end) = ref +  refSignal * 0;
+% %             end
+% 
+%             signal = mean(s(start:end, :), "omitnan");                  % "omitnan" to ignore bad repeat and not throw all this point. added by yachel 23.07.23
+%             sterr = ste(s(start:end, :));
+%             normSig = mean(s(start:end, 1)./s(start:end, 2), "omitnan");
+%             normSterr = ste(s(start:end, 1)./s(start:end, 2));
+
+
+
+            % lion - fix for inf or NaN in the SPCM readout 25/08/2026
             start = BooleanHelper.ifTrueElse(size(s,1) > 10, 2, 1);     % removing the first repeat because the first detection is not after init sequence. Yachel 08.05.22
+
+            % Guard against empty detection windows. A reference gate with
+            % zero counts makes the ratio Inf, and "omitnan" does NOT filter
+            % Inf -- a single bad repeat would poison the whole average.
+            % Map zero-count and non-finite entries to NaN so omitnan can
+            % actually drop them.
+%             sRef = s(:, 2:2:end);
+%             sRef(sRef <= 0 | ~isfinite(sRef)) = NaN;
+% 
+%             % normalization of the signal before avarage, to reduce low frequency noise. Yachel 03/25
+%             refSignal = s(:, 1:2:end) ./ sRef;
+%             refSignal(~isfinite(refSignal)) = NaN;
+% 
+%             ref = mean(sRef(start:end, :), "omitnan");
+%             ref(~isfinite(ref)) = 1;        % no counts at all: keep sizes valid
+% 
+%             s(:, 1:2:end) = ref .* refSignal;
+%             s(:, 2:2:end) = ref + refSignal * 0;
+
             if spcm.hasPhotodiode
                 % normalization of the signal before avarage, to reduce low frequency noise. Yachel 03/25
+                % Kept for the photodiode (setup 7): each repeat's signal is divided by its own
+                % reference before averaging, so laser-power drift between repeats cancels.
+                % DAQ_father_class dropped this for photon counters and reports normSig instead;
+                % for the photodiode normSig below then equals the per-repeat ratio as well.
                 refSignal = s(:, 1:2:end) ./ s(:, 2:2:end);
                 ref = mean(s(start:end, 2:2:end), "omitnan");
                 s(:, 1:2:end) = ref .* refSignal;
@@ -1960,14 +2111,39 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             signal = mean(s(start:end, :), "omitnan");                  % "omitnan" to ignore bad repeat and not throw all this point. added by yachel 23.07.23
             sterr = ste(s(start:end, :));
 
+            ratio = s(start:end, 1) ./ s(start:end, 2);
+            ratio(~isfinite(ratio)) = NaN;
+            nValid = sum(~isnan(ratio));
+            if nValid == 0
+                normSig   = NaN;            % nothing usable at this point
+                normSterr = NaN;
+            else
+                normSig   = mean(ratio, "omitnan");
+                normSterr = ste(ratio);
+            end
+            if ~isfinite(normSig);   normSig   = NaN; end
+            if ~isfinite(normSterr); normSterr = NaN; end
+            
             if ~spcm.hasPhotodiode
-                signal = signal./timeNormalization/kc;      %kcounts per second
-                sterr = sterr./timeNormalization/kc;        % convert to kcps
+                % added by Ittai for weak measurement without normalization
+                if isprop(obj, 'weakDetectionDuration')
+                    signal = signal./timeNormalization/kc;
+                    sterr = sterr./timeNormalization/kc;
+%                     normSig = normSig./timeNormalization/kc;
+%                     normSterr = normSterr./timeNormalization/kc;
+                else
+                    signal = signal./timeNormalization/kc;      %kcounts per second
+                    sterr = sterr./timeNormalization/kc;        % convert to kcps
+%                     normSig = normSig./timeNormalization/kc;
+%                     normSterr = normSterr./timeNormalization/kc;
+                end
             else
                 if spcm.detectionWithGI
                     timeNormalization = timeNormalization / musec;
                     signal = signal./timeNormalization./spcm.GIgain; %kcounts per second
                     sterr = sterr./timeNormalization./spcm.GIgain; % convert to kcps
+%                     normSig = normSig./timeNormalization./spcm.GIgain;
+%                     normSterr = normSterr./timeNormalization./spcm.GIgain;
                 end
             end
 
@@ -1975,6 +2151,8 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                 d =  obj.detectionPeriodsPerRepeat;
                 signal = reshape(signal, d, m/d);
                 sterr = reshape(sterr, d, m/d);
+                normSig = reshape(normSig, d, m/d);
+                normSterr = reshape(normSterr, d, m/d);
             end
         end
 
@@ -2168,6 +2346,10 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             
             obj.signal = zeros(obj.detectionPeriodsPerRepeat * obj.runsPerPerform, obj.getTotalNumberOfParams, obj.averages);
             obj.sterr = zeros(obj.detectionPeriodsPerRepeat * obj.runsPerPerform, obj.getTotalNumberOfParams, obj.averages);
+            if isprop(obj, 'normSig')
+                obj.normSig = squeeze(zeros(obj.detectionPeriodsPerRepeat * obj.runsPerPerform / 2, obj.getTotalNumberOfParams, obj.averages));
+                obj.normSterr = squeeze(zeros(obj.detectionPeriodsPerRepeat * obj.runsPerPerform / 2, obj.getTotalNumberOfParams, obj.averages));
+            end
             
             obj.signalParam.value = [];
             obj.signalParam2.value = [];
@@ -2188,12 +2370,18 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             if ~isempty(obj.gAxes); ExpPlotStyle.releaseLimits(obj.gAxes); end   % new data, new limits
             obj.plotResults;     % Update the plot
             
-            %clear the timetagger measurement if it exists - added by rotem 18.4.21
+            % clear the timetagger measurement if it exists - added by rotem 18.4.21
             spcm = getObjByName(Spcm.NAME);
             if isa(spcm, 'SpcmTimeTaggerControlledNiDaqEnabled')
                spcm.clearExperimentRead();
-            elseif isa(spcm, 'SpcmTimeTaggerControlledArduinoDaqEnabled')
-               spcm.clearExperimentRead();
+            elseif isa(spcm, 'SpcmTimeTaggerControlledArduinoDaqEnabled') %currently available only with the timetagger
+                spcm.clearExperimentRead();
+            end
+
+            % clear all sequences from the experiment object and AWG instrument
+            if obj.clearAWG
+                % obj.sequencesList = {};
+                % need to write function to clear the AWG
             end
             
             % Inform user
@@ -2233,29 +2421,67 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             end
 
             % Disconnect FrequencyGenerator
-            if ~isempty(obj.freqGenName)
-                if iscell(obj.freqGenName)
-                    for i = 1:length(obj.freqGenName)
-                        fg = getObjByName(obj.freqGenName{i});
-                        if ~fg.keepOn
-                            fg.output = false(1,fg.numChannels);
-                        end
-                        fg.disconnect;
-                        if isa(fg, 'FrequencyGeneratorSGT100A')
-                            fg.disconnectIQ(fg);
-                        end
-                    end
-                else
-                    fg = getObjByName(obj.freqGenName);
-                    if ~fg.keepOn
-                        fg.output = false;
-                    end
-                    fg.disconnect;
-                    if isa(fg, 'FrequencyGeneratorSGT100A')
-                        fg.disconnectIQ(fg);
+            % let's make sure all of the MWChannels are listed as their channel number
+            % if obj.useAWG
+            %         % disconnect AWG
+            %     end
+            obj.setFGparams('disconnect', {'output', 0})
+            if ~isempty(obj.baseband)
+                obj.frequency = obj.frequencyInternal;
+            end
+            if obj.useAWG && obj.clearAWG
+                obj.sequencesList = [];
+                sg = getObjByName(SignalGenerator.NAME);
+                fgIdx = sg.findOrderedFGindex(sg.FGchannelMap(obj.MWChannel));
+                for i = fgIdx
+                    fg = sg.FGchannels{i};
+                    for j = 1:length(fg.linkedAWG)
+                        awg = sg.AWGchannels{sg.AWGchannelMap({fg.linkedAWG{j}})}.device;
+                        awg.disconnectIQ(awg);
+                        awg.waveforms = [];
                     end
                 end
             end
+            % sg = getObjByName(SignalGenerator.NAME);
+            % % convertFunction = @(x) ischar(x) * sg.channelMap(x) + isnumeric(x) * x;
+            % fgChannels = cellfun(@(c) sg.FGchannelMap(c), obj.MWChannel);
+            % idx = sg.findOrderedFGindex(fgChannels);
+            % for i = idx
+            %     fg = getObjByName(sg.FGchannels{i}.device.name);
+            %     if ~fg.keepOn
+            %         % fg.output = 0 % there's an issue here because we can't pass the device channel.
+            %         % fg.setvalue('enableOutput', '0', obj.FGchannels{i}.deviceChannel); % workaround
+            %     end
+            %     if obj.useAWG
+            %         % disconnect AWG
+            %     end
+            %     fg.disconnect;
+            % end
+
+
+            % if ~isempty(obj.freqGenName)
+            %     if iscell(obj.freqGenName)
+            %         for i = 1:length(obj.freqGenName)
+            %             fg = getObjByName(obj.freqGenName{i});
+            %             if ~fg.keepOn
+            %                 fg.output = false(1,fg.numChannels);
+            %             end
+            %             fg.disconnect;
+            %             if isa(fg, 'FrequencyGeneratorSGT100A')
+            %                 fg.disconnectIQ(fg);
+            %             end
+            %         end
+            %     else
+            %         fg = getObjByName(obj.freqGenName);
+            %         if ~fg.keepOn
+            %             fg.output = false;
+            %         end
+            %         fg.disconnect;
+            %         if isa(fg, 'FrequencyGeneratorSGT100A')
+            %             fg.disconnectIQ(fg);
+            %         end
+            %     end
+            % end
         end
         
         function prepareInternal(obj, S)
@@ -2285,76 +2511,99 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             pulseRepeats = obj.pulseRepeatsPerRun();    % obj.repeats unless a subclass walks
             pg.repeats = pulseRepeats;
             pg.fixDelays = obj.fixDelays;
-
-            % change pulses to trigger if neccesary
-            fgCell = FrequencyGenerator.getFG();
-            fg_names = cellfun(@(c) c.name, fgCell, 'UniformOutput', false);
-            if exist('fg_names','var') % added by lion - this gives an error if fg_names doesnt exists
-                if any(contains(fg_names, 'SGT'))
-                    if obj.IQ.useIQ == 1
-                        % S.changePulseToTrigger('SGT', 'TRIGGER', 5*1e-3, true);
-                        pg.changeSequence('','','',{'channel', 'SGT', 'channel_2','TRIGGER', 'trigger_duration', 5*1e-3, 'add_trigger', true});
-                        obj.LoadAWG();
-                    else
-                        % S.changePulseToTrigger('SGT', 'TRIGGER', 5*1e-3, false);
-                        pg.changeSequence('','','',{'channel', 'SGT', 'channel_2','TRIGGER', 'trigger_duration', 5*1e-3, 'add_trigger', false});
-                    end
-                end
-            end
             
-            % Set Frequency Generator
-            if ~isempty(obj.freqGenName)
-                numChannels = 0;
-                if iscell(obj.freqGenName)
-                    % There are multiple FG, and they might have multiple
-                    % channels. For each FG, check the number of channels,
-                    % and set them.
-                    for i = 1:length(obj.freqGenName)
-                        fg = getObjByName(obj.freqGenName{i});
-                        if isempty(fg); throwBaseObjException(obj.freqGenName{i}); end
-                        fg.connect;
-                        numChannels = numChannels + fg.numChannels;
-                        if fg.numChannels > 1
-                            fg.output = obj.WindFreakChannels;
-                        else
-                            fg.output = true(1, fg.numChannels);
-                        end
-                        try
-                            if obj.IQ.useIQ
-                                fg.IQ.output = true;
-                                fg.LoadAWGInternal(fg);
-                            end
-                        catch err
-                            warning('No internal IQ')
-                        end
-                    end
+            % Set Signal Generator
+            sg = getObjByName(SignalGenerator.NAME);
+
+            % make sure that the data set in the experiment is in a cell
+            % validate the frequency generator channel list
+            if ~iscell(obj.MWChannel)
+                obj.MWChannel = {obj.MWChannel};
+            end
+            for i = 1:length(obj.MWChannel)
+                if ischar(obj.MWChannel{i})
+                    tf = any(cellfun(@(s) strcmp(s.pgChannelName, obj.MWChannel{i}), sg.FGchannels));
                 else
-                    fg = getObjByName(obj.freqGenName);
-                    if isempty(fg); throwBaseObjException(obj.freqGenName); end
-                    fg.connect;
-                    numChannels = numChannels + fg.numChannels;
-                    %obj.nChannels=numChannels;%%edited by Yarde and Matityahu 1/2026 (didnt exist originally)
-                    if (~contains(fg.name, 'TektronixAWG')+(~contains(fg.name, 'synthhd-2-SN-NA'))==2) %edited by Yarde and Matityahu 1/2026 ---originally--if ~contains(fg.name, 'TektronixAWG')
-                        fg.output = true(1, fg.numChannels);
-                        try
-                            if obj.IQ.useIQ
-                                fg.IQ.output = true;
-                                fg.LoadAWGInternal(fg);
-                            end
-                        catch
-                            warning('No internal IQ')
-                        end
-                    end
+                    tf = any(cellfun(@(s) s.pgChannelNumber == obj.MWChannel{i}, sg.FGchannels));
                 end
-                
-                if length(obj.amplitude) <= numChannels
-                    obj.setMultipleFGAmplitudes(obj.amplitude);
-                end
-                
-                if length(obj.frequency) <= numChannels
-                    obj.setMultipleFGFrequencies(obj.frequency);
+                if tf == 0
+                    error('No frequency generator found for');
                 end
             end
+            obj.validateCellInput('frequency', 'amplitude', 'phase');
+
+            % Load AWG if needed. 
+            % We first set the FG because if we're using AWG we might change
+            % the FG parameters, but if we don't need AWG, we don't need to do anything more.
+            if obj.useAWG && ~obj.isRunning % If we're already running we don't need to inizialize the AWG again
+                tf = zeros(size(obj.MWChannel));
+                for i = 1:length(obj.MWChannel) % we need to iterate only through the FGs used in the specific experiment
+                    idx = find(cellfun(@(c) strcmp(c.pgChannelName, obj.MWChannel{i}) , sg.FGchannels));
+                    fg = sg.FGchannels{idx};
+                    tf(i) = ~isempty(fg.linkedAWG);
+                end
+                if ~any(tf)
+                    error('no AWG found for FG')
+                end
+                if isempty(obj.sequencesList) % if it's not empty that means that the flag clearAWG is set to false
+                    obj.loadAWG(S, pg);
+                end
+            end
+
+            % set the frequency generators' parameters
+            obj.setFGparams('connect', 'amplitude', 'frequency', 'phase', {'output', 1})
+
+            % if ~isempty(obj.freqGenName)
+            %     numChannels = 0;
+            %     if iscell(obj.freqGenName)
+            %         % There are multiple FG, and they might have multiple
+            %         % channels. For each FG, check the number of channels,
+            %         % and set them.
+            %         for i = 1:length(obj.freqGenName)
+            %             fg = getObjByName(obj.freqGenName{i});
+            %             if isempty(fg); throwBaseObjException(obj.freqGenName{i}); end
+            %             fg.connect;
+            %             numChannels = numChannels + fg.numChannels;
+            %             if fg.numChannels > 1
+            %                 fg.output = obj.WindFreakChannels;
+            %             else
+            %                 fg.output = true(1, fg.numChannels);
+            %             end
+            %             try
+            %                 if obj.IQ.useIQ
+            %                     fg.IQ.output = true;
+            %                     fg.LoadAWGInternal(fg);
+            %                 end
+            %             catch err
+            %                 warning('No internal IQ')
+            %             end
+            %         end
+            %     else
+            %         fg = getObjByName(obj.freqGenName);
+            %         if isempty(fg); throwBaseObjException(obj.freqGenName); end
+            %         fg.connect;
+            %         numChannels = numChannels + fg.numChannels;
+            %         if ~contains(fg.name, 'TektronixAWG')
+            %             fg.output = true(1, fg.numChannels);
+            %             try
+            %                 if obj.IQ.useIQ
+            %                     fg.IQ.output = true;
+            %                     fg.LoadAWGInternal(fg);
+            %                 end
+            %             catch
+            %                 warning('No internal IQ')
+            %             end
+            %         end
+            %     end
+            % 
+            %     if length(obj.amplitude) <= numChannels
+            %         obj.setMultipleFGAmplitudes(obj.amplitude);
+            %     end
+            % 
+            %     if length(obj.frequency) <= numChannels
+            %         obj.setMultipleFGFrequencies(obj.frequency);
+            %     end
+            % end
             
             % Initialize SPCM
             spcm = getObjByName(Spcm.NAME);
@@ -2373,6 +2622,8 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             end
 
             
+            % Setup 7's photodiode sets its input configuration itself (dual input: PhotoDiodeDigitizerNiDaqControlled.inputConfiguration).
+            % The older differential-input block (spcm.hasDiffInput / hasLaserRef) was for that same detector only.
             % if spcm.hasDualInput()
             %     switch obj.inputConfiguration
             %         case 'norm'
@@ -2387,147 +2638,483 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             %             obj.sendError('"inputConfiguration" property can get just "norm", "diff", "ref", or "auto" values')
             %     end
             % end
+            obj.prepareExperimentCounter(spcm, pg);
+            if isempty(obj.averagesTimeStamp)
+                obj.averagesTimeStamp = zeros(obj.averages, 6);
+            end
+        end
+
+        function prepareExperimentCounter(obj, spcm, pg)
+            % Create (and start) the SPCM counting task for this sequence.
+            % Also used to rebuild it in the middle of a run: any NI-DAQ
+            % error resets the whole card (NiDaq.checkError), which kills
+            % the task, so a retry must start from a fresh one.
+            pulseRepeats = obj.pulseRepeatsPerRun();    % obj.repeats unless a subclass walks (ExperimentAWGWalk)
             spcm.setSPCMEnable(true);
             numScans = obj.detectionPeriodsPerRepeat*pulseRepeats;
             
             if isa(spcm, 'SpcmTimeTaggerControlledNiDaqEnabled')   %just checking. added by rotem 29.1.21
                  numScans = obj.detectionPeriodsPerRepeat*obj.repeats*obj.getTotalNumberOfParams*obj.runsPerPerform; %obj.runsPerPerform added by yachel 29.6.21
-            elseif isa(spcm, 'SpcmTimeTaggerControlledArduinoDaqEnabled')   %just checking. added by rotem 29.1.21
-                 numScans = obj.detectionPeriodsPerRepeat*obj.repeats*obj.getTotalNumberOfParams*obj.runsPerPerform; %obj.runsPerPerform added by yachel 29.6.21
+            elseif isa(spcm, 'SpcmTimeTaggerControlledArduinoDaqEnabled')
+                numScans = obj.detectionPeriodsPerRepeat*obj.repeats*obj.getTotalNumberOfParams*obj.runsPerPerform; %obj.runsPerPerform added by yachel 29.6.21
             end
-            
+
             seqTime = pg.sequenceDuration() * 1e-6; % Multiplication in 1e-6 is for converting usecs to secs.
             timeout = 2 * seqTime * pulseRepeats;  % some multiple of the actual duration
             spcm.prepareExperimentCount(numScans, timeout, obj.getTotalNumberOfParams*obj.runsPerPerform); % obj.getTotalNumberOfParams added by rotem 18.4.21 %obj.runsPerPerform added by yachel 29.6.21
-            if isempty(obj.averagesTimeStamp)
-                obj.averagesTimeStamp = zeros(obj.averages, 6);
-            end
         end
-        
-        function setMultipleFGAmplitudes(obj, amplitudes)
-            % There are multiple FGs, and each has a different number of
-            % channels. Sets the FGs' channels amplitude according to their
-            % order.
-            if iscell(obj.freqGenName) % Multiple FGs
-                J = 1;
-                for i = 1:length(obj.freqGenName)
-                    fg = getObjByName(obj.freqGenName{i});
-                    if isempty(fg); throwBaseObjException(obj.freqGenName{i}); end
-                    endJ = min(J + fg.numChannels - 1, length(amplitudes));
-                    fg.amplitude = amplitudes(J:endJ);
-                    J = J + fg.numChannels;
+
+        function validateCellInput(obj, varargin)
+            for i=1:length(varargin)
+                try
+                    tf = exist('obj.(varargin{i})', 'var'); % not good
+                catch
+                    error('parameter %s doesn''t exist')
                 end
-            else % Single FG
-                fg = getObjByName(obj.freqGenName);
-                if isempty(fg); throwBaseObjException(obj.freqGenName); end
-                fg.amplitude = amplitudes;
+
+                if isempty(obj.(varargin{i}))
+                    continue % we don't always need to define all the parameters, namely phase.
+                end
+                if ~iscell(obj.(varargin{i}))
+                    obj.(varargin{i}) = {obj.(varargin{i})};
+                end
+
+                if (length(obj.(varargin{i})) > 1) && any(size(obj.(varargin{i})) ~= size(obj.MWChannel))
+
+                    error('%s  must be set as a cell array, each cell consisting the %s for a signal generator', varargin{i}, varargin{i});
+                end
+
+                if (length(obj.(varargin{i})) == 1) && any(size(obj.(varargin{i})) ~= size(obj.MWChannel))
+                    obj.(varargin{i}) = repmat(obj.(varargin{i}), size(obj.MWChannel)); % so we can initialize all signal generators to the same value.
+                end
+
             end
         end
-        
-        function setMultipleFGFrequencies(obj, frequencies)
-            % There are multiple FGs, and each has a different number of
-            % channels. Sets the FGs' channels frequencies according to
-            % their order.
-            if iscell(obj.freqGenName) % Multiple FGs
-                J = 1;
-                for i = 1:length(obj.freqGenName)
-                    fg = getObjByName(obj.freqGenName{i});
-                    if ~fg.keepOn || isa(fg, 'FrequencyGeneratorSGT100A')
-                        if isempty(fg); throwBaseObjException(obj.freqGenName{i}); end
-                        endJ = min(J + fg.numChannels - 1, length(frequencies));
-                        fg.frequency = frequencies(J:endJ);
+
+        function setFGparams(obj, varargin)
+            sg = getObjByName(SignalGenerator.NAME);
+            pgChannels = sg.FGchannelMap(obj.MWChannel);
+
+            connect = find(strcmp(varargin, 'connect'));
+            try varargin(connect) = []; end % in 'try' so we don't get an error if the string 'connect' wasn't found.
+            disconnect = find(strcmp(varargin, 'disconnect'));
+            try varargin(disconnect) = []; end % in 'try' so we don't get an error if the string 'disconnect' wasn't found.
+            
+            for i = 1:length(pgChannels)
+                newVal = zeros(1,2);
+                newVal(2) = pgChannels(i);
+                idx = sg.findOrderedFGindex(pgChannels(i));
+                fg = sg.FGchannels{idx};
+
+                % if connect
+                %     fg.device.connect;
+                % end
+
+                for j = 1:length(varargin)
+                    if iscellstr(varargin(j)) % we only have a parameter name
+                        paramName = varargin{j};
+                    else % we have both a parameter name and its value
+                        paramName = varargin{j}{1};
+                        if ( length(varargin{j})-1 ) == length(pgChannels) % the first cell is the paramName, so we need to subtract 1
+                        paramValue = varargin{j}{i+1};
+                        else % we assume there's only one value
+                            paramValue = varargin{j}{2};
+                        end
                     end
-                    J = J + fg.numChannels;
+
+                    switch paramName
+                        case 'frequency'
+                            currFreq = obj.frequency{i};
+                            if iscell(currFreq)
+                                currFreq = cell2mat(currFreq);
+                            end
+                            if length(currFreq) > 1
+                                currFreq = (max(currFreq) + min(currFreq)) / 2;
+                            end
+                            newVal(1) = currFreq;
+                            if ~isempty(obj.baseband)
+                                newVal(1) = obj.baseband;
+                            end
+                        case 'amplitude'
+                            currAmplitude = obj.amplitude{i};
+                            if iscell(currAmplitude)
+                                currAmplitude = cell2mat(currAmplitude);
+                            end
+                            if length(currAmplitude) > 1
+                                currAmplitude = max(currAmplitude);
+                            end
+                            newVal(1) = currAmplitude;
+                        case 'output'
+                            % currState = fg.queryValue(varargin{j}, sg.FGchannels{fgChannel}.pgChannelNumber);
+                            % newOutput = ~currState;
+                            newOutput = paramValue;
+                            newVal(1) = newOutput;
+                        case 'phase'
+                            if isempty(obj.phase) || length(obj.phase{i}) > 1
+                                continue;
+                            end
+                            if ~iscell(obj.phase{i})
+                                newVal(1) = obj.phase{i};
+                            else
+                                if all(obj.phase{i}{1} == obj.phase{i}{1}(1))
+                                    newVal(1) = obj.phase{i}{1}(1);
+                                else
+                                    newVal(1) = 0;
+                                end
+                            end
+                    end
+
+                    fg.device.(paramName) = newVal;
                 end
-            else % Signle FG
-                fg = getObjByName(obj.freqGenName);
-                if ~fg.keepOn || isa(fg, 'FrequencyGeneratorSGT100A')
-                    if isempty(fg); throwBaseObjException(obj.freqGenName); end
-                    fg.frequency = frequencies;
-                end
+                % if disconnect
+                %     fg.device.disconnect;
+                % end
             end
         end
+        
+        % function setMultipleFGAmplitudes(obj, amplitudes)
+        %     % There are multiple FGs, and each has a different number of
+        %     % channels. Sets the FGs' channels amplitude according to their
+        %     % order.
+        %     if iscell(obj.freqGenName) % Multiple FGs
+        %         J = 1;
+        %         for i = 1:length(obj.freqGenName)
+        %             fg = getObjByName(obj.freqGenName{i});
+        %             if isempty(fg); throwBaseObjException(obj.freqGenName{i}); end
+        %             endJ = min(J + fg.numChannels - 1, length(amplitudes));
+        %             fg.amplitude = amplitudes(J:endJ);
+        %             J = J + fg.numChannels;
+        %         end
+        %     else % Single FG
+        %         fg = getObjByName(obj.freqGenName);
+        %         if isempty(fg); throwBaseObjException(obj.freqGenName); end
+        %         fg.amplitude = amplitudes;
+        %     end
+        % end
+        % 
+        % function setMultipleFGFrequencies(obj, frequencies)
+        %     % There are multiple FGs, and each has a different number of
+        %     % channels. Sets the FGs' channels frequencies according to
+        %     % their order.
+        %     if iscell(obj.freqGenName) % Multiple FGs
+        %         J = 1;
+        %         for i = 1:length(obj.freqGenName)
+        %             fg = getObjByName(obj.freqGenName{i});
+        %             if ~fg.keepOn || isa(fg, 'FrequencyGeneratorSGT100A')
+        %                 if isempty(fg); throwBaseObjException(obj.freqGenName{i}); end
+        %                 endJ = min(J + fg.numChannels - 1, length(frequencies));
+        %                 fg.frequency = frequencies(J:endJ);
+        %             end
+        %             J = J + fg.numChannels;
+        %         end
+        %     else % Signle FG
+        %         fg = getObjByName(obj.freqGenName);
+        %         if ~fg.keepOn || isa(fg, 'FrequencyGeneratorSGT100A')
+        %             if isempty(fg); throwBaseObjException(obj.freqGenName); end
+        %             fg.frequency = frequencies;
+        %         end
+        %     end
+        % end
 
-        function IQinfo = generate_IQ(obj, I_vec, Q_vec, varargin) % varargin = [clock, startPlayback, KeepLocalFile, path, filename, comment, copyright, no_scaling]
+        function waveform = generateWaveform(exp, sequence, fg, idx) %signalGen, FGidx) % (obj, I_vec, Q_vec, varargin) % varargin = [clock, startPlayback, KeepLocalFile, path, filename, comment, copyright, no_scaling]
+            % we first need to get some constants
+            % fg = signalGen.device;
+            % fg = signalGen.FGchannels{FGidx}.device;
+            % if ischar(signalGen.FGchannels{FGidx}.linkedAWG)
+            %     AWGidx = find(cellfun(@(s) strcmp(s.pgChannelName, signalGen.FGchannels{FGidx}.linkedAWG), signalGen.AWGchannels));
+            % else
+            %     AWGidx = find(cellfun(@(s) s.pgChannelNumber == signalGen.FGchannels{FGidx}.linkedAWG, signalGen.AWGchannels));
+            % end
+            % pgChannelName = signalGen.FGchannels{FGidx}.pgChannelName;
+            % awg = signalGen.AWGchannels{AWGidx}.device;
+            % [pulses, ~, pulseTimes] = getPulsesByChannel(sequence, signalGen.pgChannelName);
+            % [pulses, ~, pulseTimes] = getPulsesByChannel(sequence, signalGen.FGchannels{FGidx}.pgChannelName);
+            % [pulses, ~, pulseTimes] = getPulsesByChannel(sequence, fg.pgChannelName);
+            [pulses, ~, pulseTimes] = getPulsesByChannel(sequence, fg);
+            signalGen_duration = sum([pulses.duration]);
+            % signalGen_duration = sum(sequence.pulses.duration(sequence.pulses.getOnChannels == signalGen.channelName))+exp.permutable_parameter*number_of_pulses; % won't work but that's the gist. It'll be resolved in debugging
+            % waveformLength = (signalGen_duration + exp.laserInitializationDuration); % we're using laserInitializationDuration but any other experiment constant time can be used. This is only to make sure that the waveform is long enough for the instrument
+            % waveformLength = min(waveformLengh, signalGen.awg.MIN_WAVEFORM_LENGTH);
+            % signal = ones(1, waveformLength/dt);
+            % dt = 1/(awg.sampleRate*1e-6);
+            % t = [0:dt:waveformLength];
+            % waveform = zeros(size(t));
 
-            % find the SGT100 from the list of available FGs
-            fgCell = FrequencyGenerator.getFG();
-            fg_names = cellfun(@(c) c.name, fgCell, 'UniformOutput', false);
-            % sgt_idx = find(contains(fg_names, 'SGT'));
-            % sgt100 = fgCell{sgt_idx};
-            sgt100 = fgCell{contains(fg_names, 'SGT')};
+            % inizialize our variables and make sure they're the right size
+            % idx = find(cellfun(@(c) strcmp(fg.pgChannelName, c), exp.MWChannel));
 
-            fg = getObjByName(obj.freqGenName);
+            [pulses, ~, pulseTimes] = getPulsesByChannel(sequence, fg);
+            
+            % if exists(exp.startReadPairs)
+            %     frequency = repmat(exp.frequency{idx}, size(cell2mat(exp.startReadPairs))./size(exp.frequency{idx}));
+            %     deleteCells = find(cell2mat(exp.startReadPairs) == 0);
+            %     frequency(deleteCells) = [];
+            % end
 
-            % set defaults for non mandatory fields (and clockrate)
-            defult = {'clock', 300e6, 'duration', 0.1e-6, 'StartPlayback', 0, 'KeepLocalFile', 0, 'path', '/hdd/', 'filename','untitled.wv', 'comment', '', 'copyright', '', 'no_scaling', 0};
-            % populate parameters with user input (if there's no user input use defaults)
-            IQinfo = varargin2param(defult, varargin);
-
-            if isempty(IQinfo.filename)  % temp patch
-                IQinfo.filename = 'untitled.wv';
+            
+            frequency = repmat(exp.frequency{idx}, size(pulses)./size(exp.frequency{idx})); %{exp.frequency{1}.*ones(size(pulses))};
+            if ~iscell(frequency)
+                frequency = num2cell(frequency);
             end
 
-            IQinfo.duration = IQinfo.duration*1e-6; %convert to us
-
-            if length(I_vec) == 1
-                I_vec = I_vec*ones(1,(1+IQinfo.clock.*IQinfo.duration));
-            end
-            if length(Q_vec) == 1
-                Q_vec = Q_vec*ones(1, (1+IQinfo.clock.*IQinfo.duration));
+            amplitude = repmat(exp.amplitude{idx}, size(pulses)./size(exp.amplitude{idx}));
+            if ~iscell(amplitude)
+                amplitude = num2cell(amplitude);
             end
 
-            IQinfo.I_data = I_vec;
-            IQinfo.Q_data = Q_vec;
-
-            [Status] = rs_generate_wave( sgt100.visa, IQinfo, IQinfo.StartPlayback, IQinfo.KeepLocalFile )
-        end
-
-        function LoadAWG(obj)
-
-            fgCell = FrequencyGenerator.getFG();
-            fg_names = cellfun(@(c) c.name, fgCell, 'UniformOutput', false);
-            fg = fgCell{contains(fg_names, 'SGT')};
-            fg.IQ.segment_names = []; % temporarly here, needs to be moved to experiment wrapup (not necessarily the function, but the operation)
-%             fg.IQ.repeats = []; % temporarly here, needs to be moved to experiment wrapup (not necessarily the function, but the operation)
-            if size(obj.IQ.wfRepeats) == 1
-                fg.IQ.repeats = obj.IQ.wfRepeats*ones(1,size(obj.IQ.IQ_arrays, 3));
+            if ~isempty(exp.phase)
+                phase = repmat(exp.phase{idx}, size(pulses)./size(exp.phase{idx}));
+                if ~iscell(phase)
+                    phase = num2cell(phase);
+                end
             else
-                fg.IQ.repeats = obj.IQ.wfRepeats;
+                phase = cell(size(pulses));
+            end
+
+            if ~isempty(exp.envelope)
+                envelope = repmat(exp.envelope{idx}, size(pulses)./size(exp.envelope{idx}));
+            else % there's no exp.envelope so we'll create envelope using the amplitude parameter
+                linear_amplitudes = cellfun(@(x) 10.^(x ./ 20), amplitude, 'UniformOutput', false);
+                max_amplitude = max(unique(cell2mat(linear_amplitudes)));
+                envelope = cellfun(@(x) string(abs(x / max_amplitude)), linear_amplitudes, 'UniformOutput', false);
+                % envelope = cellfun(@(x) convertStringsToChars(x), envelope, 'UniformOutput', false);                
             end
             
+            baseband = ( max(cell2mat(frequency)) + min(cell2mat(frequency)) ) / 2;
+            % awg.baseband = baseband;
 
-            opt_params = [fieldnames(obj.IQ), struct2cell(obj.IQ)];
-            opt_params = opt_params(2:end,:)';
-            opt_params = opt_params(:);
-            for i = 1:size(obj.IQ.IQ_arrays, 3)
-                if length(obj.IQ.duration) > 1
-                    idx = cellfun(@(c) contains(char(c), 'duration') , opt_params, 'UniformOutput', true);
-                    opt_params{find(idx)+1} = obj.IQ.duration(i);
+            %%% for testing %%%
+            dt = 1/(10*baseband);
+            waveformLength = pulses(end).duration + (pulseTimes(end)-pulseTimes(1));
+            pulseTimes = pulseTimes - pulseTimes(1); % all pulses relevant to the first pulse.
+            t1 = [0:dt:waveformLength];
+            waveform = zeros(size(t1));
+
+
+            for i = 1:length(pulses)
+                freq = frequency{i};
+                if ~exist('phase', 'var')
+                    phase = {0};
                 end
-                if length(obj.IQ.switchWF) > 1
-                    idx = cellfun(@(c) contains(char(c), 'switchWF') , opt_params, 'UniformOutput', true);
-                    opt_params{find(idx)+1} = obj.IQ.switchWF(i);
+                if any(size(phase{i}) ~= size(freq))
+                    pha = phase{i}*ones(size(freq));
+                else
+                    pha = phase{i};
                 end
-                if length(obj.IQ.wfRepeats) > 1
-                    idx = cellfun(@(c) contains(char(c), 'wfRepeats') , opt_params, 'UniformOutput', true);
-                    opt_params{find(idx)+1} = obj.IQ.wfRepeats(i);
-%                     fg.IQ.repeats = [fg.IQ.repeats, obj.IQ.wfRepeats(i)];
+                env = repmat(envelope{i}, size(freq));
+                startIdx = round(pulseTimes(i) / dt) + 1; % +1 for indexing
+                endIdx = startIdx + round(pulses(i).duration / dt) - 1; % -1 for indexing?
+                startTime = pulseTimes(i);
+                endTime = (startTime + pulses(i).duration);
+
+
+                % Ensure endIdx does not exceed the length of the waveform. Shouldn't happen because we make sure that the waveform is longer than the rf sequence
+                if endIdx > length(waveform)
+                    endIdx = length(waveform);
                 end
-                if ~exist(obj.IQ.filename)
-                    idx = cellfun(@(c) contains(char(c), 'filename') , opt_params, 'UniformOutput', true);
-                    opt_params{find(idx)+1} = ['untitled', num2str(i), '.wv'];
-                    fg.IQ.segment_names = [fg.IQ.segment_names; convertCharsToStrings(opt_params{find(idx)+1})];
-%                     fgCell = FrequencyGenerator.getFG();
-%                     fn_name = cellfun(@(c) c.name, opt_params, 'UniformOutput', false);
-%                     fn_idx = find(contains(fn_name, 'SGT'));
-%                     opt_params(fn_idx) = ['untitled', num2str(i), '.wv'];
-                    % sgt100 = fgCell{sgt_idx};
-%                     sgt100 = fgCell{contains(fg_names, 'SGT')};
-%                     obj.IQ.filename = ['untitled', num2str(i), '.wv'];
+
+                for j = 1:length(freq)
+                    f = freq(j);
+                    a = @(x) eval(env(j));
+                    timeShift = pulses(i).duration/2;
+                    sine = a(t1-(startTime+timeShift)).*cos(2*pi*f*t1 + pha(j)) .* (startTime <= t1) .* (t1 < endTime);
+                    waveform = waveform + sine;
+
                 end
-                obj.generate_IQ(obj.IQ.IQ_arrays(1,:,i), obj.IQ.IQ_arrays(2,:,i), opt_params);
+                waveform(startIdx:endIdx) = waveform(startIdx:endIdx)/(length(freq));
             end
+            waveform1 = waveform;
+
+            dt = 1 / (20 * baseband);
+            waveformLength = pulses(end).duration + (pulseTimes(end) - pulseTimes(1));
+            pulseTimes = pulseTimes - pulseTimes(1);  % Shift all pulses to be relative to the first one.
+            t = [0:dt:waveformLength];  % Time vector for the entire waveform adding dt to make sure that we get the full down conversion later.
+            waveform = zeros(size(t));  % Pre-allocate waveform
+
+            waveformObj = struct();
+            waveformObj.emptyWaveform = zeros(size(t));  % Pre-allocate empty waveform
+            waveformObj.pulseTimes = pulseTimes;  % Store normalized pulse times
+            waveformObj.pulseIndices = zeros(length(pulses), 2);  % Store start and end indices for each pulse
+            waveformObj.pulseWaveform = cell(length(pulses), 1);  % Cell array to store pulse waveforms
+            waveformObj.t = t;
+
+            % Iterate over pulses and build waveform
+            for i = 1:length(pulses)
+                freq = frequency{i};
+                if any(size(phase{i}) ~= size(freq))
+                    pha = phase{i}*ones(size(freq)); % Phase for each frequency
+                else
+                    pha = phase{i};
+                end
+                env = repmat(envelope{i}, size(freq));  % Envelope for each frequency
+
+                % Determine the indices for the current pulse
+                startIdx = round(pulseTimes(i) / dt) + 1;  % Convert time to index
+                endIdx = startIdx + round(pulses(i).duration / dt) - 1;  % Duration to indices. -1 for overlap between adjancent pulses.
+                endIdx = min(endIdx, length(waveform)); % Ensure the end index does not exceed the length of the waveform
+
+                % Store pulse indices
+                waveformObj.pulseIndices(i, :) = [startIdx, endIdx];
+
+                % Define time vector for the current pulse only
+                tPulse = t(startIdx:endIdx);  % Extract the time slice for the current pulse
+
+                for j = 1:length(freq)
+                    % Calculate the time-shifted sine wave for the pulse
+                    % a = @(x) eval(env(j));  % Envelope function for the j-th frequency
+                    a = str2func("@(t) " + env(j));  % Envelope function for the j-th frequency
+                    timeShift = pulses(i).duration / 2;  % Time shift for the pulse center
+                    sineWave = a(tPulse - timeShift) .* cos(2 * pi * freq(j) * tPulse + pha(j));
+
+                    % Add the current sine wave to the waveform at the relevant indices
+                    waveform(startIdx:endIdx) = waveform(startIdx:endIdx) + sineWave;
+                end
+
+                % Normalize the segment if there are multiple frequencies
+                waveform(startIdx:endIdx) = waveform(startIdx:endIdx) / length(freq);
+                waveformObj.pulseWaveform{i} = waveform(startIdx:endIdx);
+            end
+            waveformObj.emptyWaveform = waveform;
+            waveform = waveformObj;
+        end
+
+        function loadAWG(obj, S, pg)
+
+            % get a list of all frequency generators
+            % fgCell = FrequencyGenerator.getFG();
+            sg = getObjByName(SignalGenerator.NAME);
+
+
+            % initialize empty cells for temporary data
+            % changed permutable_parameter to tau for now
+            totalParamNum = getTotalNumberOfParams(obj);
+            sequences = cell(totalParamNum,1);
+            if isprop(obj, 'privateSequences')
+                sequences = obj.privateSequences';
+                if isempty(obj.sequencesList)
+                    obj.sequencesList = sequences;
+                end
+            end
+            for i = 1:totalParamNum
+                obj.changeSequence(i);
+                S = pg.sequence;
+                sequences{i} = S.copySequence;
+                seqName = [obj.NAME, '_', num2str(i)];
+                sequences{i}.name = seqName;
+            end
+
+            waveforms = cell(size(obj.MWChannel,1), size(sequences,1));
+            waveforms1 = cell(size(obj.MWChannel,1), size(sequences,1));
+            a=tic;
+            % create all sequences from the base sequence and permutated
+            % parameter
+            % update the sequence if the signal generator is using AWG
+            for i = 1:length(obj.MWChannel) % we need to iterate only through the FGs used in the specific experiment
+                idx = sg.findOrderedFGindex(sg.FGchannelMap({obj.MWChannel{i}}));
+                fg = sg.FGchannels{idx};
+                if ~isempty(fg.linkedAWG)
+                    FGchannel = fg.pgChannelName; % need to get channel name for the fg
+                    % waveforms = cell(size(obj.MWChannel,1), size(sequences,1));
+                    for j = 1:length(fg.linkedAWG) % multiple AWGs connected to a single FG isn't supported yet
+                        % AWGchannel = fg.linkedAWG{k};
+                        awg = sg.AWGchannels{sg.AWGchannelMap({fg.linkedAWG{j}})};
+                        pgChannelName = fg.pgChannelName;
+                     
+                        for k = 1:totalParamNum
+                            if isprop(obj, 'privateSequencesFreq') % all the sequences were created in the specific experiment, so we need to load the parameters
+                                obj.frequency = obj.privateSequencesFreq{k};
+                                obj.amplitude = obj.privateSequencesAmp{k};
+                                obj.phase = obj.privateSequencesPhase{k};
+                            end
+                            if isempty(waveforms{i,k})
+                                % waveforms{i,k} = obj.generateWaveform(sequences{k}, fg);
+                                % waveforms{i,k} = obj.generateWaveform(sequences{k}, pgChannelName, i);
+                                waveforms1{i,k} = Waveform(obj, sequences{k}, pgChannelName, awg.device, i, obj.baseband);
+                            end
+
+                            % now we can update the sequence that is sent to the pulse generator
+                            if strcmp(class(fg.device), class(awg.device))
+                                opMode = 'internal';
+                            else
+                                opMode = 'external';
+                            end
+                            opMode = fg.opMode;
+                            sequences{k}.updateInternal(FGchannel, awg.pgChannelName, awg.device.triggerDuration, fg.keepPGchannelOn, opMode);
+                        end
+                        % We have all the waveforms, now we can load them into the AWG.
+                        awg.device.loadAWGInternal(awg.device, {waveforms1{i,:}})
+                        % if ~isempty(obj.baseband)
+                        %     if isempty(obj.frequencyInternal)
+                        %         obj.frequencyInternal = obj.frequency;
+                        %     end
+                        %     obj.frequency{i} = obj.baseband;
+                        % end
+                    end
+                end
+            end
+            toc(a)
+
+            % we need to store somewhere all of the sequences (we already computed them, it's a shame to do so on the fly again)
+            if isempty(obj.sequencesList)
+                obj.sequencesList = sequences;
+            end
+
+            
+
+            % create the IQ data and load all waveforms to instrument
+            % for i = 1:length(sgCell)
+            %     if ~isempty(waveforms{i})
+            %         names = params = cellfun(@(x) x.name, sequences); %, 'UniformOutput', false);
+            %         loadAWGInernal(sgCell{i}, waveforms(i,:), names)
+            %     end
+            % end
+
+            
+% 
+% 
+%             % fgCell = FrequencyGenerator.getFG();
+%             fg_names = cellfun(@(c) c.name, fgCell, 'UniformOutput', false);
+%             fg = fgCell{contains(fg_names, 'SGT')};
+%             fg.IQ.segment_names = []; % temporarly here, needs to be moved to experiment wrapup (not necessarily the function, but the operation)
+% %             fg.IQ.repeats = []; % temporarly here, needs to be moved to experiment wrapup (not necessarily the function, but the operation)
+%             if size(obj.IQ.wfRepeats) == 1
+%                 fg.IQ.repeats = obj.IQ.wfRepeats*ones(1,size(obj.IQ.IQ_arrays, 3));
+%             else
+%                 fg.IQ.repeats = obj.IQ.wfRepeats;
+%             end
+% 
+% 
+%             opt_params = [fieldnames(obj.IQ), struct2cell(obj.IQ)];
+%             opt_params = opt_params(2:end,:)';
+%             opt_params = opt_params(:);
+%             for i = 1:size(obj.IQ.IQ_arrays, 3)
+%                 if length(obj.IQ.duration) > 1
+%                     idx = cellfun(@(c) contains(char(c), 'duration') , opt_params, 'UniformOutput', true);
+%                     opt_params{find(idx)+1} = obj.IQ.duration(i);
+%                 end
+%                 if length(obj.IQ.switchWF) > 1
+%                     idx = cellfun(@(c) contains(char(c), 'switchWF') , opt_params, 'UniformOutput', true);
+%                     opt_params{find(idx)+1} = obj.IQ.switchWF(i);
+%                 end
+%                 if length(obj.IQ.wfRepeats) > 1
+%                     idx = cellfun(@(c) contains(char(c), 'wfRepeats') , opt_params, 'UniformOutput', true);
+%                     opt_params{find(idx)+1} = obj.IQ.wfRepeats(i);
+% %                     fg.IQ.repeats = [fg.IQ.repeats, obj.IQ.wfRepeats(i)];
+%                 end
+%                 if ~exist(obj.IQ.filename)
+%                     idx = cellfun(@(c) contains(char(c), 'filename') , opt_params, 'UniformOutput', true);
+%                     opt_params{find(idx)+1} = ['untitled', num2str(i), '.wv'];
+%                     fg.IQ.segment_names = [fg.IQ.segment_names; convertCharsToStrings(opt_params{find(idx)+1})];
+% %                     fgCell = FrequencyGenerator.getFG();
+% %                     fn_name = cellfun(@(c) c.name, opt_params, 'UniformOutput', false);
+% %                     fn_idx = find(contains(fn_name, 'SGT'));
+% %                     opt_params(fn_idx) = ['untitled', num2str(i), '.wv'];
+%                     % sgt100 = fgCell{sgt_idx};
+% %                     sgt100 = fgCell{contains(fg_names, 'SGT')};
+% %                     obj.IQ.filename = ['untitled', num2str(i), '.wv'];
+%                 end
+%                 obj.generateIQ(obj.IQ.IQ_arrays(1,:,i), obj.IQ.IQ_arrays(2,:,i), opt_params);
+%             end
         end
     end
     
@@ -2565,17 +3152,14 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             
             persistent expNames expClassNames
             if isempty(expNames)
-                % Get 'regular' Experiments
-                path = Experiment.PATH_ALL_EXPERIMENTS;
-                [~, expFileNames] = PathHelper.getAllFilesInFolder(path, 'm');
-                % Get Callibration Experiments
-                path2 = Experiment.PATH_CALIBRATIONS;
-                [~, calibFileNames] = PathHelper.getAllFilesInFolder(path2, 'm');
-                % Get Trackables
-                path3 = Trackable.PATH_ALL_TRACKABLES;
-                [~, trckblFileNames] = PathHelper.getAllFilesInFolder(path3, 'm');
-                % Join
-                expFileNames = [expFileNames, calibFileNames, trckblFileNames];
+                % Each folder is scanned independently: one unreachable
+                % folder (e.g. Trackables, which resolves against the Google
+                % Drive "NV Lab" folder and errors when it is not mounted)
+                % must not take the whole experiment list down with it.
+                expFileNames = [ ...
+                    Experiment.filesInFolderOrEmpty(Experiment.PATH_ALL_EXPERIMENTS, 'Experiments'), ...
+                    Experiment.filesInFolderOrEmpty(Experiment.PATH_CALIBRATIONS, 'Calibrations'), ...
+                    Experiment.trackableFilesOrEmpty()];
                 
                 % Extract names
                 expClassNames = PathHelper.removeDotSuffix(expFileNames);
@@ -2589,13 +3173,48 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
                         warning(err.message)
                     end
                 end
+                % Both lists are appended to, so that index i always refers
+                % to the same experiment in each. Previously only expNames
+                % grew here, which left the two lists a different length and
+                % made getExpByName index past the end of expClassNames.
                 expNames{end+1} = SpcmCounter.NAME;     % todo: think about this
+                expClassNames{end+1} = 'SpcmCounter';
             end
-            
+
             expNamesCell = expNames;
             expClassNamesCell = expClassNames;
         end
-        
+
+        function fileNames = filesInFolderOrEmpty(folder, description)
+            % All .m files in a folder, or {} (with a warning) if the folder
+            % cannot be read. Used so that experiment discovery degrades
+            % gracefully instead of failing outright.
+            fileNames = {};
+            try
+                if ~PathHelper.isFolderExists(folder)
+                    warning('Could not find the %s folder at "%s". Skipping it.', description, folder);
+                    return
+                end
+                [~, fileNames] = PathHelper.getAllFilesInFolder(folder, 'm');
+            catch err
+                warning('Could not read the %s folder at "%s": %s', description, folder, err.message);
+            end
+        end
+
+        function fileNames = trackableFilesOrEmpty()
+            % Trackable.PATH_ALL_TRACKABLES resolves against the Google Drive
+            % "NV Lab" folder, and errors outright when that is not mounted.
+            % Reading the constant is therefore wrapped as well.
+            fileNames = {};
+            try
+                folder = Trackable.PATH_ALL_TRACKABLES;
+            catch err
+                warning('Could not resolve the Trackables folder: %s', err.message);
+                return
+            end
+            fileNames = Experiment.filesInFolderOrEmpty(folder, 'Trackables');
+        end
+
         function expName = current()
             % Public getter to private static property
             expName = Experiment.getSetCurrentExp();
@@ -2626,6 +3245,11 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             % need to set it as The Current Experiment
             Experiment.getSetCurrentExp(obj.NAME);
             
+%             sl = SaveLoad.getInstance(Savable.CATEGORY_EXPERIMENTS);
+%             if ~isfield(sl.mLocalSaveStruct, obj.NAME)
+%                 sl.saveParamsToLocalStruct();
+%             end
+%             sl.saveResultsToLocalStruct();
             sl = SaveLoad.getInstance(Savable.CATEGORY_EXPERIMENTS);
             % The struct's field is the name made valid ('AWG ESR' -> 'AWG_ESR'). Testing the
             % name itself always failed, so every save re-took the parameter snapshot.
@@ -2637,7 +3261,11 @@ classdef (Abstract) Experiment < EventSender & EventListener & Savable
             switch nargin
                 case 1
                     % Use case 1
-                    sl.save;
+                    if obj.shouldAutosave
+                        sl.autoSave
+                    else
+                        sl.save;
+                    end
                 case 2
                     filename = PathHelper.getFileNameFromFullPathFile(path);
                     if isempty(filename)

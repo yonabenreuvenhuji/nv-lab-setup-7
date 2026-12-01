@@ -7,63 +7,59 @@ classdef FrequencyGeneratorSRS < FrequencyGenerator
         
         NEEDED_FIELDS = {'address', 'port', 'serialNumber', 'minFrequency', 'maxFrequency', 'minAmplitude', 'maxAmplitude'}
         OPTIONAL_FIELDS = {'keepOn'};
+
+        NUM_CHANNELS = 1;
     end
        
     properties (Access = private)
-        t           % tcpclient object; empty while disconnected
-        tcpAddress  % char. IP address of the SRS
-        tcpPort     % double. TCP port of the SRS
+        tcpClient       % the SRS is a tcpip client
     end
-
+    
     methods (Access = private)
-        function obj = FrequencyGeneratorSRS(name, address, port, frequencyLimits, amplitudeLimits, keepOn)
+        function obj = FrequencyGeneratorSRS(name, address, port, frequencyLimits, amplitudeLimits, numChannels, keepOn)
             % All models are the same in regards to controlling them, but
             % the limitations on the amplitude and on the allowed frequencies may vary.
-            obj@FrequencyGenerator(name, frequencyLimits, amplitudeLimits, keepOn);
-            % tcpip() and its fopen/fprintf/fscanf throw an error from MATLAB R2026b,
-            % so this talks through tcpclient (R2014b+). A tcpclient connects as soon
-            % as it is created, so it is created in connect(), keeping the old
-            % open-on-first-use / close-in-disconnect timing.
-            obj.tcpAddress = address;
-            obj.tcpPort = port;
-
+            obj@FrequencyGenerator(name, frequencyLimits, amplitudeLimits, numChannels, keepOn);
+            % obj.t = tcpip(address, port);
+            obj.tcpClient = tcpclient(address, port);
+            
             obj.initialize;
         end
     end
-
+       
     methods
         function connect(obj)
-            if isempty(obj.t) || ~isvalid(obj.t)
-                % Defaults match the old tcpip object: Terminator "LF", Timeout 10 s.
-                obj.t = tcpclient(obj.tcpAddress, obj.tcpPort);
-            end
+            % if strcmp(obj.tcpServer.Status, 'closed')
+                % fopen(obj.tcpServer);
+            % end
         end
 
         function disconnect(obj)
-            if ~isempty(obj.t) && isvalid(obj.t)
-                delete(obj.t);      % deleting a tcpclient closes the connection
-            end
-            obj.t = [];
+            % if strcmp(obj.tcpServer.Status, 'open')
+                % fclose(obj.tcpServer);
+            % end
         end
 
         function delete(obj)
-            obj.disconnect;
+            % obj.disconnect;
+            delete(obj.tcpClient)
         end
 
         function sendCommand(obj, command)
             % Actually sends command to hardware
-            obj.connect() % Only happens if it is closed
-            writeline(obj.t, command);      % appends the "LF" terminator, like fprintf did
+            % obj.connect() % Only happens if it is closed
+            % fprintf(obj.t, command);
+            writeline(obj.tcpClient, command);
         end
+        
+        function value = readOutput(obj, command)
+            % Get value returned from object
+            value = writeread(obj.tcpClient, command);
 
-        function value = readOutput(obj, what)
-            % Get value returned from object. readline drops the terminator;
-            % strtrim also drops the CR the SRS sends, as fscanf('%s') did.
-            value = strtrim(char(readline(obj.t)));
-            switch what
-                case {'frequency', 'freq', 'f'}
-                    value = num2str(str2double(value)/1e6);  % convert Hz to MHz
-            end
+            % switch command
+            %     case {'frequency', 'freq', 'f'}
+            %         value = num2str(str2double(value)/1e6);  % convert Hz to MHz
+            % end
         end
     end
     
@@ -83,7 +79,8 @@ classdef FrequencyGeneratorSRS < FrequencyGenerator
             frequencyLimits = [struct.minFrequency, struct.maxFrequency];
             amplitudeLimits = [struct.minAmplitude, struct.maxAmplitude];
             keepOn = struct.keepOn;
-            obj = FrequencyGeneratorSRS(name, struct.address, struct.port, frequencyLimits, amplitudeLimits, keepOn);
+            numChannels = FrequencyGeneratorSRS.NUM_CHANNELS;
+            obj = FrequencyGeneratorSRS(name, struct.address, struct.port, frequencyLimits, amplitudeLimits, numChannels, keepOn);
 
             addBaseObject(obj);
         end

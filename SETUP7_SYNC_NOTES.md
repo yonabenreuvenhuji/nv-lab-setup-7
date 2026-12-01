@@ -1,5 +1,9 @@
 # Setup 7: Drive → repo sync notes
 
+> **Superseded on 1 Dec 2026 (branch `daq-father-merge`):** setup 7 moves to the lab repo's
+> `DAQ_father_class` design, `SignalGenerator` included ("option B" in section 5).
+> See `DAQ_MERGE_LOG.md`. The rest of this file describes the 25 Nov sync.
+
 Snapshot taken **2026-11-25, ~20:30–22:00**, from `G:\...\NV Lab` (read-only; nothing on the Drive
 was changed). Someone was editing Setup 7 on the Drive while this ran
 (`calibrations/level 3/level3.m` 20:24, `results/2026-11-23/helmholtzState.mat` 20:20), so
