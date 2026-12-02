@@ -187,3 +187,17 @@ gives −5.8 dB.
 the QRF's AM gain from its menu (`GAIN,ch,AM`: positive, about (set amplitude / full scale) / 0.515 V); and, once the
 AOM is driven straight from the QRF, its RF output through the VAT-20W2+ (2 W rating, enough for the QRF alone) into a
 power meter or a 50 Ω scope while the slider steps, against the formula above.
+
+<a id="L8"></a>
+## L8 The splitter and terminator on the DAQ's AOM line (2026-12-02)
+
+Found by the user: `ao0` reaches the QRF's modulation input through a splitter whose other port carries a terminator.
+The QRF's analogue input is **5 kΩ**, ±1 V (manual, appendix A), so nothing on this line needs a 50 Ω match: at
+these frequencies (DC to 100 kHz) a terminator does no RF job. Possible reasons, none known: a leftover from a scope
+that once watched the control voltage; a 50 Ω load to cut pickup on the cable; RF habit. Its effect depends on what
+the parts are: a plain tee with 50 Ω asks the DAQ for 12 mA at −0.6 V, more than many NI outputs supply (the device
+model behind `dev1` is not in the repo); a resistive splitter divides the voltage. Either way the QRF may see less
+than the slider says. Removing them is safe for the QRF (5 kΩ, ±1 V against a −0.6 to 0 V range) and changes
+nothing at 0 V, but it can stretch the slider scale: the cutoff, −0.515 V now, would move toward 0 by the same factor.
+To see first: a voltmeter at the QRF's input at −0.6, −0.3 and 0 V on the slider; after any change, one sweep
+(§L3) to re-find the cutoff, since saved AOM voltages (setup state, calibration outputs) assume the present scale.
