@@ -83,7 +83,8 @@ simple, but one extra or missing trigger edge spoils a run, so pulse timing, del
 ### 2.3 Hard constraints
 
 - **Two machines.** Yona's personal PC (`LAPTOP-TDMTI6OF`): MATLAB R2026b, no toolboxes, no instruments, so
-  everything runs on dummy drivers and a simulated detector. The lab PC (R2026b, settings at `C:\lab\setupInfo.json`):
+  everything runs on dummy drivers and a simulated detector. The lab PC (`DESKTOP-32M8U82`, R2026b, repo at
+  `C:\Users\Owner\nv-lab-setup-7`; `C:\lab\setupInfoLocation.json` points at the repo's `Setup 7/jsons/setupInfo.json`):
   the instruments, where results are real. Claude may run on either; on the lab PC it can run the setup and see it
   work. Check `hostname` at the start of a session to know which one this is (§8 says what each allows).
 - **R2026b only:** no compatibility code for R2023b or older.

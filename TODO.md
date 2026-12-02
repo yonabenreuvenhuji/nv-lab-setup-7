@@ -99,21 +99,20 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>🧭 meta — 4 open</summary>
+<summary>🧭 meta — 3 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🧭 | **T010** | 2026-12-02 | Yona | Fill `CLAUDE.md` §9 pacing: which discussions are premature, and what must exist first | §9 |
 | 🧭 | **T011** | 2026-12-02 | Yona | Fill `CLAUDE.md` §10: gather the pre-commit checks into one command, or not | §10 |
 | 🧭 | **T013** | 2026-12-02 | Yona | Decide on hooks in `.claude/settings.json`: point a new session at the latest report, remind before compaction to write one | [`docs/decisions.md` §A4](docs/decisions.md#A4) |
-| 🧭 | **T014** | 2026-12-02 | Yona | Set up Claude Code on the lab PC (clone this repo there, sign in) so sessions can run the setup | [`docs/decisions.md` §A7](docs/decisions.md#A7) |
 
 </details>
 
 ## Done
 
 <details>
-<summary>Done — 7</summary>
+<summary>Done — 8</summary>
 
 | | id | raised | owner | task | done → |
 |---|---|---|---|---|---|
@@ -123,6 +122,7 @@ table; the Urgent block is generated.
 | 🧭 | **T008** | 2026-12-02 | Yona | Fill `CLAUDE.md` §6.2: usual Rabi frequency, contrast, T2*, T2, and what is impossible for each | 2026-12-02 → `CLAUDE.md` §6.2: Rabi ~15 MHz; T2*, T2 unknown on DNVB1 |
 | 🧭 | **T009** | 2026-12-02 | Yona | Fill `CLAUDE.md` §8: anything else on this PC that must not be touched | 2026-12-02 → `CLAUDE.md` §8: personal PC repo only; lab PC all but the Drive |
 | 🧭 | **T012** | 2026-12-02 | Yona | Clear this PC's Claude memory now that `CLAUDE.md` §1 holds it, so the two copies cannot drift | 2026-12-02 → local memory deleted; `CLAUDE.md` says not to use it |
+| 🧭 | **T014** | 2026-12-02 | Yona | Set up Claude Code on the lab PC (clone this repo there, sign in) so sessions can run the setup | 2026-12-02 → running on `DESKTOP-32M8U82`, repo in sync with `origin/main`; `CLAUDE.md` §2.3 |
 | 🧭 | **T015** | 2026-12-02 | Yona | Push to `origin` is refused: git on the laptop signs in to GitHub as `YonaBenReuven2`, which has no write access to `yonabenreuvenhuji/nv-lab-setup-7`. Add it as a collaborator, or sign git in as the owner | 2026-12-02 → access fixed by Yona; `main` pushed, see `reports/2026-12-02.md` |
 
 </details>
