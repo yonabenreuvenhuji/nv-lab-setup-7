@@ -39,11 +39,10 @@ table; the Urgent block is generated.
 ## Open
 
 <details>
-<summary>🔬 lab — 1 open</summary>
+<summary>🔬 lab — 0 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
-| 🔬 | **T004** | 2026-12-01 | Yona | Pulse Streamer calls were slower in the port's session (rearm 44 vs 2.8 ms, upload 243 vs 21 ms, 50 runs 29 vs 24 s): check on the next `labWalkProbe` run. Yona's guess (2 Dec): the setup was overworked that session | [`Setup 7/md/DAQ_MERGE_LOG.md`](Setup%207/md/DAQ_MERGE_LOG.md) section 7 |
 
 </details>
 
@@ -110,11 +109,12 @@ table; the Urgent block is generated.
 ## Done
 
 <details>
-<summary>Done — 9</summary>
+<summary>Done — 10</summary>
 
 | | id | raised | owner | task | done → |
 |---|---|---|---|---|---|
 | 💻 | **T003** | 2026-11-30 | Yona | Confirm the 30 Nov experiment-window work (projection picker, envelope picker, Home after zoom, past runs) was seen working on the lab PC, or check it | 2026-12-02 → Yona confirms they work on the lab PC, see `reports/2026-12-02.md` |
+| 🔬 | **T004** | 2026-12-01 | Yona | Pulse Streamer calls were slower in the port's session (rearm 44 vs 2.8 ms, upload 243 vs 21 ms, 50 runs 29 vs 24 s): check on the next `labWalkProbe` run. Yona's guess (2 Dec): the setup was overworked that session | 2026-12-02 → `labWalkProbe` on `main`: rearm 3.5 ms, upload 20 ms, 50 runs 18.7 s; that session's slowness, as Yona guessed. [`Setup 7/md/DAQ_MERGE_LOG.md`](Setup%207/md/DAQ_MERGE_LOG.md) section 7 |
 | 🧭 | **T005** | 2026-12-02 | Yona | Fill `CLAUDE.md` §2.1: what setup 7 is for scientifically, if a session needs it | 2026-12-02 → `CLAUDE.md` §2.1: ensemble NV, dynamical decoupling |
 | 🧭 | **T006** | 2026-12-02 | Yona | Fill `CLAUDE.md` §2.2: the physics premise an outsider would get wrong, if any | 2026-12-02 → `CLAUDE.md` §2.2: the unconventional hardware |
 | 🧭 | **T007** | 2026-12-02 | Yona | Fill `CLAUDE.md` §5: how a saved experiment file is laid out, where the signal is, its units | 2026-12-02 → `CLAUDE.md` §5, read from the save code |

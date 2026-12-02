@@ -347,6 +347,20 @@ session:
 `PulseStreamer.m` and `PulseStreamerNewClass.run` are unchanged by the merge. To check on the
 next probe run.
 
+**Checked, 2 Dec 2026: it was that session, not the code.** `labWalkProbe` on `main` (`5a33bb1`,
+the merged code), lab PC, fresh batch MATLAB after `setup7Session`:
+
+| | setup-7, 1 Dec | port, 1 Dec | main, 2 Dec |
+|---|---|---|---|
+| `rearm` per call | 2.8 ms | 44 ms | 3.5 ms |
+| upload (`streamEncodedSequence`) | 21 ms | 243 ms | 20 ms |
+| `hasFinished` poll per call | 9.5 ms | 11.5 ms | 4.6 ms |
+| `pg.run` + read, 50 runs | 24.0 s | 29.2 s | 18.7 s |
+
+Triggers: 202 per run in all twelve part-1 runs (A, B, C); the ESR average had 0 retries, 0
+re-arms. The batch MATLAB hung on exit after the stages disconnected (AWG outputs had been switched
+off first) and was stopped by hand.
+
 **Lab, with the fix (`941be60`, 1 Dec 2026):** `setup7Session`, then `labDriverCheck`, then every
 cell of the run script. Everything ran and looked right, including the ESR right after
 `labDriverCheck` (Yona).
