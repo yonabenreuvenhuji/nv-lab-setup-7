@@ -25,3 +25,12 @@ The first Claude account ran out of tokens mid-work on the experiment windows. C
 survived, but the conversation did not, and the state had to be rebuilt in a hand-written `Setup 7/md/HANDOFF.md`.
 What changed: the record moved into the repo ([`docs/decisions.md` §A4](docs/decisions.md#A4)), every session ends
 with a report, and the standing preferences moved from this PC's memory into `CLAUDE.md` §1.
+
+<a id="W2"></a>
+## W2 A finished hardware run left waiting in the background (2026-12-02)
+`labWalkProbe` ran as a background `matlab -batch` on the lab PC. It finished and saved in about 2 minutes, but MATLAB
+then hung on exit after `setup7Session`'s devices disconnected, and Claude kept waiting for the exit notice instead of
+reading the log. Yona had to ask what was taking so long. By then the process could not be killed (stuck in a driver
+call), which could have held an instrument until a reboot; this time `setup7Session` still connected. What changed:
+`CLAUDE.md` §8 now says to read the log of a hardware run as soon as it should be done, stop the run the moment its
+results are saved, and leave nothing of it running when reporting.

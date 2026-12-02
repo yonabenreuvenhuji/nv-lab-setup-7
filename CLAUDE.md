@@ -221,6 +221,10 @@ The technical logs in `Setup 7/md/`, read when their topic comes back:
   `setup7AddPath` first.
 - **On the personal PC, touch only this repo.** Nothing else on the machine, and no installs without asking.
 - **On the lab PC, anything may be touched except the Google Drive folder**: people still run code from it.
+- **A hardware run in the background is watched, not waited on.** A `matlab -batch` after `setup7Session` can hang on
+  exit and end up unkillable, holding an instrument. Read its log once it should be done; the moment the results are
+  saved, stop the run (switch the AWG outputs off first: `setup7Session` sets `keepOn`); report only with nothing of
+  it left running ([`notes/workflow.md` §W2](notes/workflow.md#W2)).
 
 <a id="9"></a>
 ## 9 Working agreement
