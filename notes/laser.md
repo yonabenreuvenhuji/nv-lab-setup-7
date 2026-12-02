@@ -278,3 +278,16 @@ Not certainly, but 17 % is far below what it should give. The drive for the peak
 4 W gives 100, 77, 59 or 47 % of the maximum, so 80, 62, 47 or 38 % efficiency for an AOM that reaches 80 %. Getting
 17 % from an 80 % AOM would need its peak at ~10 W, which no 4 W-rated AOM needs. So 0.93 W may fall somewhat short of
 the peak, but the shortfall to 17 % is the alignment, the beam, the AOM's health or the QRF's real output (§L11).
+
+<a id="L13"></a>
+## L13 About 3 W of green into the AOM: the RF drive and the power-density limit (2026-12-02)
+
+The user: about **3 W of laser** goes into the AOM now. (`CLAUDE.md` §2.2 says about 0.5 W at present; that may be a
+different point in the beam, or out of date. Not changed.) The optical power does not change the RF needed for the
+peak (the "peak at" of §L12 is RF power); efficiency is independent of the light's power to first order.
+
+**But the density limit matters at 3 W.** The datasheet's maximum is 100 W/mm², read here as peak intensity. For a
+round Gaussian beam of 1/e² diameter d, the peak is 8P/(πd²): at 3 W, 191 W/mm² at d = 0.2 mm, 122 at 0.25 mm; it
+takes d ≥ 0.28 mm to stay under 100, which no longer fits the 0.25 mm aperture. An elliptical beam fitted to the
+0.25 × 1 mm aperture (0.2 × 1 mm: 38 W/mm²) satisfies both. So the beam's size and shape at the AOM decide both the
+efficiency and whether it is within the rating; check it (T021).
