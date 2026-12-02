@@ -70,11 +70,12 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>🧪 experiments — 1 open</summary>
+<summary>🧪 experiments — 2 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
-| 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings: cell 2 of `runScriptRamseySensitivity`), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2) |
+| 🔬 | **T026** | 2026-12-02 | Yona | The parked Ramsey noise does not average down: a ~2 µT rms drift (or ~56 kHz, ~0.75 K in D) over minutes, limiting η to 1.5 µT/√Hz against a white floor of 0.13. Field (coils, ambient) or temperature (laser heating)? | [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3) |
+| 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings: cell 2 of `runScriptRamseySensitivity`), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2); first run 2026-12-02: walk and classic 11° apart, within the drift, so not settled: [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3) |
 
 </details>
 

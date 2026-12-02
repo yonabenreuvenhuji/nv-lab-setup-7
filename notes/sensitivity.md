@@ -108,3 +108,42 @@ classic come out (needed until they have been seen to agree, T024); (3) the park
 number of averages. It sets `askQuestions = false`, so cells 2 and 3 restart without the "parameters changed" dialog.
 Ran all three cells offline on the dummy setup (fewer repeats, no autosave): walk and classic agree exactly, and the
 parked run takes the sweep's slope. The η values are meaningless there, as the dummy has no noise.
+
+<a id="S3"></a>
+## S3 First lab run: η ≈ 1.5 µT/√Hz, limited by a slow drift of ~2 µT (2026-12-02)
+
+Lab PC, `runScriptRamseySensitivity` as committed: json 2026-11-23 (2762.13 MHz, halfPiTime 18.3 ns, MW1/MW2 phase
+0/31.26°, amplitudeDiff +1.30 dB), |B| = 37.9 G, τ = 0.46 µs (τ_eff 0.483), 3000 repeats, repeat 186.5 µs. Autosaves
+`C:\lab\Saves\Setup 7\_AutoSave\AWG Ramsey Phase_20261202_{215318,215826,220630}.mat` (sweep, classic, parked).
+Expected (§S1, before data): ~1 µT/√Hz, range 0.1–10.
+
+**Sweep, 24 phases × 10 averages (walk).** A clean sinusoid, R² = 1.000 on every observable: A = 1.17e-3 per rad on
+|1> and |0>, 2.35e-3 on |0>−|1>; dS/dB = 2.0e-4 per µT for the difference. θ0 = 131.9° (|1>); park at 41.9° and 221.9°.
+
+**Walk against classic (cell 2), 5 min later: not identical.** θ0 131.9° against 143.3° (±0.3°), and A 1.6 % lower
+in walk (3.5–5.4σ). An 11.4° phase at τ_eff = 0.483 µs is a field of 2.3 µT (or a detuning of 66 kHz). That is
+the size of the drift the parked run shows (below), so this is consistent with drift between the two runs and is
+**not** evidence of a walk/classic difference; it is not evidence of their agreement either. T024 stays open.
+
+**Parked, 2 phases × 100 averages (walk), with the sweep's slope.**
+
+| observable | σ per average | η seq | η white | η wall | η thesis (t = τ) |
+|---|---|---|---|---|---|
+| \|1> | 1.26e-3 | 9.5 | 0.18 | 16 | 0.009 |
+| \|0> | 1.29e-3 | 9.7 | 0.18 | 17 | 0.009 |
+| **\|0>−\|1>** | **3.9e-4** | **1.46** | **0.13** | **2.5** | **0.009** |
+
+(η in µT/√Hz.) The headline is **η ≈ 1.5 µT/√Hz** on |0>−|1>, against the sequence time; 2.5 against the wall
+clock. Within the predicted range.
+
+**The noise is not white.** σ of the |0>−|1> mean over k averages: 3.9, 3.9, 3.8, 3.6, 3.5, 3.3 (×1e-4) for k = 1…32,
+against 3.9/√k for white noise: it barely averages down over ~100 s. With the slope, 3.9e-4 is ~2 µT rms per
+average. The white floor (repeat-to-repeat scatter) is 11× lower, η = 0.13 µT/√Hz: that is what removing the drift
+would gain. The single projections are 3× noisier than their difference: a common-mode part the per-repeat
+reference does not remove and the |0>−|1> difference does.
+
+**What the drift is, not known.** A Ramsey phase at a fixed MW frequency moves with the field along the NV axis and
+equally with D (−74 kHz/K): 2 µT ≈ 56 kHz ≈ 0.75 K. Coil current or ambient field, and heating from the ~3 W
+green, are both candidates; this run cannot tell them apart. Open as T026.
+
+One walk retry (Pulse Streamer socket timeout, parked average 32), normal per CLAUDE.md §6.2.
