@@ -174,7 +174,7 @@ docs/ notes/ reports/ TODO.md tools/   the record (§ table at the top)
 
 - **Triggers:** exactly one edge per repeat (e.g. 202 per run for the zero-field CW ESR cell); 203 means a lost lead-in.
 - **Walk retries:** 0 in a healthy run; a few on short CW runs (Pulse Streamer timeouts) are normal.
-- **Bench:** goldens 12/12 identical (13/13 runs with the port); driver 11/11, engine 11/11, classes 15/15.
+- **Bench:** goldens 12/12 identical (13/13 runs with the port); driver 11/11, engine 11/11, classes 17/17 (15 before `AWGExpRamseyPhase`).
 - **Zero field:** NV lines at D ≈ 2870 MHz; the resonator dip is broader (~30 MHz FWHM) and not where the field solve
   puts a line.
 - **Rabi:** about 15 MHz on resonance on DNVB1; it depends on what is being driven.

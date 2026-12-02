@@ -19,6 +19,8 @@ function results = testAwgClasses()
         @pulsedSequencePlotDraws
         @ramseyWalkMatchesClassic
         @ramseySingleMeasurement
+        @ramseyPhaseWalkMatchesClassic
+        @ramseyPhaseMatchesRamsey
         @echoWalkMatchesClassic
         @xy8WalkMatchesClassic
         @echoSnapIsIdempotent
@@ -197,6 +199,50 @@ function ramseySingleMeasurement(env)
     walkMatchesClassic(env, 'AWGExpRamsey', s);
     e = getObjByName(AWGExpRamsey.NAME);
     assert(size(e.signal, 1) == 2 && isempty(e.signalParam2.value), 'one half: two windows, no |0> trace');
+end
+
+function ramseyPhaseWalkMatchesClassic(env)
+    % The phases differ only in the second pulse's phase, which no length or count shows, so
+    % each waveform reads its own value
+    old = env.spcm.responseFcn;
+    env.spcm.responseFcn = @waveformDependent;
+    r = onCleanup(@() setResponse(env.spcm, old)); %#ok<NASGU>
+    walkMatchesClassic(env, 'AWGExpRamseyPhase', coherenceSettings({'tau', 0.46, 'phases', 0:30:330}));
+end
+
+function v = waveformDependent(played, w)
+    v = 0.05;
+    if w == 1 && ~isempty(played) && ~isempty(played(1).steps)
+        v = 0.05 * (1 - 0.001 * mod(str2double(played(1).steps(1).wav), 97));
+    end
+end
+
+function ramseyPhaseMatchesRamsey(env)
+    % The copy of AWGExpRamsey is faithful: at 0 and 180 deg it uploads Ramsey's waveforms for
+    % the same tau (|1> and |0> halves), and plays the same repeat, which repeatUs reports
+    s = coherenceSettings({'repeats', 2, 'averages', 1});
+    ram = runClass(env, 'AWGExpRamsey', [s, {'tau', [0.2 0.46]}]);
+    R = waveSignatures(env, ram.awgPlan, 2);                % tau = 0.46
+    durR = env.pg.sequenceDuration();
+    ph = runClass(env, 'AWGExpRamseyPhase', [s, {'tau', 0.46, 'phases', [0 180]}]);
+    P0 = waveSignatures(env, ph.awgPlan, 1);
+    P180 = waveSignatures(env, ph.awgPlan, 2);
+    same = @(a, b) max(abs(a - b) ./ max(abs(b), 1)) < 1e-9;
+    for c = 1:size(R, 1)
+        assert(same(P0{c, 1}, R{c, 1}) && same(P0{c, 2}, R{c, 2}), 'output %d: 0 deg must be Ramsey''s waveforms', c);
+        assert(same(P180{c, 1}, R{c, 2}), 'output %d: 180 deg must be Ramsey''s |0> waveform', c);
+    end
+    assert(abs(env.pg.sequenceDuration() - durR) < 1e-9, 'the repeat must be Ramsey''s');
+    assert(abs(ph.repeatUs - durR) < 1e-9, 'repeatUs %.4f us, the pulse generator plays %.4f us', ph.repeatUs, durR);
+end
+
+function S = waveSignatures(env, plan, i)
+    % Per output, the signatures of point i's waveforms: {signal half, second half}
+    S = cell(size(plan.signal, 1), 2);
+    for c = 1:size(plan.signal, 1)
+        S{c, 1} = env.model.waveformData(sprintf('%d', plan.signal(c, i))).stats.signature;
+        S{c, 2} = env.model.waveformData(sprintf('%d', plan.second(c, i))).stats.signature;
+    end
 end
 
 function echoWalkMatchesClassic(env)

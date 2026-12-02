@@ -53,10 +53,11 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>📡 awg — 0 open</summary>
+<summary>📡 awg — 1 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
+| 📡 | **T025** | 2026-12-02 | Claude | `compareGoldens` gives 11/12 on unchanged `main` (`abb8ab7`): `t1` uploads different AWG content at all 24 point-channels (point 1, channel 1: 10762 samples, 581 nonzero, against 10716 and 558). Find which commit changed T1's upload and whether it was intended (then `awgIntendedChanges.m`) | `reports/2026-12-02.md` |
 
 </details>
 
@@ -73,7 +74,7 @@ table; the Urgent block is generated.
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
-| 🧪 | **T023** | 2026-12-02 | Claude | After Yona's go-ahead on the method: build the fixed-τ Ramsey magnetometry experiment on the engine (phase or detuning sweep at fixed τ, then a parked repeat for the noise) and the sensitivity analysis | [`notes/sensitivity.md` §S1](notes/sensitivity.md#S1) |
+| 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2) |
 
 </details>
 
@@ -118,7 +119,7 @@ table; the Urgent block is generated.
 ## Done
 
 <details>
-<summary>Done — 11</summary>
+<summary>Done — 12</summary>
 
 | | id | raised | owner | task | done → |
 |---|---|---|---|---|---|
@@ -133,6 +134,7 @@ table; the Urgent block is generated.
 | 🧭 | **T014** | 2026-12-02 | Yona | Set up Claude Code on the lab PC (clone this repo there, sign in) so sessions can run the setup | 2026-12-02 → running on `DESKTOP-32M8U82`, repo in sync with `origin/main`; `CLAUDE.md` §2.3 |
 | 🧭 | **T015** | 2026-12-02 | Yona | Push to `origin` is refused: git on the laptop signs in to GitHub as `YonaBenReuven2`, which has no write access to `yonabenreuvenhuji/nv-lab-setup-7`. Add it as a collaborator, or sign git in as the owner | 2026-12-02 → access fixed by Yona; `main` pushed, see `reports/2026-12-02.md` |
 | 🔬 | **T016** | 2026-12-02 | Yona | The AOM may be getting ~8 W against its 4 W rating (QRF − 20 dB + 35.6 dB amplifier): measure, then set the QRF power and LIMIT | 2026-12-02 → amplifier and attenuator removed, QRF241 drives the AOM directly, LIMIT 29.7 dBm max: [`docs/decisions.md` §A8](docs/decisions.md#A8) |
+| 🧪 | **T023** | 2026-12-02 | Claude | After Yona's go-ahead on the method: build the fixed-τ Ramsey magnetometry experiment on the engine (phase or detuning sweep at fixed τ, then a parked repeat for the noise) and the sensitivity analysis | 2026-12-02 → `AWGExpRamseyPhase` and `ramseySensitivity`, offline only: [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2); lab check is T024 |
 
 </details>
 

@@ -69,3 +69,53 @@ The fringes in the thesis's Fig. 2.2(a) oscillate because the MW is **off resona
 **Expected result, stated before any data** (CLAUDE.md §6.2): of order 1 µT/√Hz, within 0.1–10 µT/√Hz. This rests on
 nothing measured here: only on dense ensembles read by a photodiode, a contrast of about 1 %, and the AOM and its
 optics in their present state (TODO T021, T022), which would make it worse.
+
+<a id="S2"></a>
+## S2 Built: AWGExpRamseyPhase and ramseySensitivity, offline only (2026-12-02)
+
+Yona approved the design of §S1 ("do your design"); the choices are in
+[`docs/decisions.md` §A10](../docs/decisions.md#A10).
+
+**What exists.**
+- `src/Experiment/Experiments/AWGExpRamseyPhase.m`: Ramsey at one `tau`, sweeping `phases` (deg), the carrier phase of
+  the second π/2 pulse; the |0> half shifts it by a further π. On the walk engine, a copy of `AWGExpRamsey`'s
+  waveforms and pulse sequence with its own `NAME` ('AWG Ramsey Phase'). `repeatUs` records one repeat as built. At
+  least two phases (one breaks the plotted average across averages); to park, give the two max-slope phases.
+- `Setup 7/functions/ramseySensitivity.m`: from a run (the object, or a struct with its fields), per observable (|1>,
+  |0>, |0> − |1>): the fit S(θ) = m + A cos(θ − θ0) by linear least squares, dS/dB = 2πγ·τ_eff·A, the noise of one
+  average at one point (within an average and across averages), η against the sequence time (headline), the white
+  floor, the wall clock and the thesis's t_m ≈ τ, the phases to park at, and σ against the number of averages
+  grouped. Its help says what each number assumes.
+
+**Checked offline (dummy AWG, simulated detector), not in the lab.**
+- τ_eff = τ + 4·halfPiTime/π: a two-level simulation of square π/2 pulses gives the same slope to 5 digits for
+  τ = 0.2–1 µs and halfPiTime = 20–50 ns (scratch script, not kept).
+- `testAwgClasses` 17/17, with two new: walk equals classic point by point for the phase sweep, and at 0° and 180° the
+  class uploads exactly `AWGExpRamsey`'s |1> and |0> waveforms for the same τ and plays the same repeat (positive
+  control: 90° differs).
+- `testRamseySensitivity` 11/11 on synthetic runs: amplitude, phase, slope, noise and η come back; a parked run
+  follows 1/√k with white noise and departs from it with drift.
+- An end-to-end run on dummy hardware with the json loaded: the object path works. The simulated detector has no
+  noise, so its η is 0 and means nothing.
+
+**Correction to §S1.** "About 26 µs at τ = 1 µs" used the class defaults. With the 2026-11-23 calibration json
+(46 µs initialisation, 3.15 µs detections) one repeat is **190.5 µs** at τ = 0.46 µs, ~400 τ: η against the sequence
+time will be about √(190.5/0.46) ≈ 20× the thesis's t_m ≈ τ figure. The prediction of §S1 is left as it was made.
+
+**Running it in the lab** (after `setup7Session`, as the run script's cells):
+
+```matlab
+p = AWGExpRamseyPhase;
+p.loadJsonParams('all', jsonLocation);
+p.tau = 0.46;                   % us; near T2*, on a 14N revival (k x 0.463 us)
+p.phases = 0:15:345;            % deg
+p.repeats = 3000; p.averages = 10; p.balancedSequence = 1;
+p.run;
+o = ramseySensitivity(struct('exp', p));
+
+p.phases = o.obs(1).parkAt;     % the two max-slope phases
+p.averages = 100;
+p.run;
+o2 = ramseySensitivity(struct('exp', p, 'slope', o));
+```
+Before trusting it: walk against classic (`p.useSequenceWalk = false`) on the same settings, as the guide's lab check.

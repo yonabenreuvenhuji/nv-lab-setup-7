@@ -104,3 +104,18 @@ until the optics are redone. The terminator on the DAQ line's splitter stays off
 **Consequences.** The setup runs as it did, with the old calibration valid. It keeps the known risks: nominally ~8 W of
 RF at a 4 W AOM (not measured) and the over-tight focus. Revisit with T021 (optics) and T022 (RF set to the AOM's
 measured peak, with `LIMIT` protecting it) ([`notes/laser.md` §L17](../notes/laser.md#L17)).
+
+<a id="A10"></a>
+### A10 How the DC sensitivity is measured: a phase sweep at fixed τ · accepted
+**Context.** The Ramsey sensitivity of [`docs/requirements.md` §R7](requirements.md#R7) needs dS/dB at a fixed τ and
+the noise there ([`notes/sensitivity.md` §S1](../notes/sensitivity.md#S1)). The slope can come from stepping a field,
+the MW detuning, or the AWG phase of the second π/2; the class could subclass `AWGExpRamsey` or copy it; η can be
+quoted against τ (the thesis) or against the time actually spent.
+**Decision.** Yona, 2 Dec 2026 ("do your design"): sweep the **AWG phase** of the second π/2 (the MW frequency, and so
+the resonator's response, stays fixed), with dS/dB = 2πγ·τ_eff·dS/dθ and τ_eff = τ + 4·halfPiTime/π; a **standalone
+class** `AWGExpRamseyPhase` with its own `NAME` (a subclass would inherit 'AWG Ramsey': its runs would save and reopen
+as Ramsey runs, and constructing one would delete a live Ramsey); **η against the full repeat**, with the wall-clock
+and the thesis's τ-based figures beside it.
+**Consequences.** The slope needs no field calibration, but it is not a measured field response: a Helmholtz step is
+the positive control once the coils are calibrated. The class duplicates Ramsey's pulse sequence (≈ 40 lines), so a
+change to Ramsey's timing must be copied by hand; a test checks the two still match.
