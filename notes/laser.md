@@ -291,3 +291,29 @@ round Gaussian beam of 1/e² diameter d, the peak is 8P/(πd²): at 3 W, 191 W/m
 takes d ≥ 0.28 mm to stay under 100, which no longer fits the 0.25 mm aperture. An elliptical beam fitted to the
 0.25 × 1 mm aperture (0.2 × 1 mm: 38 W/mm²) satisfies both. So the beam's size and shape at the AOM decide both the
 efficiency and whether it is within the rating; check it (T021).
+
+<a id="L14"></a>
+## L14 The focus at the AOM: ~7× over the density limit, and a divergence that costs efficiency (2026-12-02)
+
+**Optics (user):** ~3 W, collimated Gaussian, ~3.3 mm diameter (taken as 1/e²), f = 500 mm lens, AOM at the focus.
+Wavelength taken as 532 nm (not stated in the repo).
+
+| quantity | value |
+|---|---|
+| waist at the AOM | 1/e² diameter **0.10 mm** (radius 51 µm); Rayleigh range 15.6 mm |
+| peak intensity | **~725 W/mm²**; mean over the 1/e² disc ~310 W/mm² (datasheet max 100 W/mm²) |
+| full beam divergence | **6.6 mrad** (= 3.3 mm / 500 mm) |
+| Bragg angle; 0–1 separation | 8.0 mrad; 16.1 mrad (datasheet >13 mrad: consistent) |
+| rise time 0.66·d/V | 11 ns (0.20 mm: 22 ns; 0.25 mm: 28 ns) |
+
+**Reading.** The intensity at the focus is 3–7× the datasheet's limit, whichever way it is meant (peak or mean): a
+plausible cause of damage to the AOM's coatings or crystal over months. And a tight focus gives a wide spread of
+angles, 6.6 mrad, which the sound column can only partly match: that lowers the best efficiency and raises the RF it
+takes, which is what §L11 and §L10 saw (53 %; a peak needing ~6 W). This setting suits fast switching (11 ns), which a
+photodiode experiment with µs laser pulses does not need.
+
+**What would fit both limits** at 3 W: a beam about 0.2 mm across in the aperture's narrow direction and up to ~1 mm in
+the other (elliptical, cylindrical optics; ~38 W/mm² peak at 0.2 × 1 mm), with a 22 ns rise. A round beam cannot do
+both at 3 W: it needs d ≥ 0.28 mm for 100 W/mm² peak, larger than the 0.25 mm aperture (with a 1.46 m lens: 0.30 mm;
+1.22 m: 0.25 mm, 122 W/mm² peak, 61 mean). Which way the 0.25 mm runs (along the sound, presumably) is to be confirmed
+on the drawing or with AA. Look at the AOM's faces (laser off) for marks.
