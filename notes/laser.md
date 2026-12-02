@@ -269,3 +269,12 @@ measure the efficiency again; check the beam's size at the AOM against the 0.25 
 17 %, alignment or beam size was the limit, and the QRF alone may do. (2) The QRF's output on a scope through the
 20 dB attenuator, ≈1.9 Vpp (§L10). (3) If neither explains it, the AOM may have degraded; the old chain with the QRF at
 no more than ~20 dBm (≤ 4 W at the AOM) gives the light back in the meantime.
+
+<a id="L12"></a>
+## L12 Should 29.7 dBm be enough for a healthy, aligned AOM? (2026-12-02)
+
+Not certainly, but 17 % is far below what it should give. The drive for the peak is not on the datasheet; AA's listing
+("RF power < 2W") and the 4 W rating suggest 1–3 W at 532 nm. On the sin² curve, 0.93 W against a peak at 1, 2, 3 or
+4 W gives 100, 79, 59 or 47 % of the maximum, so 80, 63, 47 or 38 % efficiency for an AOM that reaches 80 %. Getting
+17 % from an 80 % AOM would need its peak at ~10 W, which no 4 W-rated AOM needs. So 0.93 W may fall somewhat short of
+the peak, but the shortfall to 17 % is the alignment, the beam, the AOM's health or the QRF's real output (§L11).
