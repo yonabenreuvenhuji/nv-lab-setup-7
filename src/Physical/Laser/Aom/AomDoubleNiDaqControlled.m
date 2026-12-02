@@ -25,7 +25,7 @@ classdef AomDoubleNiDaqControlled < LaserPartAbstract
     methods
         function obj = AomDoubleNiDaqControlled(laserName, pgChannelStruct, channelOneStruct, channelTwoStruct, minVal, maxVal)
             % AOM is made of 3 parts, all are created elsewhere
-            obj@LaserPartAbstract(laserName, minVal, maxVal, NiDaq.UNITS);
+            obj@LaserPartAbstract(laserName, minVal, maxVal, [], NiDaq.UNITS);   % 4th argument is the calibration function, 5th the units
             
             %%% Create swapper
             swapperName = sprintf('%s swapper', laserName);

@@ -18,7 +18,7 @@ classdef AomNiDaqControlled < LaserPartAbstract & NiDaqControlled
     methods
         % Constructor
         function obj = AomNiDaqControlled(name, niDaqChannel, minVal, maxVal)
-            obj@LaserPartAbstract(name, minVal, maxVal, NiDaq.UNITS)
+            obj@LaserPartAbstract(name, minVal, maxVal, [], NiDaq.UNITS)   % 4th argument is the calibration function, 5th the units
             obj@NiDaqControlled(name, niDaqChannel, minVal, maxVal);
             obj.niDaqChannel = niDaqChannel;
             

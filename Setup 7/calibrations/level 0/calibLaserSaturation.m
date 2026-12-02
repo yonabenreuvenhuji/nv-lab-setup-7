@@ -90,12 +90,8 @@ function results = calibLaserSaturation(aomValues, integrationTime, nRepeats, da
 
     fprintf('\n=== calibLaserSaturation: %d power points, %g s x %d per point ===\n', ...
             nPts, integrationTime, nRepeats);
-    % NOTE the units string says '%' but the values are VOLTS. LaserPartAbstract's
-    % constructor is (name, minVal, maxVal, func, units) and AomNiDaqControlled
-    % calls it with 4 arguments, so NiDaq.UNITS lands in the 'func' slot and 'units'
-    % falls back to its default of '%'. The numbers are niDaq volts.
-    fprintf('AOM range [%g, %g] V  (the class labels this "%s" -- see the code comment)\n', ...
-            aom.minValue, aom.maxValue, aom.units);
+    % The values are NI-DAQ volts on the QRF's modulation input.
+    fprintf('AOM range [%g, %g]%s\n', aom.minValue, aom.maxValue, aom.units);
 
     % ---- zero point ------------------------------------------------------
     if isempty(dark)
@@ -507,7 +503,7 @@ function results = calibLaserSaturation(aomValues, integrationTime, nRepeats, da
 
     subplot(2,1,2);
     errorbar(aomValues, pw, pwE, '.-');
-    xlabel(sprintf('AOM value (%s)', aom.units));
+    xlabel(sprintf('AOM control voltage (%s)', strtrim(aom.units)));
     ylabel('measured power (monitor V)');
     title('AOM response -- the knob, not the physics');
 
@@ -610,7 +606,7 @@ function results = finishPlots(results, aomValues, pw, pwE, norm, normE, aom)
         end
         ylim(yl);
     end
-    xlabel(sprintf('AOM value (%s)', aom.units));
+    xlabel(sprintf('AOM control voltage (%s)', strtrim(aom.units)));
     ylabel('fluorescence / reference');
     title('this is the curve that IS reproducible -- shaded band is the flat top');
 end

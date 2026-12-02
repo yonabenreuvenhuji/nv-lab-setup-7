@@ -68,7 +68,7 @@ by plain merges.
 
 **Setup 7 is built unlike the lab's other setups**, and reasoning from a confocal single-NV setup gets it wrong:
 
-- **Not confocal.** A wide, high-power green beam lights the whole diamond: up to 10 W, about 0.5 W at present.
+- **Not confocal.** A wide, high-power green beam lights the whole diamond: up to 10 W; about 3 W before the AOM at present (2 Dec 2026), and what reaches the diamond is not measured.
 - **A photodiode, not an SPCM** (Thorlabs DET100A2), read by a digitizer: it takes the angles and the power. Its cost
   is a lowish bandwidth. The signal is a voltage, not counts.
 - **Dense NV diamonds** (now DNVB1), measured as an ensemble.
