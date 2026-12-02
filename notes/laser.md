@@ -157,3 +157,33 @@ history, not known).
 
 **Update (2026-12-02):** the label on the back reads **QRF241**, so each channel has its own 2 W amplifier and the
 direct connection of §L6 is possible. The front panel's "A02002" is not the model; most likely a serial number.
+
+<a id="L7"></a>
+## L7 Could the high drive have damaged anything, and is 0 V really the most power? (2026-12-02)
+
+**Damage, part by part,** at the 23.7 dBm setting (§L5): the QRF works at 0.23 W of its 2 W; the attenuator at 0.23 W
+of its 2 W; the amplifier's input at +3.7 dBm of its +10 dBm, and running near compression does not harm a class A
+amplifier that has a thermal cut-off. None of these was stressed. **The AOM is the one at risk:** nominally up to
+~8 W against its 4 W maximum, which can heat or degrade the transducer and lower the efficiency. The data neither show
+nor rule it out. The AOM's peak moved from −0.117 V (16 Aug) to 0 V (3 Nov) in slider terms: that is either the QRF's
+power turned down by ~2.2 dB in between, or the AOM needing more drive for the same efficiency, which is what a
+degrading transducer or a changed alignment would do. Which one is not known; whoever ran the setup may remember a
+change to the QRF.
+
+**Checks for the AOM:** (1) diffraction efficiency with an optical power meter: first-order power at the peak drive
+over the transmitted power with the RF off; the datasheet says >80 % for this model; well below that with the Bragg
+angle optimised points at damage. (2) Whether the housing runs hot at the present drive (rated +10 to +40 °C).
+(3) The diffracted spot's shape: a distorted spot that worsens with drive points at thermal effects.
+
+**Is 0 V the most power?** Within the slider's range, yes, by three independent pieces: the code writes the slider
+value to `ao0` unchanged (no calibration function, §L1); the QRF adds gain × V to the set amplitude (manual section
+4.1), so 0 V adds nothing and negative volts take away; and both sweeps of §L3, in random order, gave the most
+fluorescence and laser-monitor signal at 0 V and none below −0.51 V. But 0 V is not the QRF's absolute maximum: it
+gives exactly the set `POW`. A positive voltage would add more, up to `LIMIT`; the DAQ range just stops at 0. Expected
+RF power against the slider, from the cutoff: P(V) = P(0 V) · ((V − Vc)/(−Vc))², Vc ≈ −0.515 V at 23.7 dBm; e.g. −0.25 V
+gives −5.8 dB.
+
+**Direct checks of the mapping:** a voltmeter on `ao0` at three slider values (the DAQ writes what the slider says);
+the QRF's AM gain from its menu (`GAIN,ch,AM`: positive, about (set amplitude / full scale) / 0.515 V); and, once the
+AOM is driven straight from the QRF, its RF output through the VAT-20W2+ (2 W rating, enough for the QRF alone) into a
+power meter or a 50 Ω scope while the slider steps, against the formula above.
