@@ -69,10 +69,11 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>🧪 experiments — 0 open</summary>
+<summary>🧪 experiments — 1 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
+| 🧪 | **T023** | 2026-12-02 | Claude | After Yona's go-ahead on the method: build the fixed-τ Ramsey magnetometry experiment on the engine (phase or detuning sweep at fixed τ, then a parked repeat for the noise) and the sensitivity analysis | [`notes/sensitivity.md` §S1](notes/sensitivity.md#S1) |
 
 </details>
 

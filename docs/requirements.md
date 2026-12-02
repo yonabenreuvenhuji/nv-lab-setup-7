@@ -45,3 +45,9 @@ hand-written handoff, while still running MATLAB on this PC. — *Yona, 2 Dec 20
 ### R6 New pulse sequences are quick to build on the AWG
 Setup 7's work is dynamical decoupling in dense NV diamonds, so new pulse sequences and experiments will keep coming;
 each is built on the walk engine following `Setup 7/md/AWG_EXPERIMENT_GUIDE.md`. — *Yona, 2 Dec 2026* · P1 must
+
+<a id="R7"></a>
+### R7 The DC magnetic sensitivity of DNVB1
+Measure the magnetic sensitivity (T/√Hz) of the diamond in the setup now, by Ramsey off resonance as in
+`papers/Linh_thesis_compact_pqprint.pdf` §2.3 and App. A.2; the experiment is built only after Yona's go-ahead on the
+method ([`notes/sensitivity.md` §S1](../notes/sensitivity.md#S1)). — *Yona, 2 Dec 2026* · P1 must

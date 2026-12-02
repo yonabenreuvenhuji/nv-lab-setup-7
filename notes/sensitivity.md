@@ -1,0 +1,71 @@
+# DC magnetic sensitivity of DNVB1 by Ramsey
+
+Ids are `S1`, `S2`, … (`notes/README.md`).
+
+---
+
+<a id="S1"></a>
+## S1 The method in the reference, and what changes for setup 7 (2026-12-02)
+
+**Source.** `papers/Linh_thesis_compact_pqprint.pdf`: L. M. Pham, *Magnetic Field Sensing with Nitrogen-Vacancy Color
+Centers in Diamond*, PhD thesis, Harvard, 2013. Chapter 2, §2.3 "DC magnetometry: Ramsey sequence" (thesis pp. 26–27),
+with the derivation in Appendix A.2 (pp. 99–100). The equations below were rebuilt from `pdftotext` output, which
+garbles the symbols (no page renderer on the lab PC); the structure is unambiguous, but check them against the PDF.
+
+**The sequence (§2.3.1).** A known bias field B0 splits the four NV orientation classes and the ±1 states. Laser
+polarises to |0>; π/2 makes a |0>,|+1> superposition; free precession for τ accumulates φ = 2π γ B τ, with
+γ = gμB/h ≈ 2.8 MHz/G (28 GHz/T) and B the unknown extra field's projection on the chosen class's axis; a second π/2
+maps the phase onto population, read optically. Two read-outs:
+
+1. **Sweep τ and Fourier-transform the fringes.** A shift δν of the fringe frequency from what B0 predicts gives
+   B = δν/γ.
+2. **Fix τ and read the signal.** With a and b the photons per shot at φ = 0 and φ = π,
+   S = (a+b)/2 + (a−b)/2 · cos(2π γ B τ)   (Eq. 2.3). It is periodic in B with period 1/(γτ), so it measures relative
+   fields and fluctuations.
+
+The fringes in the thesis's Fig. 2.2(a) oscillate because the MW is **off resonance**: with a detuning Δ the phase is
+2π(Δ + γB)τ, so Δ acts as a known field and sets the working point of read-out 2.
+
+**The sensitivity (App. A.2).**
+- δB_min = δS / max|∂S/∂B|   (A.8); max|∂S/∂B| = 2πγτ (a−b)/2 = 2πγτ · C · α   (A.9–A.10), with α = (a+b)/2 photons
+  per shot and C = (a−b)/(a+b) the contrast. The slope is largest where the cosine crosses its mean (φ = π/2 mod π).
+- Photon shot noise, δS ≈ √α, gives δB_min ≈ (ħ/gμB) · 1/(C √α τ)   (A.11).
+- η_ramsey = δB_min √t_m ≈ (ħ/gμB) · 1/(C √(α τ))   (A.12, Eq. 2.4), taking the measurement time t_m ≈ τ.
+- C decays with T2*, so the optimum is at τ ≈ T2*: η ≈ (ħ/gμB) · 1/(C √(α T2*))   (A.13, Eq. 2.5). ħ/gμB = 1/(2πγ)
+  = 5.7 × 10⁻¹² T·s.
+- The thesis notes that spin-projection noise and "other noise sources, such as electronic noise" can dominate
+  instead of shot noise.
+
+**What does not carry over to setup 7 (CLAUDE.md §2.2), and what replaces it** (my reading, not the thesis's):
+
+- **No photon count.** The photodiode gives volts, and the plotted signal is the per-repeat ratio signal/reference
+  (CLAUDE.md §5). So α and δS = √α cannot be used: the noise σ_S is measured instead, and the slope is measured on
+  the same normalised signal. The measured form is η = σ_S(N) · √(N · T_rep) / max|∂S/∂B|, where σ_S(N) is the
+  spread of the normalised signal averaged over N repeats.
+- **t_m ≈ τ does not hold.** One repeat with the defaults (10 µs initialisation, 0.5 µs detections, a reference,
+  both projections) lasts about 26 µs at τ = 1 µs (estimated from `AWGExpRamsey`'s defaults, not measured). The
+  honest figure uses T_rep, and the wall-clock figure (walk overhead included) is worth reporting beside it.
+- **Ensemble.** The three other orientation classes add fluorescence but no signal, lowering C; B is the projection
+  on the driven class's axis.
+- **Hyperfine.** The ¹⁴N splitting (2.16 MHz) makes the signal a sum of three cosines (what `ramseyFitRobust`
+  fits). At fixed τ the slope is full only near a hyperfine revival, τ ≈ k/2.16 MHz = k · 0.46 µs. (The thesis's
+  example τ = 0.49 µs is close to the first one; whether that is why is not said.)
+- **Calibrating the slope without moving the field.** Since Δ and γB enter φ the same way, stepping the MW
+  frequency (or the AWG phase θ of the second π/2, φ → φ + θ) at fixed τ traces S(B) with ∂S/∂B = γ ∂S/∂Δ
+  = 2πγτ ∂S/∂θ. A known Helmholtz step is the positive control (CLAUDE.md §1 rule 3), once the coils are calibrated.
+
+**The proposed measurement** (not started; waits for Yona's go-ahead to build, TODO T023):
+
+1. Bias field on, pick one line by pulsed ESR, away from the resonator dip (CLAUDE.md §1 rule 9); π/2 time from
+   Rabi.
+2. Ramsey τ-sweep at a deliberate detuning of a few MHz (the existing `AWGExpRamsey`, frequency set off the line):
+   T2*, C and the fringe frequency on DNVB1, none of which is known (CLAUDE.md §6.2).
+3. Fix τ near T2* on a hyperfine revival; sweep the second pulse's phase (or the detuning) over a few fringes; fit
+   the sinusoid; max slope → ∂S/∂B. **This is the new experiment.**
+4. Park at the max-slope point and repeat: σ_S versus N, checking that it falls as 1/√N (where it stops, drift
+   takes over), with a MW-off run beside it to separate the optical and electronic noise.
+5. η from the formula above, for a few τ, to find the optimum.
+
+**Expected result, stated before any data** (CLAUDE.md §6.2): of order 1 µT/√Hz, within 0.1–10 µT/√Hz. This rests on
+nothing measured here: only on dense ensembles read by a photodiode, a contrast of about 1 %, and the AOM and its
+optics in their present state (TODO T021, T022), which would make it worse.
