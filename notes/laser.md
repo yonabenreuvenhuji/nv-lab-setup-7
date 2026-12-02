@@ -100,3 +100,13 @@ look at the cabling separates these.
 - The laser monitor (digitizer input 2) clips at 199.7 mV: in the 23.7 dBm run it reads the same from −0.1 to 0 V. It
   cannot measure the green near full power at its present range; the 23 Nov top panel stops at 0.2 V for the same
   reason.
+
+<a id="L4"></a>
+## L4 What the QRF would be set to with no loss before the amplifier (2026-12-02)
+
+QRF setting = power wanted at the AOM − 35.6 dB (ZHL-03-5WF+ gain at 180 MHz), assuming lossless cables. The AOM's
+datasheet gives no drive power for peak efficiency, only the 4 W maximum; AA's web listing says "RF power < 2W". So:
+2 W (+33.0 dBm) → **−2.6 dBm**; 1 W (+30.0 dBm) → −5.6 dBm; the 4 W maximum (+36.0 dBm) → **+0.4 dBm**, which is
+therefore the ceiling for the QRF's `LIMIT` in that case. The amplifier's own +10 dBm input limit is never the binding
+one. The 23.7 dBm on the QRF is 21–29 dB above these, which is the size of the loss or discrepancy §L3 cannot place.
+The exact optimum is on AA's test sheet for the unit, if it came with one.
