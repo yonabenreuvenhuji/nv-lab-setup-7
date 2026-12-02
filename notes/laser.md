@@ -201,3 +201,25 @@ than the slider says. Removing them is safe for the QRF (5 kΩ, ±1 V against a 
 nothing at 0 V, but it can stretch the slider scale: the cutoff, −0.515 V now, would move toward 0 by the same factor.
 To see first: a voltmeter at the QRF's input at −0.6, −0.3 and 0 V on the slider; after any change, one sweep
 (§L3) to re-find the cutoff, since saved AOM voltages (setup state, calibration outputs) assume the present scale.
+
+<a id="L9"></a>
+## L9 Rewired: QRF241 straight to the AOM; its limit stops at 29.7 dBm (2026-12-02)
+
+The user removed the attenuator and the amplifier ([`docs/decisions.md` §A8](../docs/decisions.md#A8)). The QRF lets
+`LIMIT` go no higher than **29.7 dBm (0.93 W)** on this channel, although the manual's specification is +33 dBm max.
+Not known why: perhaps this unit's calibrated maximum at 180 MHz (DDS output falls toward the 200 MHz top), perhaps an
+older hardware revision than the manual's Rev5; the test report shipped with the unit would say.
+
+**Is 0.93 W enough? Prediction before the sweep**, with the QRF at 29.7 dBm and the same optics as the §L3 runs
+(31.1 mV fluorescence at 0 V through the old chain at 23.7 dBm):
+- AOM peak at or below 0.93 W: the curve flattens or turns over before 0 V, and the fluorescence at 0 V is about
+  31 mV.
+- AOM peak at 2 W: 0.93 W is 47 % of it, so about 78 % of the light: ~24 mV at 0 V, still rising.
+- Clearly above 31 mV: the old chain was driving the AOM past its peak.
+Drift between the runs was about 1 %; compare raw fluorescence, not `fl/ref`.
+
+**The slider's range.** The AM gain is a percentage of the full-scale amplitude per volt, so it does not follow `POW`.
+At 29.7 dBm the set amplitude is 2.0× that at 23.7 dBm (if the QRF's dBm are right, §L3), and the cutoff moves from
+−0.515 V to about **−1.03 V**, past the DAQ's −0.6 V. The slider's bottom then leaves about 22 dBm on, 17 % of the
+power, instead of turning the RF off. Doubling the AM gain on the QRF would put the cutoff back at about −0.515 V
+(if the splitter of §L8 is still in the line; the factor is in commanded volts either way).
