@@ -138,3 +138,19 @@ them apart. The August curve, which fell past its maximum, shows the AOM's own p
 50 Ω scope input), and at the amplifier output through a high-power attenuator rated for at least 10 W (the VAT-20W2+
 is 2 W: not usable there) into a power meter or scope. For the AOM's 4 W at most, with a healthy amplifier and this
 attenuator, the QRF would be at or below +20.4 dBm (1 W: +14.4 dBm, 2 W: +17.4 dBm).
+
+<a id="L6"></a>
+## L6 Option: drive the AOM from the QRF directly, without the amplifier (2026-12-02)
+
+Asked by the user. The QRF manual (v1.0.0, for the QRF241) says each channel has its own 2 W amplifier, "direct
+output of up to 2W per channel", default power `LIMIT` +30 dBm; the output tolerates an open circuit but must never be
+shorted, and a channel with no load should not be enabled. The datasheet's "0 to +36 dBm" is for the amplified
+version; the 041 appears to be the version without (not confirmed: check the model on the unit).
+
+If the unit is a 241: QRF → AOM directly gives up to about 2 W (+33 dBm), the displayed power is the AOM's power less
+a cable's fraction of a dB, and `LIMIT` protects the AOM itself. AA's listing ("RF power < 2W") suggests 2 W is
+enough for this AOM, but whether its peak lies within 2 W is not known until a slider sweep shows the curve flatten or
+turn over before the top. Reflections are not a reason for the amplifier: the AOM's VSWR <1.2 reflects under 1 % of the
+power, the QRF tolerates mismatch, and an amplifier does not absorb what comes back at its output. The 20 dB
+attenuator is most likely there to keep the QRF's output under the amplifier's +10 dBm input (a guess about the
+history, not known).
