@@ -74,7 +74,7 @@ table; the Urgent block is generated.
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
-| 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2) |
+| 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings: cell 2 of `runScriptRamseySensitivity`), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2) |
 
 </details>
 

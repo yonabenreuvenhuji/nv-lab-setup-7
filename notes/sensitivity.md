@@ -102,20 +102,9 @@ Yona approved the design of §S1 ("do your design"); the choices are in
 (46 µs initialisation, 3.15 µs detections) one repeat is **190.5 µs** at τ = 0.46 µs, ~400 τ: η against the sequence
 time will be about √(190.5/0.46) ≈ 20× the thesis's t_m ≈ τ figure. The prediction of §S1 is left as it was made.
 
-**Running it in the lab** (after `setup7Session`, as the run script's cells):
-
-```matlab
-p = AWGExpRamseyPhase;
-p.loadJsonParams('all', jsonLocation);
-p.tau = 0.46;                   % us; near T2*, on a 14N revival (k x 0.463 us)
-p.phases = 0:15:345;            % deg
-p.repeats = 3000; p.averages = 10; p.balancedSequence = 1;
-p.run;
-o = ramseySensitivity(struct('exp', p));
-
-p.phases = o.obs(1).parkAt;     % the two max-slope phases
-p.averages = 100;
-p.run;
-o2 = ramseySensitivity(struct('exp', p, 'slope', o));
-```
-Before trusting it: walk against classic (`p.useSequenceWalk = false`) on the same settings, as the guide's lab check.
+**Running it in the lab:** `Setup 7/experiments/runScriptRamseySensitivity.m`, after its session cell: (1) the
+phase sweep, giving the slope and the phases to park at; (2) the same sweep in classic, printing how far apart walk and
+classic come out (needed until they have been seen to agree, T024); (3) the parked run, giving η and σ against the
+number of averages. It sets `askQuestions = false`, so cells 2 and 3 restart without the "parameters changed" dialog.
+Ran all three cells offline on the dummy setup (fewer repeats, no autosave): walk and classic agree exactly, and the
+parked run takes the sweep's slope. The η values are meaningless there, as the dummy has no noise.
