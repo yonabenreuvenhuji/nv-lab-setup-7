@@ -154,3 +154,6 @@ turn over before the top. Reflections are not a reason for the amplifier: the AO
 power, the QRF tolerates mismatch, and an amplifier does not absorb what comes back at its output. The 20 dB
 attenuator is most likely there to keep the QRF's output under the amplifier's +10 dBm input (a guess about the
 history, not known).
+
+**Update (2026-12-02):** the label on the back reads **QRF241**, so each channel has its own 2 W amplifier and the
+direct connection of §L6 is possible. The front panel's "A02002" is not the model; most likely a serial number.
