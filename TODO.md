@@ -35,6 +35,7 @@ table; the Urgent block is generated.
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🔬 | **T021** 🔴 | 2026-12-02 | Yona | Efficiency was 53 % through the old chain (datasheet >80 %) and ~17 % at direct drive: the focus at the AOM is 0.10 mm, ~725 W/mm² against a 100 W/mm² limit (`notes/laser.md` L14): inspect the AOM's faces, redesign the focus (elliptical, ~0.2 × 1 mm), realign the Bragg angle, and measure the efficiency again | [`notes/laser.md` §L11](notes/laser.md#L11) |
+| 🔬 | **T022** 🔴 | 2026-12-02 | Yona | The AOM is back on QRF → 20 dB → ZHL-03-5WF+ (stopgap, `docs/decisions.md` A9): nominally ~8 W of RF against its 4 W rating. Measure the RF at the AOM (or the QRF's output on a scope), and after the optics of T021, set the drive to the AOM's measured efficiency peak with `LIMIT` protecting it | [`notes/laser.md` §L17](notes/laser.md#L17) |
 
 <!-- /URGENT -->
 
@@ -46,8 +47,8 @@ table; the Urgent block is generated.
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🔬 | **T019** | 2026-12-02 | Yona | Check the AOM for damage from the high drive (diffraction efficiency vs the datasheet's >80 %, housing temperature, spot shape), and validate the slider mapping (voltmeter at the QRF's modulation input, after the splitter and terminator of `notes/laser.md` L8; QRF AM gain; RF power vs slider) | [`notes/laser.md` §L7](notes/laser.md#L7) |
-| 🔬 | **T020** | 2026-12-02 | Yona | Sweep the slider with the QRF at 29.7 dBm, direct to the AOM, and compare the fluorescence at 0 V to 31.1 mV; then double the QRF's AM gain so the slider's bottom turns the RF off again. Live reading was ~10 mV: also check the QRF's output on a scope through the 20 dB attenuator (≈1.9 Vpp expected), `notes/laser.md` L10 | [`notes/laser.md` §L9](notes/laser.md#L9) |
 | 🔬 | **T021** 🔴 | 2026-12-02 | Yona | Efficiency was 53 % through the old chain (datasheet >80 %) and ~17 % at direct drive: the focus at the AOM is 0.10 mm, ~725 W/mm² against a 100 W/mm² limit (`notes/laser.md` L14): inspect the AOM's faces, redesign the focus (elliptical, ~0.2 × 1 mm), realign the Bragg angle, and measure the efficiency again | [`notes/laser.md` §L11](notes/laser.md#L11) |
+| 🔬 | **T022** 🔴 | 2026-12-02 | Yona | The AOM is back on QRF → 20 dB → ZHL-03-5WF+ (stopgap, `docs/decisions.md` A9): nominally ~8 W of RF against its 4 W rating. Measure the RF at the AOM (or the QRF's output on a scope), and after the optics of T021, set the drive to the AOM's measured efficiency peak with `LIMIT` protecting it | [`notes/laser.md` §L17](notes/laser.md#L17) |
 
 </details>
 
@@ -137,10 +138,11 @@ table; the Urgent block is generated.
 ## Dropped
 
 <details>
-<summary>Dropped — 1</summary>
+<summary>Dropped — 2</summary>
 
 | | id | raised | owner | task | dropped |
 |---|---|---|---|---|---|
 | 🔬 | **T001** | 2026-11-29 | Yona | Rabi walk vs classic: f differs by 0.3% (6.4 statistical σ); drift or an ordering effect, unresolved. Repeat both back to back | 2026-12-02: Yona judges a 0.3% difference too small to pursue |
+| 🔬 | **T020** | 2026-12-02 | Yona | Sweep the slider with the QRF at 29.7 dBm, direct to the AOM, and compare the fluorescence at 0 V to 31.1 mV; then double the AM gain; check the QRF's output on a scope (`notes/laser.md` L10) | 2026-12-02: wiring back on the old chain ([`docs/decisions.md` §A9](docs/decisions.md#A9)); the RF check moves to T022 |
 
 </details>

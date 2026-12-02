@@ -353,3 +353,19 @@ with 532 nm AR coatings at these powers. **Not known:** how large the sound colu
 length is not on the datasheet), so the best beam size along the sound direction, and with it whether 80 % is
 reachable, is AA's to say; ask them for the recommended beam at 532 nm. After building: tilt for the most first-order
 power, then raise the QRF in steps to find the RF peak.
+
+<a id="L17"></a>
+## L17 Back to the old chain, as a stopgap (2026-12-02)
+
+The user returned the AOM's wiring to how it was at the start of the day: QRF241 → VAT-20W2+ (20 dB) → ZHL-03-5WF+ →
+AOM, the QRF back at its earlier setting (23.7 dBm, AM gain +100 % FS, as in §L3 and §L10), the optics unchanged
+(about 3 W green, the 0.10 mm focus of §L14). One change stays: the **terminator on the splitter of the DAQ's `ao0`
+line (§L8) is off**; the user measured before and after and saw no difference, which fits §L10 (the QRF already saw
+the commanded volts within ~3 %). Reverses [`docs/decisions.md` §A8](../docs/decisions.md#A8) for now
+([§A9](../docs/decisions.md#A9)).
+
+**What this leaves running, known and not fixed:** nominally ~8 W of RF at the AOM against its 4 W rating (§L5), not
+measured; and ~725 W/mm² at the focus against 100 W/mm² (§L14). The level-0 curve, the slider's scale and saved AOM
+voltages are those of before the rewiring (§L3: cutoff −0.515 V, 53 % efficiency, §L11), so nothing needs
+recalibrating for the stopgap itself. Dealing with it properly: the optics first (T021), then the RF drive set to the
+AOM's measured peak (T022).

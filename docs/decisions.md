@@ -83,7 +83,7 @@ this repo is touched; on the lab PC anything but the Google Drive folder, which 
 it is on first.
 
 <a id="A8"></a>
-### A8 The QRF241 drives the green AOM directly · accepted
+### A8 The QRF241 drives the green AOM directly · superseded by A9
 **Context.** The AOM (MQ180-A0,25-VIS, 4 W max) was driven QRF → 20 dB attenuator → ZHL-03-5WF+: nominally ~8 W at the
 AOM with the QRF at 23.7 dBm, and no way to tell the AOM's peak from the amplifier saturating
 ([`notes/laser.md` §L5](../notes/laser.md#L5)). The QRF241 has its own 2 W amplifier per channel.
@@ -92,3 +92,15 @@ user, 2 Dec 2026.
 **Consequences.** The QRF's display is the AOM's power, less the cable, and its `LIMIT` protects the AOM. The unit
 caps `LIMIT` at 29.7 dBm (0.93 W), below the manual's +33 dBm; whether that reaches the AOM's peak is to be seen
 ([`notes/laser.md` §L9](../notes/laser.md#L9)). The slider's scale against the light changes with the QRF power.
+
+<a id="A9"></a>
+### A9 The green AOM back on the old RF chain, as a stopgap · accepted
+**Context.** Driven directly (§A8), the QRF241 tops out at 29.7 dBm (0.93 W) and the AOM gave about a third of the
+light it gave through the old chain ([`notes/laser.md` §L10](../notes/laser.md#L10)). The low efficiency points at the
+optics: a 0.10 mm focus at ~725 W/mm² against a 100 W/mm² limit ([`notes/laser.md` §L14](../notes/laser.md#L14)).
+**Decision.** The wiring returns to QRF → 20 dB attenuator → ZHL-03-5WF+ → AOM, with the QRF at its earlier setting,
+until the optics are redone. The terminator on the DAQ line's splitter stays off (no measured difference). The user,
+2 Dec 2026, knowing it is not a good state to leave.
+**Consequences.** The setup runs as it did, with the old calibration valid. It keeps the known risks: nominally ~8 W of
+RF at a 4 W AOM (not measured) and the over-tight focus. Revisit with T021 (optics) and T022 (RF set to the AOM's
+measured peak, with `LIMIT` protecting it) ([`notes/laser.md` §L17](../notes/laser.md#L17)).
