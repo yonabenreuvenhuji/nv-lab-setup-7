@@ -250,3 +250,22 @@ or the two readings are not comparable.
 **Checks, in order:** (1) a sweep at 29.7 dBm, `aomTest_direct29p7dBm.mat` (§L9), for a comparable number;
 (2) the QRF's real output: through the VAT-20W2+ (fine for ≤2 W) into a 50 Ω scope, expected +9.7 dBm, **≈1.9 V
 peak to peak** at 0 V on the slider; (3) the AOM's diffraction efficiency with an optical power meter (§L7).
+
+<a id="L11"></a>
+## L11 Diffraction efficiency: 53 % through the old chain (2026-12-02)
+
+**Measured by the user, before rewiring:** first-order power at most **53 %** of the laser power entering the AOM,
+with the old chain (QRF 23.7 dBm → 20 dB → ZHL-03-5WF+), slider at its best (0 V). The datasheet says >80 %. The
+10 mV read after rewiring (§L10, at 0 V, confirmed) is 0.32 of the 31.1 mV before, and the NV response is linear in
+the light (§L1), so direct drive at 0.93 W gives about **17 %** efficiency.
+
+53 % at the best drive does not by itself mean damage. Efficiency below the datasheet's, together with a peak that
+needs more RF than expected (§L10: ~6 W), is also what a Bragg angle off its optimum or a beam that is too large or
+too divergent for the 0.25 mm aperture would give: both lower the maximum and push the peak to higher RF power. The
+datasheet's figure assumes an aligned beam of the right size (its rise time is quoted for a 0.09 mm beam).
+
+**Order of checks:** (1) at direct drive, 0.93 W, slider at 0 V, tilt the AOM for the most first-order power and
+measure the efficiency again; check the beam's size at the AOM against the 0.25 mm aperture. If it climbs well above
+17 %, alignment or beam size was the limit, and the QRF alone may do. (2) The QRF's output on a scope through the
+20 dB attenuator, ≈1.9 Vpp (§L10). (3) If neither explains it, the AOM may have degraded; the old chain with the QRF at
+no more than ~20 dBm (≤ 4 W at the AOM) gives the light back in the meantime.
