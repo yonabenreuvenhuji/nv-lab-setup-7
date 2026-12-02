@@ -41,11 +41,12 @@ table; the Urgent block is generated.
 ## Open
 
 <details>
-<summary>🔬 lab — 1 open</summary>
+<summary>🔬 lab — 2 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🔬 | **T016** 🔴 | 2026-12-02 | Yona | The AOM may be getting ~8 W against its 4 W rating: QRF 23.7 dBm − 20 dB attenuator (VAT-20W2+) + 35.6 dB amplifier. Measure the RF at the amplifier's output (through a ≥10 W attenuator) and decide the QRF setting and LIMIT (≤ +20.4 dBm keeps a healthy chain at 4 W) | [`notes/laser.md` §L5](notes/laser.md#L5) |
+| 🔬 | **T019** | 2026-12-02 | Yona | Check the AOM for damage from the high drive (diffraction efficiency vs the datasheet's >80 %, housing temperature, spot shape), and validate the slider mapping (voltmeter at the QRF's modulation input, after the splitter and terminator of `notes/laser.md` L8; QRF AM gain; RF power vs slider) | [`notes/laser.md` §L7](notes/laser.md#L7) |
 
 </details>
 
