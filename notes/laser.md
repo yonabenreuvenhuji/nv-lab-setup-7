@@ -110,3 +110,31 @@ datasheet gives no drive power for peak efficiency, only the 4 W maximum; AA's w
 therefore the ceiling for the QRF's `LIMIT` in that case. The amplifier's own +10 dBm input limit is never the binding
 one. The 23.7 dBm on the QRF is 21–29 dB above these, which is the size of the loss or discrepancy §L3 cannot place.
 The exact optimum is on AA's test sheet for the unit, if it came with one.
+
+<a id="L5"></a>
+## L5 The missing loss is a 20 dB attenuator; nominally the AOM gets about 8 W (2026-12-02)
+
+**Found by the user:** a Mini-Circuits VAT-20W2+ (20 dB, 2 W, DC–6 GHz; "1346" on it, read as a lot or date code)
+between the QRF and the ZHL-03-5WF+. So the chain at slider 0 V, by the displays and datasheets, cable losses ignored:
+
+| point | power |
+|---|---|
+| QRF output (display) | +23.7 dBm, 0.23 W (attenuator rated 2 W: fine) |
+| amplifier input | +3.7 dBm (limit +10 dBm: fine) |
+| amplifier output = AOM input | +39.3 dBm, **8.4 W** |
+
+That is about 3.3 dB over the AOM's 4 W maximum, and 0.5 dB under the amplifier's typical 1 dB compression point
+(+39.8 dBm; the guaranteed minimum is +36 dBm, 4 W), so the real output is somewhat lower: about +39 dBm, near 8 W, for
+a typical unit, or as little as +36–37 dBm, 4–5 W, for one at the minimum. Not measured.
+
+**Correction to §L3** (same day). The 3 dB step does **not** show that the chain is linear. The cutoff voltage is
+where the QRF's own amplitude reaches zero, `−POW amplitude / AM gain`, set inside the QRF; and the light depends
+on that amplitude alone whether or not the amplifier compresses, so a pure shift of the curve is expected either way.
+What §L3 shows is only that the QRF's amplitude changes by the displayed 3 dB against its own AM gain. Likewise the
+flat top at 0 V (§L1) can be the AOM's efficiency peak, the amplifier saturating, or both: the light data cannot tell
+them apart. The August curve, which fell past its maximum, shows the AOM's own peak was within reach then.
+
+**What would settle it:** measure the RF. At the amplifier input (after the attenuator, +3.7 dBm expected, safe for a
+50 Ω scope input), and at the amplifier output through a high-power attenuator rated for at least 10 W (the VAT-20W2+
+is 2 W: not usable there) into a power meter or scope. For the AOM's 4 W at most, with a healthy amplifier and this
+attenuator, the QRF would be at or below +20.4 dBm (1 W: +14.4 dBm, 2 W: +17.4 dBm).
