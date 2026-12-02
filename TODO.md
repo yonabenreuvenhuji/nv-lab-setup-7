@@ -44,7 +44,7 @@ table; the Urgent block is generated.
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🔬 | **T019** | 2026-12-02 | Yona | Check the AOM for damage from the high drive (diffraction efficiency vs the datasheet's >80 %, housing temperature, spot shape), and validate the slider mapping (voltmeter at the QRF's modulation input, after the splitter and terminator of `notes/laser.md` L8; QRF AM gain; RF power vs slider) | [`notes/laser.md` §L7](notes/laser.md#L7) |
-| 🔬 | **T020** | 2026-12-02 | Yona | Sweep the slider with the QRF at 29.7 dBm, direct to the AOM, and compare the fluorescence at 0 V to 31.1 mV; then double the QRF's AM gain so the slider's bottom turns the RF off again | [`notes/laser.md` §L9](notes/laser.md#L9) |
+| 🔬 | **T020** | 2026-12-02 | Yona | Sweep the slider with the QRF at 29.7 dBm, direct to the AOM, and compare the fluorescence at 0 V to 31.1 mV; then double the QRF's AM gain so the slider's bottom turns the RF off again. Live reading was ~10 mV: also check the QRF's output on a scope through the 20 dB attenuator (≈1.9 Vpp expected), `notes/laser.md` L10 | [`notes/laser.md` §L9](notes/laser.md#L9) |
 
 </details>
 

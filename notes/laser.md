@@ -223,3 +223,30 @@ At 29.7 dBm the set amplitude is 2.0× that at 23.7 dBm (if the QRF's dBm are ri
 −0.515 V to about **−1.03 V**, past the DAQ's −0.6 V. The slider's bottom then leaves about 22 dBm on, 17 % of the
 power, instead of turning the RF off. Doubling the AM gain on the QRF would put the cutoff back at about −0.515 V
 (if the splitter of §L8 is still in the line; the factor is in commanded volts either way).
+
+<a id="L10"></a>
+## L10 Direct drive at 29.7 dBm gives about a third of the light; the QRF's AM settings (2026-12-02)
+
+**Reading (user, live, not a sweep):** about **10 mV** of fluorescence with the QRF at 29.7 dBm straight into the AOM,
+against 31.1 mV through the old chain (§L3). Not yet known: the slider value at the time, and whether the live readout
+matches the sweep's dark-subtracted value (the dark is ~0.6 mV, small either way).
+
+**The QRF's settings on that channel:** modulation AM, AM gain **+100 % FS**, FM gain 0 Hz, PM gain 0°, primary
+modulation selectable (none / amplitude / frequency / phase). None of them sets the power at 0 V: that is `POW` alone
+(§L1). The AM gain sets only the slope. FM must stay at 0, or the slider would shift the frequency and the Bragg
+condition with it.
+
+**A cross-check that comes out right:** with +100 % FS per volt, the cutoff at 23.7 dBm, −0.515 V, puts 23.7 dBm at
+0.515 of full scale, so full scale is ≈ **29.5 dBm**: the 29.7 dBm cap the QRF imposes (§L9). So the 29.7 dBm cap is
+the DDS's full-scale amplitude, and the DAQ's commanded volts reach the QRF nearly undivided (within ~3 %), whatever
+the splitter of §L8 is. At 29.7 dBm the cutoff is at −1.0 V, out of the slider's range.
+
+**If the 10 mV holds at 0 V:** 10/31.1 of the light at 0.93 W means, on the sin² curve, 15 % of the AOM's peak power,
+so a peak near **6.3 W**, and the old chain at its peak (or below it, if it was the amplifier saturating, and then
+higher still). A healthy MQ180-A0,25-VIS is rated to 4 W, so it should not need 6 W. Three explanations, none
+checked: the QRF puts out less than it shows; the AOM has degraded (it ran nominally over its rating for months, §L7);
+or the two readings are not comparable.
+
+**Checks, in order:** (1) a sweep at 29.7 dBm, `aomTest_direct29p7dBm.mat` (§L9), for a comparable number;
+(2) the QRF's real output: through the VAT-20W2+ (fine for ≤2 W) into a 50 Ω scope, expected +9.7 dBm, **≈1.9 V
+peak to peak** at 0 V on the slider; (3) the AOM's diffraction efficiency with an optical power meter (§L7).
