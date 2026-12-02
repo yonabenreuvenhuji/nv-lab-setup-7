@@ -39,12 +39,11 @@ table; the Urgent block is generated.
 ## Open
 
 <details>
-<summary>🔬 lab — 2 open</summary>
+<summary>🔬 lab — 1 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
-| 🔬 | **T001** | 2026-11-29 | Yona | Rabi walk vs classic: f differs by 0.3% (6.4 statistical σ); drift or an ordering effect, unresolved. Repeat both back to back | [`Setup 7/md/AWG_REBUILD.md`](Setup%207/md/AWG_REBUILD.md) section 11 |
-| 🔬 | **T004** | 2026-12-01 | Yona | Pulse Streamer calls were slower in the port's session (rearm 44 vs 2.8 ms, upload 243 vs 21 ms, 50 runs 29 vs 24 s): check on the next `labWalkProbe` run | [`Setup 7/md/DAQ_MERGE_LOG.md`](Setup%207/md/DAQ_MERGE_LOG.md) section 7 |
+| 🔬 | **T004** | 2026-12-01 | Yona | Pulse Streamer calls were slower in the port's session (rearm 44 vs 2.8 ms, upload 243 vs 21 ms, 50 runs 29 vs 24 s): check on the next `labWalkProbe` run. Yona's guess (2 Dec): the setup was overworked that session | [`Setup 7/md/DAQ_MERGE_LOG.md`](Setup%207/md/DAQ_MERGE_LOG.md) section 7 |
 
 </details>
 
@@ -81,11 +80,10 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>💻 gui — 1 open</summary>
+<summary>💻 gui — 0 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
-| 💻 | **T003** | 2026-11-30 | Yona | Confirm the 30 Nov experiment-window work (projection picker, envelope picker, Home after zoom, past runs) was seen working on the lab PC, or check it | [`Setup 7/md/HANDOFF.md`](Setup%207/md/HANDOFF.md) |
 
 </details>
 
@@ -112,10 +110,11 @@ table; the Urgent block is generated.
 ## Done
 
 <details>
-<summary>Done — 8</summary>
+<summary>Done — 9</summary>
 
 | | id | raised | owner | task | done → |
 |---|---|---|---|---|---|
+| 💻 | **T003** | 2026-11-30 | Yona | Confirm the 30 Nov experiment-window work (projection picker, envelope picker, Home after zoom, past runs) was seen working on the lab PC, or check it | 2026-12-02 → Yona confirms they work on the lab PC, see `reports/2026-12-02.md` |
 | 🧭 | **T005** | 2026-12-02 | Yona | Fill `CLAUDE.md` §2.1: what setup 7 is for scientifically, if a session needs it | 2026-12-02 → `CLAUDE.md` §2.1: ensemble NV, dynamical decoupling |
 | 🧭 | **T006** | 2026-12-02 | Yona | Fill `CLAUDE.md` §2.2: the physics premise an outsider would get wrong, if any | 2026-12-02 → `CLAUDE.md` §2.2: the unconventional hardware |
 | 🧭 | **T007** | 2026-12-02 | Yona | Fill `CLAUDE.md` §5: how a saved experiment file is laid out, where the signal is, its units | 2026-12-02 → `CLAUDE.md` §5, read from the save code |
@@ -130,9 +129,10 @@ table; the Urgent block is generated.
 ## Dropped
 
 <details>
-<summary>Dropped — 0</summary>
+<summary>Dropped — 1</summary>
 
 | | id | raised | owner | task | dropped |
 |---|---|---|---|---|---|
+| 🔬 | **T001** | 2026-11-29 | Yona | Rabi walk vs classic: f differs by 0.3% (6.4 statistical σ); drift or an ordering effect, unresolved. Repeat both back to back | 2026-12-02: Yona judges a 0.3% difference too small to pursue |
 
 </details>
