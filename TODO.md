@@ -39,10 +39,11 @@ table; the Urgent block is generated.
 ## Open
 
 <details>
-<summary>🔬 lab — 0 open</summary>
+<summary>🔬 lab — 1 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
+| 🔬 | **T016** | 2026-12-02 | Yona | Read the AOM's QRF channel off its front panel: set power (dBm), AM gain, LIMIT, and the IP:port it shows. Power at the AOM at 0 V = that dBm + 35.6 dB − cable loss. Set LIMIT no higher than the current power: the ZHL-03-5WF+ input takes +10 dBm at most | [`notes/laser.md` §L1](notes/laser.md#L1) |
 
 </details>
 
@@ -79,10 +80,11 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>💻 gui — 0 open</summary>
+<summary>💻 gui — 1 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
+| 💻 | **T017** | 2026-12-02 | Yona | AOM slider: it now reads volts (−0.6 to 0 V) instead of a false `%`. Keep volts, or show % of maximum light from the level-0 calibration (0 V = 100 % on 23 Nov)? | [`notes/laser.md` §L1](notes/laser.md#L1) |
 
 </details>
 

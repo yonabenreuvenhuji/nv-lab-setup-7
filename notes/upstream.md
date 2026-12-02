@@ -11,3 +11,10 @@ last, with the commit, the files, and what other setups would notice. Ids are `U
 Everything setup 7 changed in shared code before this file existed is listed file by file in
 `Setup 7/md/DAQ_MERGE_LOG.md`, sections 3 ("Ours", "Both, combined by hand") and 7 (the port onto `SignalGenerator`).
 New entries go below.
+
+<a id="U2"></a>
+## U2 AOM units passed in the right slot (2026-12-02)
+`src/Physical/Laser/Aom/AomNiDaqControlled.m`, `AomDoubleNiDaqControlled.m`: the constructors passed `NiDaq.UNITS` as
+`LaserPartAbstract`'s 4th argument (the calibration function), so every NI-DAQ AOM showed its voltage labelled `%`.
+They now pass `[]` 4th and the units 5th. Other setups would see their AOM slider and laser readouts say ` V` instead of
+`%`; the numbers and what is written to the DAQ are unchanged. Why: [`notes/laser.md` §L1](notes/laser.md#L1).
