@@ -1,0 +1,83 @@
+# Decisions
+
+Every design or method choice that someone might later question: what forced it, what was chosen, what it costs. A
+decision is written when it is made, changed or reversed, and the code, the analysis and the other files cite it by its
+id.
+
+Ids are stable anchors: **never renumber**. A reversed decision keeps its id, with its status changed and a pointer to
+the one that replaced it.
+
+Each entry:
+
+```
+<a id="A<n>"></a>
+### A<n> <a short name> · <proposed | accepted | superseded by A<m>>
+**Context.** What forced a choice, and the options.
+**Decision.** What was chosen, by whom, and when.
+**Consequences.** What it makes easy, what it makes hard, and what would make us revisit it.
+```
+
+---
+
+<!-- The first decisions go below. -->
+
+<a id="A1"></a>
+### A1 Adopt upstream's DAQ_father_class design · accepted
+**Context.** The repo was forked from upstream's old `main`; setup 7's Drive code then brought back the older core
+(`FrequencyGenerator`, no `SignalGenerator`). Upstream's real line, `DAQ_father_class`, has a year of fixes on top.
+**Decision.** Setup 7 moves fully onto `DAQ_father_class` (`SignalGenerator`, the `Daq` parent class,
+`buildSequence`), keeping setup 7's own work on top. Yona, 1 Dec 2026. The record of it is `Setup 7/md/DAQ_MERGE_LOG.md`.
+**Consequences.** Upstream fixes arrive by plain merges, three-way against `ac2b08f`. Other setups' code is kept working
+where that is cheap. Revisit if upstream's line stops moving or diverges from setup 7's needs.
+
+<a id="A2"></a>
+### A2 `main` is the lab PC's branch · accepted
+**Context.** After the lab run on 1 Dec 2026, `daq-father-merge` was fast-forwarded into `setup-7` and `main`.
+**Decision.** The lab PC runs `main`; larger work goes on its own branch first. Yona, 1 Dec 2026. The tag
+`setup-7-before-daq-merge` (local only) marks setup 7 before the merge.
+**Consequences.** Anything on `main` is what the lab runs, so larger work goes on its own branch before it lands there.
+
+<a id="A3"></a>
+### A3 The AWG overhaul is kept exactly · accepted
+**Context.** The driver rebuild and walk engine (28–29 Nov 2026) were validated on the hardware; Yona called them "the
+basis of how setup 7 works now" and asked for this to be confirmed before nearby work.
+**Decision.** Its behaviour does not change. Only the glue around it does, and each such change is proven with the
+golden bench and a before/after capture. Yona, 1 Dec 2026.
+**Consequences.** Every change on its path costs a bench run. A deliberate change of behaviour needs Yona's explicit OK
+and an entry in `awgIntendedChanges.m`.
+
+<a id="A4"></a>
+### A4 The working record lives in the repo · accepted
+**Context.** Session transcripts and Claude's memory are files in `~/.claude` on one PC, and a session belongs to one
+Claude account. When the first account ran out of tokens (30 Nov 2026), the work was carried over by a hand-written
+`HANDOFF.md`.
+**Decision.** Adopt the start-project record (`CLAUDE.md`, `TODO.md`, `docs/`, `notes/`, `reports/`, the two checkers),
+committed with the code, so any Claude account on any machine starts from the same files. The standing preferences
+that were in this PC's Claude memory move into `CLAUDE.md` §1. Yona, 2 Dec 2026.
+**Consequences.** Every session ends with a report. Session transcripts themselves are not shared; the reports replace
+them. Revisit if Claude gets shared sessions across accounts.
+
+<a id="A5"></a>
+### A5 The existing technical logs stay in `Setup 7/md` · accepted
+**Context.** `Setup 7/md/` holds ~2000 lines of logs with their own numbering, cited from commits and from each other.
+**Decision.** Leave them where they are, listed in `CLAUDE.md` §7; new topics go to `notes/`. Yona, 2 Dec 2026.
+**Consequences.** Two places for the trail; the checkers do not scan `Setup 7/md`. Revisit if a log is rewritten anyway.
+
+<a id="A6"></a>
+### A6 Git and shared code: act and tell; `upstream` needs a yes · accepted
+**Context.** Claude asked before changing shared `src/` code or touching `upstream`; that slowed small work for no gain,
+since this repo is a fork that will not go back upstream.
+**Decision.** Any git command on this repo and `origin` runs freely, commit and push included ("to your heart's
+desire"). Shared `src/` code may be changed without asking, but Yona is told, and each change is noted in
+`notes/upstream.md`. Anything touching `upstream` needs his OK. Yona, 2 Dec 2026.
+**Consequences.** A later upstream merge has a list of what setup 7 changed. Yona reviews from the history rather than
+before each commit; this replaces his earlier "Claude does not commit" rule.
+
+<a id="A7"></a>
+### A7 Claude runs on the lab PC too · accepted
+**Context.** Work so far ran on Yona's personal PC, which has no instruments, so every lab result came second hand.
+**Decision.** Sessions may run on the lab PC, where Claude can run the setup and see it work. On the personal PC only
+this repo is touched; on the lab PC anything but the Google Drive folder, which people still run code from. Yona,
+2 Dec 2026.
+**Consequences.** The record must work on both machines (it does: it is in the repo). A session checks which machine
+it is on first.
