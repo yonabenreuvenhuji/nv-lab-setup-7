@@ -43,7 +43,7 @@ table; the Urgent block is generated.
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
-| 🔬 | **T016** | 2026-12-02 | Yona | Read the AOM's QRF channel off its front panel: set power (dBm), AM gain, LIMIT, and the IP:port it shows. Power at the AOM at 0 V = that dBm + 35.6 dB − cable loss. Set LIMIT no higher than the current power: the ZHL-03-5WF+ input takes +10 dBm at most | [`notes/laser.md` §L1](notes/laser.md#L1) |
+| 🔬 | **T016** | 2026-12-02 | Yona | QRF shows 180.0 MHz, 23.7 dBm, over the amplifier's +10 dBm input limit: check what sits between the QRF and the ZHL-03-5WF+ (attenuator?), run the slider test of `notes/laser.md` L2 at 23.7 and 20.7 dBm, and read the AM gain, LIMIT and IP:port. Power at the AOM at 0 V = that dBm + 35.6 dB − cable loss. Set LIMIT no higher than the current power: the ZHL-03-5WF+ input takes +10 dBm at most | [`notes/laser.md` §L1](notes/laser.md#L1) |
 
 </details>
 
