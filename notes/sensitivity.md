@@ -153,3 +153,8 @@ sinusoid fit, the classic residual is 2.4e-5 rms (worst 7.9e-5) and walk's is 9.
 point's spread across averages is 4.2e-4 for classic and 2.5e-4 for walk. So classic is messier, but the mess is
 ~20× smaller than what an 11° shift moves (A·0.2 rad ≈ 4.7e-4), and both θ0 are fitted to ±0.3°. The mess does
 not explain the shift; drift between the runs still can. Every number of this section comes from walk runs alone.
+
+**Next, at Yona's choice: a τ scan.** Cell 4 of `runScriptRamseySensitivity` repeats cells 1 and 3 at the first three
+¹⁴N revivals, τ = 0.463, 0.927, 1.390 µs (about 10 min each), and prints η by τ for |0>−|1>. Expected before data:
+the slope grows about as τ_eff × contrast. If the ~2 µT drift sets σ, η then falls about as 1/τ_eff until T2* takes
+the contrast; at 0.463 µs it should repeat §S3's 1.5 µT/√Hz. Dry run on the dummy setup only.
