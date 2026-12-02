@@ -71,3 +71,32 @@ dBm reading scales its real output and the chain is linear up to the AOM: the cu
 shape, with the cutoff at −0.51 × 10^(−3/20) ≈ **−0.36 V** and the light at 0 V at about **80 %** of the first run
 (the first run's value at −0.15 V). A cutoff that does not move by that ratio means the QRF's power setting does not
 change its output as displayed. Lowering the power is safe; raising it is not (the amplifier's input, the AOM's 4 W).
+
+<a id="L3"></a>
+## L3 Result: the QRF's 3 dB step is a real 3 dB, and the chain is linear (lab, 2026-12-02)
+
+Two `calibLaserSaturation(-0.6:0.05:0, 0.1, 4)` runs on the lab PC, saved as `C:\lab\aomTest_23p7dBm.mat` and
+`C:\lab\aomTest_20p7dBm.mat` (not in the repo). Raw dark-subtracted fluorescence (mV):
+
+| AOM (V) | −0.45 | −0.40 | −0.35 | −0.30 | −0.25 | −0.20 | −0.15 | −0.10 | −0.05 | 0 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 23.7 dBm | 1.00 | 3.60 | 7.15 | 11.61 | 16.34 | 20.79 | 24.86 | 28.04 | 30.31 | 31.14 |
+| 20.7 dBm | −0.15 | −0.25 | −0.25 | 0.74 | 3.42 | 7.12 | 11.26 | 15.94 | 20.50 | 24.53 |
+
+**As predicted in §L2.** The second curve is the first moved right by 0.15 V. The sin² fit puts the cutoff at −0.515 V
+and −0.362 V (rms 0.10 and 0.19 mV), an amplitude ratio of 0.703, **−3.06 dB for a −3.00 dB step on the display**. The
+light at 0 V fell to 78.8 % (predicted 80 %). So the QRF's output follows its displayed power in relative terms, and
+nothing between it and the AOM compresses at 23.7 dBm. At 23.7 dBm, 0 V is at the AOM's peak (−0.02 dB, 100 %).
+
+**What it does not say:** the absolute power. A linear chain at 23.7 dBm rules out 23.7 dBm reaching a ZHL-03-5WF+
+that has 35.6 dB of gain (it would be compressed hard, §L2), so there is attenuation between them, the QRF's absolute
+calibration is off by a constant, or the amplifier's gain is far below its specification. Only an RF measurement or a
+look at the cabling separates these.
+
+**Seen on the way:**
+- The `fl/ref` column looks wildly different between the runs (2.7 vs 32 at 0 V): an artefact. The reference point
+  is fixed at mid-range, −0.3 V, which in the 20.7 dBm run sits at the cutoff, so the reference fell from 11.5 to
+  0.8 mV and the ratio was inflated 14×. The raw fluorescence is the comparison to use.
+- The laser monitor (digitizer input 2) clips at 199.7 mV: in the 23.7 dBm run it reads the same from −0.1 to 0 V. It
+  cannot measure the green near full power at its present range; the 23 Nov top panel stops at 0.2 V for the same
+  reason.

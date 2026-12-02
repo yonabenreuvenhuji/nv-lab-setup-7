@@ -43,7 +43,7 @@ table; the Urgent block is generated.
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
-| 🔬 | **T016** | 2026-12-02 | Yona | QRF shows 180.0 MHz, 23.7 dBm, over the amplifier's +10 dBm input limit: check what sits between the QRF and the ZHL-03-5WF+ (attenuator?), run the slider test of `notes/laser.md` L2 at 23.7 and 20.7 dBm, and read the AM gain, LIMIT and IP:port. Power at the AOM at 0 V = that dBm + 35.6 dB − cable loss. Set LIMIT no higher than the current power: the ZHL-03-5WF+ input takes +10 dBm at most | [`notes/laser.md` §L1](notes/laser.md#L1) |
+| 🔬 | **T016** | 2026-12-02 | Yona | QRF shows 180.0 MHz, 23.7 dBm, over the amplifier's +10 dBm input limit: check what sits between the QRF and the ZHL-03-5WF+ (attenuator?), (slider test done: the 3 dB step is real, `notes/laser.md` L3), and read the AM gain, LIMIT and IP:port. An RF measurement at the AOM input would give the absolute power. Power at the AOM at 0 V = that dBm + 35.6 dB − cable loss. Set LIMIT no higher than the current power: the ZHL-03-5WF+ input takes +10 dBm at most | [`notes/laser.md` §L1](notes/laser.md#L1) |
 
 </details>
 
@@ -89,11 +89,12 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>🎯 calib — 1 open</summary>
+<summary>🎯 calib — 2 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🎯 | **T002** | 2026-11-29 | Yona | Run each calibration once on the lab PC on the rebuilt driver (AWG rebuild phase 7) | [`Setup 7/md/AWG_REBUILD.md`](Setup%207/md/AWG_REBUILD.md) section 11 |
+| 🎯 | **T018** | 2026-12-02 | Yona | `calibLaserSaturation`: its reference sits at mid-range (−0.3 V), which falls on the cutoff when the curve moves, inflating `fl/ref`; and the laser monitor clips at 0.2 V near full power. Move the reference to the top of the range, and change the monitor's range, or leave both? | [`notes/laser.md` §L3](notes/laser.md#L3) |
 
 </details>
 
