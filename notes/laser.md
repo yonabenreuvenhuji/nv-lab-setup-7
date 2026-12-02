@@ -326,3 +326,30 @@ With the 0.103 mm focus (§L14) the limit of 100 W/mm² is reached at **0.41 W**
 diameter, the focus is 0.06 mm and those become 0.14 W and 0.29 W. The conservative figure, **≤ ~0.4 W, better ~0.3 W
 for margin**, holds only if the 3.3 mm is 1/e². It must be lowered at the source (or with a waveplate and polarizer
 before the lens): the AOM slider sets the RF, not the light that crosses the AOM.
+
+<a id="L16"></a>
+## L16 Optics for 5 W through the AOM at full efficiency: a proposal (2026-12-02)
+
+Asked by the user: 5 W, the same collimated 3.3 mm beam (taken as 1/e², 532 nm). Target at the AOM: an elliptical
+waist, ~0.2 mm along the sound (the aperture's 0.25 mm, presumably) and ~0.8 mm across (the 1 mm), collimated in the
+long axis. Proposal, standard catalogue focal lengths, not built or checked in the lab:
+
+1. **Galilean telescope ×4:** +200 mm then −50 mm spherical, 150 mm apart. 3.3 → 0.83 mm, collimated, no internal
+   focus (wanted at 5 W).
+2. **Cylindrical f = +250 mm**, focusing only the sound direction, the AOM at its focus: waist 0.205 × 0.83 mm.
+3. After the AOM: an iris or D-mirror on the first order (16 mrad separation: 4 mm apart 250 mm on), then the mirror
+   image (cylindrical +250 mm, then −50/+200) if the beam must be 3.3 mm again.
+
+| at the AOM | value | now (§L14) |
+|---|---|---|
+| peak intensity at 5 W | **75 W/mm²** (limit 100) | 725 W/mm² at 3 W |
+| spread of angles, sound direction | 3.3 mrad | 6.6 mrad |
+| clipping by the 0.25 × 1 mm aperture | ~1.5 % per axis | — |
+| Rayleigh range (narrow axis) | 62 mm, longer than the crystal | 15.6 mm |
+| rise time | 23 ns | 11 ns |
+
+The cylindrical lens's focusing axis must lie in the Bragg plane (the plane the AOM is tilted in). Fused silica lenses
+with 532 nm AR coatings at these powers. **Not known:** how large the sound column's own spread is (the transducer's
+length is not on the datasheet), so the best beam size along the sound direction, and with it whether 80 % is
+reachable, is AA's to say; ask them for the recommended beam at 532 nm. After building: tilt for the most first-order
+power, then raise the QRF in steps to find the RF peak.
