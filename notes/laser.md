@@ -317,3 +317,12 @@ the other (elliptical, cylindrical optics; ~38 W/mm² peak at 0.2 × 1 mm), with
 both at 3 W: it needs d ≥ 0.28 mm for 100 W/mm² peak, larger than the 0.25 mm aperture (with a 1.46 m lens: 0.30 mm;
 1.22 m: 0.25 mm, 122 W/mm² peak, 61 mean). Which way the 0.25 mm runs (along the sound, presumably) is to be confirmed
 on the drawing or with AA. Look at the AOM's faces (laser off) for marks.
+
+<a id="L15"></a>
+## L15 How far to lower the green while the focus stays as it is (2026-12-02)
+
+With the 0.103 mm focus of §L14, 100 W/mm² is reached at **0.41 W** if the datasheet means peak intensity
+(P = 100 · πw0²/2), and at 0.83 W if it means the mean over the 1/e² spot. If the 3.3 mm is a FWHM rather than a 1/e²
+diameter, the focus is 0.06 mm and those become 0.14 W and 0.29 W. The conservative figure, **≤ ~0.4 W, better ~0.3 W
+for margin**, holds only if the 3.3 mm is 1/e². It must be lowered at the source (or with a waveplate and polarizer
+before the lens): the AOM slider sets the RF, not the light that crosses the AOM.
