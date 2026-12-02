@@ -147,3 +147,9 @@ equally with D (−74 kHz/K): 2 µT ≈ 56 kHz ≈ 0.75 K. Coil current or ambie
 green, are both candidates; this run cannot tell them apart. Open as T026.
 
 One walk retry (Pulse Streamer socket timeout, parked average 32), normal per CLAUDE.md §6.2.
+
+**Ruling (Yona, same evening): trust walk.** Classic looked messier. Checked from the saves, |0>−|1>: about the
+sinusoid fit, the classic residual is 2.4e-5 rms (worst 7.9e-5) and walk's is 9.0e-6 (worst 3.2e-5). The worst
+point's spread across averages is 4.2e-4 for classic and 2.5e-4 for walk. So classic is messier, but the mess is
+~20× smaller than what an 11° shift moves (A·0.2 rad ≈ 4.7e-4), and both θ0 are fitted to ±0.3°. The mess does
+not explain the shift; drift between the runs still can. Every number of this section comes from walk runs alone.
