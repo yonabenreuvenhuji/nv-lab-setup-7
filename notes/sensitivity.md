@@ -158,3 +158,10 @@ not explain the shift; drift between the runs still can. Every number of this se
 ¹⁴N revivals, τ = 0.463, 0.927, 1.390 µs (about 10 min each), and prints η by τ for |0>−|1>. Expected before data:
 the slope grows about as τ_eff × contrast. If the ~2 µT drift sets σ, η then falls about as 1/τ_eff until T2* takes
 the contrast; at 0.463 µs it should repeat §S3's 1.5 µT/√Hz. Dry run on the dummy setup only.
+
+**Correction to that prediction, still before the data.** It holds only if the noise enters in the light (detector,
+laser). A wander of the line itself (field along the axis, or temperature through D) enters as a phase 2πγ·δB·τ,
+which grows with τ just as the slope does: converted to field it is the same δB at every τ, so η stays **flat**
+(~1.5 µT/√Hz). So the scan's shape tells the two apart: η falling about as 1/τ_eff means noise in the light; η flat
+means the line wanders (T026), and the 11° walk/classic shift points that way. The theory, step by step, is in
+`notes/sensitivity-explainer.html` (published as a private artifact).

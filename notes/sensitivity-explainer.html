@@ -1,0 +1,599 @@
+<meta charset="utf-8">
+<title>Ramsey Sensitivity of DNVB1</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one reading column (~68ch) that steps through the chain field -> phase -> light -> number,
+   with the three interactive figures widening to the full container. */
+:root {
+  --bg: #f5f7f6;
+  --surface: #ffffff;
+  --fg: #17201d;
+  --muted: #5b6863;
+  --rule: #d6dedb;
+  --green: #1f8a4c;        /* the 532 nm pump, and "good" */
+  --red: #c2413a;          /* the NV's red fluorescence */
+  --blue: #2f6fb0;         /* the MW */
+  --amber: #b7791f;        /* noise, drift */
+  --tint: #e8f1ec;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1513; --surface: #161e1b; --fg: #e3ebe7; --muted: #95a39d; --rule: #2b3632;
+    --green: #4cc47e; --red: #f0776e; --blue: #79aee6; --amber: #e3ad55; --tint: #1b2a23;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1513; --surface: #161e1b; --fg: #e3ebe7; --muted: #95a39d; --rule: #2b3632;
+  --green: #4cc47e; --red: #f0776e; --blue: #79aee6; --amber: #e3ad55; --tint: #1b2a23;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg);
+  font: 16px/1.62 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 4rem;
+}
+.wrap { max-width: 860px; margin: 0 auto; }
+.col { max-width: 68ch; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.2; }
+h1 { font-size: clamp(2rem, 5vw, 2.8rem); margin: 2.5rem 0 .6rem; letter-spacing: -.01em; }
+h2 { font-size: 1.55rem; margin: 3.2rem 0 .8rem; padding-top: 1.2rem; border-top: 1px solid var(--rule); }
+h2 .n { color: var(--green); font-variant-numeric: tabular-nums; margin-right: .5rem; }
+h3 { font-size: 1.1rem; margin: 1.8rem 0 .4rem; }
+p, li { margin: 0 0 .9rem; }
+a { color: var(--blue); }
+.lede { font-size: 1.15rem; color: var(--muted); max-width: 62ch; }
+.eyebrow { font: 600 .75rem/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--green); }
+.mono, code { font-family: var(--font-mono); font-size: .92em; }
+.eq {
+  font-family: var(--font-mono); font-size: 1.02rem; background: var(--surface);
+  border: 1px solid var(--rule); border-radius: 6px; padding: .8rem 1rem; margin: 1rem 0;
+  overflow-x: auto; white-space: nowrap;
+}
+.eq .c { color: var(--muted); font-size: .85rem; display: block; white-space: normal; margin-top: .3rem; font-family: var(--font-body); }
+.key { background: var(--tint); border-radius: 6px; padding: .9rem 1.1rem; margin: 1.2rem 0; }
+.key strong:first-child { font-family: var(--font-display); }
+.warn { border-left: 3px solid var(--amber); padding: .2rem 0 .2rem 1rem; margin: 1.2rem 0; }
+.answer {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem 2rem; align-items: center;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 1.2rem 1.4rem; margin: 1.6rem 0;
+}
+.answer .big { font: 700 2.4rem/1 var(--font-display); color: var(--green); white-space: nowrap; }
+.answer .big small { font-size: 1rem; color: var(--muted); font-weight: 500; }
+@media (max-width: 560px) { .answer { grid-template-columns: minmax(0, 1fr); } }
+.chain { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: 1.4rem 0; font-size: .92rem; }
+.chain span.box { background: var(--surface); border: 1px solid var(--rule); border-radius: 999px; padding: .3rem .8rem; }
+.chain span.arr { color: var(--muted); }
+figure { margin: 1.6rem 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 1rem; }
+figure svg { width: 100%; height: auto; display: block; }
+figcaption { color: var(--muted); font-size: .9rem; margin-top: .6rem; }
+.controls { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; align-items: center; margin: .2rem 0 .8rem; font-size: .92rem; }
+.controls label { display: flex; gap: .6rem; align-items: center; }
+.controls input[type=range] { width: min(320px, 60vw); accent-color: var(--green); }
+.readout { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; font: .9rem var(--font-mono); font-variant-numeric: tabular-nums; }
+.readout b { color: var(--green); font-weight: 500; }
+.readout b.bad { color: var(--amber); }
+input:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.tbl { overflow-x: auto; margin: 1rem 0; }
+table { border-collapse: collapse; font-size: .92rem; min-width: 100%; }
+th, td { text-align: left; padding: .45rem .7rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-family: var(--font-display); font-weight: 600; }
+td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.hl td { background: var(--tint); }
+svg text { font-family: var(--font-body); fill: var(--fg); }
+svg .muted { fill: var(--muted); }
+svg .ax { stroke: var(--muted); stroke-width: 1; fill: none; }
+svg .grid { stroke: var(--rule); stroke-width: 1; fill: none; }
+.toc { columns: 2 16rem; font-size: .92rem; padding-left: 1.2rem; margin: 1rem 0 0; }
+.toc li { margin: 0 0 .3rem; }
+footer { margin-top: 3rem; color: var(--muted); font-size: .88rem; border-top: 1px solid var(--rule); padding-top: 1rem; }
+</style>
+
+<div class="wrap">
+
+<header>
+  <p class="eyebrow" style="margin-top:2.5rem">Setup 7 · DNVB1 · notes/sensitivity.md</p>
+  <h1>How a Ramsey phase sweep measures magnetic sensitivity</h1>
+  <p class="lede">What the number η is, why the sequence in <code>runScriptRamseySensitivity</code> measures it, and how
+  every column that <code>ramseySensitivity</code> prints is worked out. Each step builds on the one before it.</p>
+
+  <div class="answer">
+    <div>
+      <strong style="font-family:var(--font-display)">The short answer.</strong> η is the smallest change in DC
+      magnetic field (along one NV axis) that the setup can tell apart from its own noise after
+      <em>one second</em> of measuring. Smaller is better. The first lab run (2 Dec 2026, τ = 0.46 µs) gave:
+    </div>
+    <div class="big">1.5 <small>µT/√Hz</small></div>
+  </div>
+
+  <div class="chain" aria-label="The measurement chain">
+    <span class="box">field B</span><span class="arr">→</span>
+    <span class="box">shift of the NV line</span><span class="arr">→</span>
+    <span class="box">phase φ after τ</span><span class="arr">→</span>
+    <span class="box">population of m<sub>s</sub>=0</span><span class="arr">→</span>
+    <span class="box">fluorescence S</span><span class="arr">→</span>
+    <span class="box">noise σ → δB → η</span>
+  </div>
+
+  <ol class="toc">
+    <li><a href="#s1">What “sensitivity” means</a></li>
+    <li><a href="#s2">The NV spin as a field sensor</a></li>
+    <li><a href="#s3">Ramsey: turning frequency into phase</a></li>
+    <li><a href="#s4">From phase to light</a></li>
+    <li><a href="#s5">Why sweep the second pulse’s phase</a></li>
+    <li><a href="#s6">Two corrections: pulse length and ¹⁴N</a></li>
+    <li><a href="#s7">Where to sit: the steepest point</a></li>
+    <li><a href="#s8">From noise to η, with today’s numbers</a></li>
+    <li><a href="#s9">The |1>, |0> and |0>−|1> rows</a></li>
+    <li><a href="#s10">The four η columns</a></li>
+    <li><a href="#s11">Does averaging help? The drift</a></li>
+    <li><a href="#s12">Choosing τ, and what the τ scan tests</a></li>
+    <li><a href="#s13">Assumptions, and symbols</a></li>
+  </ol>
+</header>
+
+<section id="s1" class="col">
+  <h2><span class="n">1</span>What “sensitivity” means</h2>
+  <p>Every measurement has noise. If you measure a field once, the result scatters by some amount
+  <span class="mono">δB</span> from one try to the next. A field change smaller than <span class="mono">δB</span> is
+  lost in that scatter, so <span class="mono">δB</span> is the smallest change one measurement can detect
+  (signal-to-noise of 1).</p>
+  <p>Measuring longer helps. If the noise is random and independent from try to try (“white”), averaging
+  <span class="mono">N</span> tries shrinks the scatter by <span class="mono">√N</span>. Since <span class="mono">N</span>
+  grows in proportion to the time <span class="mono">t</span> spent, the smallest detectable field falls as
+  <span class="mono">1/√t</span>. So the product <span class="mono">δB·√t</span> stays the same however long you measure.
+  That product is the sensitivity:</p>
+  <div class="eq">η = δB · √t
+    <span class="c">δB is the scatter of one measurement that took time t. Units: µT·√s, written µT/√Hz (1/√Hz = √s).</span></div>
+  <p>Read it backwards to use it: after measuring for a time <span class="mono">t</span>, the smallest field you can
+  detect is <span class="mono">η/√t</span>. With η = 1.5 µT/√Hz, one second resolves 1.5 µT; 100 s would resolve
+  0.15 µT, <em>if</em> the noise stays white for that long (section 11 shows that today it does not).</p>
+  <p>η is a property of the whole instrument: the diamond, the optics, the detector, the pulse sequence and the
+  environment together. It lets you compare setups and settings fairly, because the measurement time is already
+  folded in.</p>
+</section>
+
+<section id="s2" class="col">
+  <h2><span class="n">2</span>The NV spin as a field sensor</h2>
+  <p>The NV centre’s ground state is a spin triplet: m<sub>s</sub> = 0, +1 and −1. With no field, m<sub>s</sub> = ±1 sit
+  <span class="mono">D ≈ 2870 MHz</span> above m<sub>s</sub> = 0. A magnetic field along the NV’s own axis (the N–V
+  direction) shifts them in opposite directions (the Zeeman effect):</p>
+  <div class="eq">f<sub>±</sub> = D ± γ·B<sub>∥</sub> ,   γ = 28.0 kHz/µT = 2.80 MHz/G
+    <span class="c">γ is the electron spin’s gyromagnetic ratio (the code uses 0.028025 MHz/µT). B<sub>∥</sub> is the projection of B on the NV axis.</span></div>
+  <p>So the NV is a frequency standard whose frequency moves with the field: <strong>1 µT moves the line by
+  28 kHz.</strong> Measuring a field means measuring a small frequency shift.</p>
+  <h3>What setup 7 drives</h3>
+  <p>DNVB1 holds billions of NVs in four orientations (the four ⟨111⟩ diamond directions). The Helmholtz coils apply a bias
+  of 37.9 G along one of them, which separates the orientations’ lines in the ESR spectrum. The json’s frequency,
+  2762.1 MHz, is the m<sub>s</sub> = 0 ↔ −1 line of the orientation aligned with the bias
+  (2870 − 2.8 × 38 ≈ 2763 MHz). The MW drives only that line. The other three orientations still fluoresce but do
+  not respond, so they add light without signal and lower the contrast. <strong>The B that this experiment senses is
+  the field’s component along that one NV axis.</strong></p>
+  <p>Why not just sweep the frequency and fit the line (ESR)? The line is several MHz wide on an ensemble, while
+  1 µT is 28 kHz: finding its centre to a small fraction of its width is slow. Ramsey instead turns the frequency
+  into a phase that grows the longer you wait, which is a much steeper handle.</p>
+</section>
+
+<section id="s3" class="col">
+  <h2><span class="n">3</span>Ramsey: turning frequency into phase</h2>
+  <p>One repeat of the sequence, for the |1> half (the |0> half is the same with one change, section 9):</p>
+  <figure>
+    <svg viewBox="0 0 720 210" role="img" aria-label="Timing of one Ramsey half: laser initialisation, two pi/2 pulses separated by tau, readout, then a reference">
+      <g font-size="13">
+        <text x="8" y="52" class="muted">laser</text>
+        <text x="8" y="112" class="muted">MW</text>
+        <text x="8" y="172" class="muted">detector</text>
+      </g>
+      <line x1="80" y1="60" x2="712" y2="60" class="grid"/>
+      <line x1="80" y1="120" x2="712" y2="120" class="grid"/>
+      <line x1="80" y1="180" x2="712" y2="180" class="grid"/>
+      <!-- laser: init (previous), readout+init, reference readout+init -->
+      <rect x="80" y="36" width="90" height="24" fill="var(--green)" opacity=".85"/>
+      <text x="125" y="30" text-anchor="middle" font-size="12">initialise (|0>)</text>
+      <rect x="330" y="36" width="170" height="24" fill="var(--green)" opacity=".85"/>
+      <text x="415" y="30" text-anchor="middle" font-size="12">read out, re-initialise</text>
+      <rect x="580" y="36" width="132" height="24" fill="var(--green)" opacity=".45"/>
+      <text x="646" y="30" text-anchor="middle" font-size="12">reference</text>
+      <!-- MW -->
+      <rect x="190" y="96" width="16" height="24" fill="var(--blue)"/>
+      <rect x="296" y="96" width="16" height="24" fill="var(--blue)"/>
+      <text x="198" y="90" text-anchor="middle" font-size="12">π/2</text>
+      <text x="304" y="90" text-anchor="middle" font-size="12">π/2 at phase θ</text>
+      <line x1="208" y1="132" x2="294" y2="132" stroke="var(--fg)" stroke-width="1"/>
+      <path d="M208 128 L208 136 M294 128 L294 136" stroke="var(--fg)"/>
+      <text x="251" y="148" text-anchor="middle" font-size="13">τ (free precession)</text>
+      <!-- detector windows -->
+      <rect x="330" y="160" width="34" height="20" fill="var(--red)" opacity=".85"/>
+      <text x="347" y="200" text-anchor="middle" font-size="12">signal</text>
+      <rect x="580" y="160" width="34" height="20" fill="var(--red)" opacity=".5"/>
+      <text x="597" y="200" text-anchor="middle" font-size="12">reference</text>
+    </svg>
+    <figcaption>Not to scale. τ = 0.46 µs and each π/2 lasts 18.3 ns, while each laser block lasts about 46 µs. The
+    reference repeats the same timing with no MW, so it reads a spin that is purely in |0>.</figcaption>
+  </figure>
+  <ol>
+    <li><strong>Initialise.</strong> Green light pumps every driven NV into m<sub>s</sub> = 0.</li>
+    <li><strong>First π/2.</strong> A MW pulse a quarter of a Rabi period long puts the spin into an equal
+    superposition of m<sub>s</sub> = 0 and −1. Picture the spin as an arrow on the Bloch sphere, tipped from the pole down to
+    the equator.</li>
+    <li><strong>Free precession for τ.</strong> No MW. Seen from a frame that rotates at the MW frequency
+    f<sub>MW</sub>, the arrow turns around the equator at the difference between the line and the MW:</li>
+  </ol>
+  <div class="eq">φ = 2π (f<sub>line</sub> − f<sub>MW</sub>) τ = 2π Δ τ  +  2π γ δB τ
+    <span class="c">Δ is whatever detuning is there already (fixed). δB is a change of field along the NV axis: it adds 2πγτ radians per µT.</span></div>
+  <p>This is the key step. A field change is now a <em>phase</em>, and the phase per µT grows with τ. At
+  τ = 0.48 µs (section 6 explains the extra 0.02 µs), 2πγτ = 0.085 rad = <strong>4.9° per µT</strong>.</p>
+  <ol start="4">
+    <li><strong>Second π/2, with its MW phase set to θ.</strong> It turns the arrow’s angle on the equator into a
+    population: how much ends in m<sub>s</sub> = 0 depends on the angle between the arrow (φ) and the second pulse’s axis (θ).</li>
+  </ol>
+  <div class="eq">P(m<sub>s</sub>=0) = ½ [1 + cos(φ − θ)]
+    <span class="c">Whether it is φ − θ or φ + θ depends on sign conventions. Either way, φ and θ enter together.</span></div>
+</section>
+
+<section id="s4" class="col">
+  <h2><span class="n">4</span>From phase to light</h2>
+  <p>Under green light, m<sub>s</sub> = 0 fluoresces more than m<sub>s</sub> = ±1, because ±1 sometimes decays through a dark
+  path (for a single NV about 30 % less light; on this ensemble far less, because of the undriven orientations and the
+  readout). So the light in the signal window follows the population.</p>
+  <p>The photodiode gives a voltage, not photon counts. Each repeat’s signal window is divided by its own reference
+  window (which reads pure |0>), so slow changes in laser power cancel. The result is the normalised signal
+  <span class="mono">S</span>, close to 1:</p>
+  <div class="eq">S(θ) = m + A cos(θ − θ<sub>0</sub>)
+    <span class="c">m is the mean level, A the fringe amplitude (half the peak-to-peak), θ<sub>0</sub> where the fringe peaks.
+    θ<sub>0</sub> contains 2πΔτ and every other fixed phase. A field change moves θ<sub>0</sub>.</span></div>
+  <p>Today, on |0>−|1>: A = 2.35 × 10⁻³. The contrast is small (a quarter of a percent on each projection), but the
+  fringe is clean (R² = 1.000).</p>
+</section>
+
+<section id="s5" class="col">
+  <h2><span class="n">5</span>Why sweep the second pulse’s phase</h2>
+  <p>To turn noise in <span class="mono">S</span> into a field, we need the <strong>slope</strong> dS/dB: how much
+  <span class="mono">S</span> changes per µT. The obvious way is to step a known field with the coils and watch
+  <span class="mono">S</span> move. That needs calibrated coils and moves the bias.</p>
+  <p>Ramsey gives a shortcut. Sections 3 and 4 show that the field only ever enters as an extra phase, through the
+  same <span class="mono">cos(φ − θ)</span> as the pulse phase θ. So:</p>
+  <div class="key"><strong>Shifting θ by one radian does exactly what a field shift of 1/(2πγτ) does.</strong>
+  Sweeping θ around the circle traces out the same fringe a field sweep would, with no field moved. Its amplitude
+  <span class="mono">A</span> is the largest slope per radian, and the slope per µT follows:</div>
+  <div class="eq">dS/dB (max) = A · 2π γ τ<sub>eff</sub>
+    <span class="c">today: 2.35×10⁻³ × 0.0850 rad/µT = 2.0 × 10⁻⁴ per µT on |0>−|1></span></div>
+  <p>The AWG sets θ exactly (it is just the carrier phase of the second pulse in the uploaded waveform), so this
+  calibration is as good as the AWG. This is cell 1 of the script: 24 phases, 0° to 345°.</p>
+  <p>The reference thesis (Pham, Harvard 2013, §2.3) detunes the MW off resonance so that the fringes appear as τ
+  is swept, and uses the detuning to choose the working point. Sweeping θ at a fixed τ does the same job and works
+  on resonance too, because a phase sweep is a pure sinusoid in θ whatever Δ is.</p>
+</section>
+
+<section id="s6" class="col">
+  <h2><span class="n">6</span>Two corrections: pulse length and ¹⁴N</h2>
+  <h3>τ<sub>eff</sub>: the pulses also collect phase</h3>
+  <p>The π/2 pulses are not instantaneous (18.3 ns each). While a pulse is on, the spin is partly on the equator and
+  already collects some phase from a field. Working through a square π/2 pulse gives an effective free time:</p>
+  <div class="eq">τ<sub>eff</sub> = τ + 4 t<sub>π/2</sub> / π  = 0.46 + 4 × 0.0183 / π = 0.483 µs
+    <span class="c">Checked by simulating the two-level spin through the real pulses: the slope agrees to 5 digits. A 5 % effect at τ = 0.46 µs.</span></div>
+  <h3>The ¹⁴N nucleus splits the line into three</h3>
+  <p>Each NV’s own nitrogen nucleus (¹⁴N, spin 1) splits the line into three, 2.16 MHz apart. An ensemble holds all
+  three, and each collects its own phase during τ. In the signal they add up:</p>
+  <div class="eq">Σ<sub>m=−1,0,1</sub> cos(φ + 2π·m·a·τ − θ) = cos(φ − θ) · [1 + 2 cos(2π a τ)] ,   a = 2.16 MHz
+    <span class="c">Still a single cosine in θ, so the phase sweep stays a clean sinusoid at any τ. Only its size changes.</span></div>
+  <p>The factor [1 + 2cos(2πaτ)]/3 is 1 when τ is a multiple of 1/a = <strong>0.463 µs</strong>. There the three
+  lines are back in step (a “revival”) and the amplitude is full. Between revivals it drops to −1/3, passing through
+  zero. That is why τ = 0.46 µs, and why the τ scan uses 0.463, 0.927 and 1.390 µs.</p>
+</section>
+
+<section id="s7" class="col">
+  <h2><span class="n">7</span>Where to sit: the steepest point</h2>
+  <p>On a cosine the slope changes with position. At the top or bottom of the fringe a small phase change does
+  almost nothing to <span class="mono">S</span>: that point is blind to field. Halfway between (θ<sub>0</sub> ± 90°) the
+  slope is largest, equal to A. Cell 3 parks there, at both points (they have opposite signs and the same size), and
+  repeats the measurement many times to see how much <span class="mono">S</span> scatters.</p>
+  <p>Move the slider: the green line is the slope at that point. The amber band is the measured noise σ, and
+  projecting it through the slope onto the phase axis gives the field it hides.</p>
+</section>
+
+<figure id="fig-fringe">
+  <div class="controls">
+    <label for="opTheta">operating phase θ <input type="range" id="opTheta" min="0" max="359" step="1" value="42"></label>
+  </div>
+  <svg id="fringeSvg" viewBox="0 0 720 300" role="img" aria-label="The fringe S(theta) with the slope and the noise band at the chosen phase"></svg>
+  <div class="readout" id="fringeOut"></div>
+  <figcaption>Today’s |0>−|1> fringe (A = 2.35×10⁻³, θ<sub>0</sub> = 311.9°) and noise σ = 3.9×10⁻⁴ per average.
+  δθ = σ / |dS/dθ| is the phase scatter, δB = δθ / (2πγτ<sub>eff</sub>) the field scatter of one average.
+  At the park phases (41.9° and 221.9°) δB is smallest; near 311.9° and 131.9° it goes to infinity.</figcaption>
+</figure>
+
+<section id="s8" class="col">
+  <h2><span class="n">8</span>From noise to η, with today’s numbers</h2>
+  <p>Putting sections 1, 5 and 7 together:</p>
+  <div class="eq">δB = σ / |dS/dB| ,   η = δB · √t = σ · √t / |dS/dB|</div>
+  <p>Here σ is the scatter of <span class="mono">S</span> from one average to the next, at a parked phase, and
+  <span class="mono">t</span> is the time one average spends on one phase point. The parked run of 2 Dec, on
+  |0>−|1>:</p>
+  <div class="tbl"><table>
+    <tr><th>quantity</th><th>how it is obtained</th><th>value</th></tr>
+    <tr><td>A</td><td>amplitude of the cell 1 fit</td><td class="num">2.35 × 10⁻³</td></tr>
+    <tr><td>2πγτ<sub>eff</sub></td><td>2π × 0.028025 MHz/µT × 0.483 µs</td><td class="num">0.0850 rad/µT</td></tr>
+    <tr><td>dS/dB</td><td>A × 2πγτ<sub>eff</sub></td><td class="num">2.00 × 10⁻⁴ /µT</td></tr>
+    <tr><td>σ</td><td>spread across the 100 parked averages</td><td class="num">3.92 × 10⁻⁴</td></tr>
+    <tr><td>δB</td><td>σ / (dS/dB): one average’s field scatter</td><td class="num">1.96 µT</td></tr>
+    <tr><td>t</td><td>3000 repeats × 186.5 µs per repeat</td><td class="num">0.560 s</td></tr>
+    <tr class="hl"><td>η</td><td>δB × √t = 1.96 × 0.748</td><td class="num">1.46 µT/√Hz</td></tr>
+  </table></div>
+  <h3>Why one repeat takes 186.5 µs when τ is 0.46 µs</h3>
+  <p>A repeat holds both halves (|1> and |0>), and each half has a signal block and a reference block, each with about
+  46 µs of laser to read out and re-initialise the spins (the photodiode needs long windows). Four blocks of about
+  46.6 µs make 186.5 µs. The free precession is a quarter of a percent of that. This overhead is the price of
+  photodiode readout. It is why η is honest only when <span class="mono">t</span> counts the whole repeat, as the
+  headline does.</p>
+</section>
+
+<section id="s9" class="col">
+  <h2><span class="n">9</span>The |1>, |0> and |0>−|1> rows</h2>
+  <p>The second half of each repeat shifts the second pulse by a further 180° (θ + π). That flips the fringe:
+  where |1> is high, |0> is low. Taking the difference |0> − |1>:</p>
+  <ul>
+    <li><strong>doubles the slope</strong> (2.35×10⁻³ against 1.17×10⁻³), because the two fringes have opposite sign;</li>
+    <li><strong>cancels noise the two halves share.</strong> The halves are measured 93 µs apart in the same repeat,
+    so anything slower than that (laser power or optical drift the per-repeat reference did not remove) is the same in
+    both and drops out.</li>
+  </ul>
+  <p>Today that shared noise was large. Each half alone scattered by 1.26×10⁻³, the difference by only 3.9×10⁻⁴,
+  so η improved from 9.5 to 1.5 µT/√Hz. The script reports the row with the lowest η as <code>best</code>.</p>
+</section>
+
+<section id="s10" class="col">
+  <h2><span class="n">10</span>The four η columns</h2>
+  <p>All four use the same slope. They differ in which noise and which time they count, which is why they span a
+  factor of 300:</p>
+  <div class="tbl"><table>
+    <tr><th>column</th><th>noise σ</th><th>time t</th><th>today (|0>−|1>)</th><th>what it tells you</th></tr>
+    <tr class="hl"><td><strong>eta seq</strong></td><td>across averages: everything, drift included</td><td>whole repeats</td><td class="num">1.46</td><td>The headline. What the instrument does now, per second of pulse sequence.</td></tr>
+    <tr><td>white</td><td>repeat-to-repeat scatter inside one average</td><td>whole repeats</td><td class="num">0.13</td><td>The floor if all slow drift were removed: fast, independent noise only.</td></tr>
+    <tr><td>wall</td><td>across averages</td><td>the clock, with the walk’s overhead</td><td class="num">2.5</td><td>What you get per second of real lab time.</td></tr>
+    <tr><td>thesis</td><td>within an average</td><td>τ only (the thesis takes t<sub>m</sub> ≈ τ)</td><td class="num">0.009</td><td>For comparison with papers only. It ignores readout and initialisation, which are 99.5 % of the time here.</td></tr>
+  </table></div>
+  <p>The thesis’s own formula assumes photon shot noise: with α photons per shot and contrast C,
+  η ≈ 1 / (2πγ · C · √(α τ)). With a photodiode there is no photon count to put in, so the script measures σ directly
+  instead. That covers shot noise, detector noise and drift together.</p>
+</section>
+
+<section id="s11" class="col">
+  <h2><span class="n">11</span>Does averaging help? The drift</h2>
+  <p>Section 1 assumed white noise: averaging k measurements should cut the scatter by √k. The parked run tests this.
+  It groups its 100 averages into blocks of k and measures the scatter of the block means:</p>
+</section>
+
+<figure>
+  <svg id="avgSvg" viewBox="0 0 720 300" role="img" aria-label="Scatter of the mean against number of averages: measured stays flat, white noise would fall as one over root k"></svg>
+  <figcaption>Parked run of 2 Dec, |0>−|1>. Measured (red) against what white noise would give (green, σ/√k). Right axis:
+  the same in µT (÷ 2.0×10⁻⁴ per µT). Each average is about 3 s of lab time, so k = 32 is about 100 s.</figcaption>
+</figure>
+
+<section class="col">
+  <p>The measured scatter hardly falls: from 2.0 µT at one average to 1.7 µT at 32. Something wanders by about
+  <strong>2 µT over seconds to minutes</strong>, much more than the fast noise (the “white” column, 11× lower).
+  So today η = 1.5 µT/√Hz holds near one second, but measuring longer does not buy the 1/√t gain.</p>
+  <p>What wanders is not known yet (TODO T026). A Ramsey phase at a fixed MW frequency moves with anything that moves the
+  line: the field along the NV axis (coil current, the lab’s field), or the temperature, since D shifts by
+  −74 kHz/K. 2 µT is 56 kHz, which is 0.75 K. The 11° jump in θ<sub>0</sub> between the walk and classic sweeps,
+  5 minutes apart, is the same size (2.3 µT), and so is probably the same wander.</p>
+  <div class="warn"><strong>A drift of the line is a real signal.</strong> If the field really wanders by 2 µT, the
+  magnetometer is right to see it. Whether it counts as “noise” depends on what you want to measure. Either way, it
+  limits how small a <em>change</em> you can detect against it.</div>
+</section>
+
+<section id="s12" class="col">
+  <h2><span class="n">12</span>Choosing τ, and what the τ scan tests</h2>
+  <p>A longer τ means more phase per µT (2πγτ), so a steeper slope. But the ensemble dephases: the NVs sit in slightly
+  different local fields, so their arrows fan out and the fringe amplitude decays, roughly as
+  exp[−(τ/T2*)<sup>p</sup>]. T2* on DNVB1 is not known. Meanwhile the repeat barely gets longer
+  (186.5 → 190.2 µs from 0.46 to 1.39 µs), because overhead dominates. What η does with τ depends on <em>where the
+  noise enters</em>:</p>
+  <ul>
+    <li><strong>Noise in the light</strong> (detector, laser, shot noise): σ does not depend on τ, while the slope grows,
+    so η falls about as 1/[τ · C(τ)]. η improves with τ until the decay wins, near τ ~ T2*.</li>
+    <li><strong>Noise in the line itself</strong> (a field or temperature that wanders): it enters as a phase,
+    2πγ·δB·τ, which grows with τ exactly as the slope does. Converted back to field it is the same δB at every τ,
+    so η stays flat. A longer τ cannot beat a real wander.</li>
+  </ul>
+  <p>So the τ scan (cell 4) does two jobs. It finds the best τ, and its shape tells which kind of noise limits today:
+  falling η means noise in the light, flat η means a wander of the line.</p>
+</section>
+
+<figure id="fig-tau">
+  <div class="controls">
+    <label for="t2s">assumed T2* <input type="range" id="t2s" min="0.3" max="5" step="0.1" value="1.5"></label>
+    <span class="mono" id="t2sOut"></span>
+  </div>
+  <svg id="tauSvg" viewBox="0 0 720 320" role="img" aria-label="Relative slope and relative eta against tau for the two kinds of noise"></svg>
+  <figcaption>Model, not data. Top: slope ∝ τ<sub>eff</sub> × hyperfine factor × exp[−(τ/T2*)²], with the
+  revivals marked. Bottom: η relative to τ = 0.463 µs for the two kinds of noise. T2* is a guess: move it. The dots
+  are the scan’s three τ.</figcaption>
+</figure>
+
+<section id="s13" class="col">
+  <h2><span class="n">13</span>Assumptions, and symbols</h2>
+  <h3>What the number assumes</h3>
+  <ul>
+    <li><strong>B is the component along one NV axis</strong>, the one aligned with the bias. A field across that axis
+    barely moves the line and is not measured.</li>
+    <li><strong>DC means slow.</strong> Ramsey senses the average field during τ. Fields that change within the
+    time of one point (0.56 s) average out, and the result applies to slow changes.</li>
+    <li><strong>The slope is taken from the phase sweep</strong>, assuming a field acts exactly like a phase. That is
+    the physics of section 3, not a calibration against a known field. A known coil step would be the independent
+    check, once the coils are calibrated.</li>
+    <li><strong>Temperature looks like field.</strong> Nothing in this measurement tells them apart.</li>
+    <li><strong>The walk engine was trusted over classic</strong> for this run (Yona, 2 Dec). Every number here comes
+    from walk runs.</li>
+    <li><strong>The white column</strong> assumes the noise inside one average is independent from repeat to
+    repeat, and for |0>−|1> that the two halves’ fast noise is independent.</li>
+  </ul>
+  <h3>Symbols</h3>
+  <div class="tbl"><table>
+    <tr><th>symbol</th><th>meaning</th><th>value on 2 Dec</th></tr>
+    <tr><td>η</td><td>sensitivity: smallest field per √(1 s)</td><td class="num">1.46 µT/√Hz</td></tr>
+    <tr><td>γ</td><td>gyromagnetic ratio of the NV electron spin</td><td class="num">28.0 kHz/µT</td></tr>
+    <tr><td>τ, τ<sub>eff</sub></td><td>free precession; with the pulses’ share</td><td class="num">0.46, 0.483 µs</td></tr>
+    <tr><td>t<sub>π/2</sub></td><td>π/2 pulse length (json halfPiTime)</td><td class="num">18.3 ns</td></tr>
+    <tr><td>θ, θ<sub>0</sub></td><td>second pulse’s phase; where the fringe peaks</td><td class="num">swept; 311.9° (|0>−|1>)</td></tr>
+    <tr><td>A</td><td>fringe amplitude = largest dS/dθ, per rad</td><td class="num">2.35 × 10⁻³</td></tr>
+    <tr><td>dS/dB</td><td>slope per µT, A·2πγτ<sub>eff</sub></td><td class="num">2.0 × 10⁻⁴ /µT</td></tr>
+    <tr><td>σ</td><td>scatter of S between averages at a parked phase</td><td class="num">3.9 × 10⁻⁴</td></tr>
+    <tr><td>t</td><td>time per average per point, repeats × repeat</td><td class="num">0.56 s</td></tr>
+    <tr><td>a</td><td>¹⁴N hyperfine splitting; revival every 1/a</td><td class="num">2.16 MHz; 0.463 µs</td></tr>
+    <tr><td>T2*</td><td>ensemble dephasing time</td><td class="num">not known</td></tr>
+  </table></div>
+  <footer>Sources: L. M. Pham, <em>Magnetic Field Sensing with Nitrogen-Vacancy Color Centers in Diamond</em>, PhD thesis,
+  Harvard 2013, §2.3 and App. A.2; <code>notes/sensitivity.md</code> §S1–S3; the code in
+  <code>src/Experiment/Experiments/AWGExpRamseyPhase.m</code> and <code>Setup 7/functions/ramseySensitivity.m</code>.
+  Numbers from the lab run of 2 Dec 2026 (autosaves AWG Ramsey Phase_20261202_215318 and _220630).</footer>
+</section>
+
+</div>
+
+<script>
+(function () {
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs, parent, text) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const gamma = 0.028025, tauEff = 0.483, k = 2 * Math.PI * gamma * tauEff;   // rad per uT
+  const fmt = (v, d) => v.toExponential(d).replace('e-', '×10⁻').replace('e+', '×10^');
+
+  /* ---------- figure 1: the fringe ---------- */
+  const A = 2.35e-3, th0 = 311.9, sig = 3.92e-4;
+  const fs = document.getElementById('fringeSvg'), fo = document.getElementById('fringeOut');
+  const fr = document.getElementById('opTheta');
+  const F = { x0: 70, x1: 700, y0: 20, y1: 250, ymax: 3.2e-3 };
+  const fx = t => F.x0 + (t / 360) * (F.x1 - F.x0);
+  const fy = s => F.y0 + (1 - (s + F.ymax) / (2 * F.ymax)) * (F.y1 - F.y0);
+  function drawFringe() {
+    const th = +fr.value;
+    fs.textContent = '';
+    for (const t of [0, 90, 180, 270, 360]) {
+      el('line', { x1: fx(t), x2: fx(t), y1: F.y0, y2: F.y1, class: 'grid' }, fs);
+      el('text', { x: fx(t), y: F.y1 + 18, 'text-anchor': 'middle', 'font-size': 12, class: 'muted' }, fs, t + '°');
+    }
+    for (const s of [-3e-3, 0, 3e-3]) {
+      el('line', { x1: F.x0, x2: F.x1, y1: fy(s), y2: fy(s), class: 'grid' }, fs);
+      el('text', { x: F.x0 - 8, y: fy(s) + 4, 'text-anchor': 'end', 'font-size': 12, class: 'muted' }, fs,
+        s === 0 ? '0' : (s > 0 ? '+3e-3' : '−3e-3'));
+    }
+    el('text', { x: (F.x0 + F.x1) / 2, y: F.y1 + 40, 'text-anchor': 'middle', 'font-size': 13 }, fs, 'phase of the second π/2, θ (deg)');
+    el('text', { x: 16, y: (F.y0 + F.y1) / 2, 'font-size': 13, transform: `rotate(-90 16 ${(F.y0 + F.y1) / 2})`, 'text-anchor': 'middle' }, fs, 'S − m');
+    let d = '';
+    for (let t = 0; t <= 360; t += 2) d += (t ? 'L' : 'M') + fx(t).toFixed(1) + ' ' + fy(A * Math.cos((t - th0) * Math.PI / 180)).toFixed(1);
+    el('path', { d, fill: 'none', stroke: 'var(--red)', 'stroke-width': 2.5 }, fs);
+    const s0 = A * Math.cos((th - th0) * Math.PI / 180);
+    const slope = -A * Math.sin((th - th0) * Math.PI / 180);              // per rad
+    // noise band
+    el('rect', { x: F.x0, width: F.x1 - F.x0, y: fy(s0 + sig), height: fy(s0 - sig) - fy(s0 + sig), fill: 'var(--amber)', opacity: .18 }, fs);
+    // projected phase band
+    const dth = Math.abs(slope) > 1e-9 ? sig / Math.abs(slope) * 180 / Math.PI : 1e9;
+    if (dth < 120) el('rect', { x: fx(th - dth), width: fx(th + dth) - fx(th - dth), y: F.y0, height: F.y1 - F.y0, fill: 'var(--amber)', opacity: .14 }, fs);
+    // tangent
+    const half = 40, p1 = th - half, p2 = th + half;
+    el('line', { x1: fx(p1), y1: fy(s0 - slope * half * Math.PI / 180), x2: fx(p2), y2: fy(s0 + slope * half * Math.PI / 180),
+      stroke: 'var(--green)', 'stroke-width': 2 }, fs);
+    el('circle', { cx: fx(th), cy: fy(s0), r: 5, fill: 'var(--green)' }, fs);
+    const dB = Math.abs(slope) > 1e-9 ? sig / (Math.abs(slope) * k) : Infinity;
+    const eta = dB * Math.sqrt(3000 * 186.51e-6);
+    fo.innerHTML = `<span>dS/dθ = ${fmt(slope, 2)} /rad</span><span>dS/dB = ${fmt(slope * k, 2)} /µT</span>` +
+      `<span>δθ = ${dth > 999 ? '∞' : dth.toFixed(1) + '°'}</span>` +
+      `<span>δB = <b class="${dB > 4 ? 'bad' : ''}">${isFinite(dB) && dB < 999 ? dB.toFixed(2) + ' µT' : '∞'}</b></span>` +
+      `<span>η = <b class="${dB > 4 ? 'bad' : ''}">${isFinite(eta) && eta < 999 ? eta.toFixed(2) + ' µT/√Hz' : '∞'}</b></span>`;
+  }
+  fr.addEventListener('input', drawFringe);
+  drawFringe();
+
+  /* ---------- figure 2: averaging ---------- */
+  const ks = [1, 2, 4, 8, 16, 32], meas = [3.92, 3.85, 3.77, 3.58, 3.50, 3.33].map(v => v * 1e-4);
+  const as = document.getElementById('avgSvg');
+  const G = { x0: 80, x1: 640, y0: 20, y1: 240, lo: 5e-5, hi: 6e-4 };
+  const gx = kk => G.x0 + Math.log2(kk) / 5 * (G.x1 - G.x0);
+  const gy = v => G.y0 + (Math.log(G.hi) - Math.log(v)) / (Math.log(G.hi) - Math.log(G.lo)) * (G.y1 - G.y0);
+  for (const kk of ks) {
+    el('line', { x1: gx(kk), x2: gx(kk), y1: G.y0, y2: G.y1, class: 'grid' }, as);
+    el('text', { x: gx(kk), y: G.y1 + 18, 'text-anchor': 'middle', 'font-size': 12, class: 'muted' }, as, kk);
+  }
+  for (const v of [1e-4, 2e-4, 4e-4]) {
+    el('line', { x1: G.x0, x2: G.x1, y1: gy(v), y2: gy(v), class: 'grid' }, as);
+    el('text', { x: G.x0 - 8, y: gy(v) + 4, 'text-anchor': 'end', 'font-size': 12, class: 'muted' }, as, (v * 1e4) + 'e-4');
+    el('text', { x: G.x1 + 8, y: gy(v) + 4, 'font-size': 12, class: 'muted' }, as, (v / 2.0e-4).toFixed(1) + ' µT');
+  }
+  el('text', { x: (G.x0 + G.x1) / 2, y: G.y1 + 40, 'text-anchor': 'middle', 'font-size': 13 }, as, 'averages per block, k');
+  el('text', { x: 18, y: (G.y0 + G.y1) / 2, 'font-size': 13, transform: `rotate(-90 18 ${(G.y0 + G.y1) / 2})`, 'text-anchor': 'middle' }, as, 'scatter of the mean');
+  const line = (vals, color, dash) => {
+    el('path', { d: vals.map((v, i) => (i ? 'L' : 'M') + gx(ks[i]).toFixed(1) + ' ' + gy(v).toFixed(1)).join(''),
+      fill: 'none', stroke: color, 'stroke-width': 2.2, 'stroke-dasharray': dash || '' }, as);
+    vals.forEach((v, i) => el('circle', { cx: gx(ks[i]), cy: gy(v), r: 4, fill: color }, as));
+  };
+  line(ks.map(kk => meas[0] / Math.sqrt(kk)), 'var(--green)', '6 4');
+  line(meas, 'var(--red)');
+  el('text', { x: gx(32) - 6, y: gy(meas[5]) - 10, 'text-anchor': 'end', 'font-size': 13, fill: 'var(--red)' }, as, 'measured');
+  el('text', { x: gx(32) - 6, y: gy(meas[0] / Math.sqrt(32)) + 20, 'text-anchor': 'end', 'font-size': 13, fill: 'var(--green)' }, as, 'white noise: σ/√k');
+
+  /* ---------- figure 3: tau ---------- */
+  const ts = document.getElementById('tauSvg'), t2 = document.getElementById('t2s'), t2o = document.getElementById('t2sOut');
+  const a = 2.158, h = 0.0183, taus = [1, 2, 3].map(n => Math.round(n / a * 1000) / 1000);
+  const H = { x0: 70, x1: 690, tmax: 2.0 };
+  const hx = t => H.x0 + t / H.tmax * (H.x1 - H.x0);
+  const slopeOf = (t, T2) => (t + 4 * h / Math.PI) * Math.abs(1 + 2 * Math.cos(2 * Math.PI * a * t)) / 3 * Math.exp(-Math.pow(t / T2, 2));
+  const trep = t => 184.68 + 4 * t;                                   // us: fits 186.53 at 0.463 and 190.23 at 1.390
+  function drawTau() {
+    const T2 = +t2.value;
+    t2o.textContent = T2.toFixed(1) + ' µs';
+    ts.textContent = '';
+    // top panel: relative slope
+    const top = { y0: 14, y1: 130 }, bot = { y0: 170, y1: 280 };
+    let smax = 0;
+    for (let t = 0.02; t <= H.tmax; t += 0.005) smax = Math.max(smax, slopeOf(t, T2));
+    const ty = v => top.y1 - v / smax * (top.y1 - top.y0);
+    el('text', { x: H.x0, y: top.y0 - 2, 'font-size': 12, class: 'muted' }, ts, 'slope dS/dB (relative)');
+    el('line', { x1: H.x0, x2: H.x1, y1: top.y1, y2: top.y1, class: 'ax' }, ts);
+    let d = '';
+    for (let t = 0.01; t <= H.tmax; t += 0.005) d += (d ? 'L' : 'M') + hx(t).toFixed(1) + ' ' + ty(slopeOf(t, T2)).toFixed(1);
+    el('path', { d, fill: 'none', stroke: 'var(--blue)', 'stroke-width': 2 }, ts);
+    // bottom panel: relative eta, log scale 0.1 .. 10
+    const ref = taus[0];
+    const etaLight = t => Math.sqrt(trep(t) / trep(ref)) * slopeOf(ref, T2) / slopeOf(t, T2);
+    const by = v => bot.y0 + (Math.log10(10) - Math.log10(Math.min(10, Math.max(0.1, v)))) / 2 * (bot.y1 - bot.y0);
+    el('text', { x: H.x0, y: bot.y0 - 6, 'font-size': 12, class: 'muted' }, ts, 'η relative to τ = 0.463 µs (log; lower is better)');
+    for (const v of [0.1, 1, 10]) {
+      el('line', { x1: H.x0, x2: H.x1, y1: by(v), y2: by(v), class: 'grid' }, ts);
+      el('text', { x: H.x0 - 8, y: by(v) + 4, 'text-anchor': 'end', 'font-size': 12, class: 'muted' }, ts, v);
+    }
+    // light-noise eta only where the hyperfine factor is near a revival, to keep the curve readable
+    d = '';
+    for (let t = 0.05; t <= H.tmax; t += 0.005) {
+      const v = etaLight(t);
+      d += (d && v < 10 ? 'L' : 'M') + hx(t).toFixed(1) + ' ' + by(v).toFixed(1);
+    }
+    el('path', { d, fill: 'none', stroke: 'var(--green)', 'stroke-width': 2 }, ts);
+    el('line', { x1: H.x0, x2: H.x1, y1: by(1), y2: by(1), stroke: 'var(--amber)', 'stroke-width': 2.5, 'stroke-dasharray': '7 4' }, ts);
+    el('text', { x: H.x1, y: by(1) - 6, 'text-anchor': 'end', 'font-size': 12, fill: 'var(--amber)' }, ts, 'noise in the line (field or temperature wander): flat');
+    el('text', { x: H.x1, y: bot.y1 + 2, 'text-anchor': 'end', 'font-size': 12, fill: 'var(--green)' }, ts, 'noise in the light: ∝ √T_rep / slope');
+    for (const t of taus) {
+      el('line', { x1: hx(t), x2: hx(t), y1: top.y0, y2: bot.y1, stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '2 3' }, ts);
+      el('circle', { cx: hx(t), cy: ty(slopeOf(t, T2)), r: 4.5, fill: 'var(--blue)' }, ts);
+      el('circle', { cx: hx(t), cy: by(etaLight(t)), r: 4.5, fill: 'var(--green)' }, ts);
+    }
+    for (const t of [0, 0.5, 1, 1.5, 2]) el('text', { x: hx(t), y: bot.y1 + 22, 'text-anchor': 'middle', 'font-size': 12, class: 'muted' }, ts, t);
+    el('text', { x: (H.x0 + H.x1) / 2, y: bot.y1 + 38, 'text-anchor': 'middle', 'font-size': 13 }, ts, 'free precession τ (µs)');
+  }
+  t2.addEventListener('input', drawTau);
+  drawTau();
+})();
+</script>
