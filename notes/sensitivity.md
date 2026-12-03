@@ -165,3 +165,58 @@ which grows with τ just as the slope does: converted to field it is the same δ
 (~1.5 µT/√Hz). So the scan's shape tells the two apart: η falling about as 1/τ_eff means noise in the light; η flat
 means the line wanders (T026), and the 11° walk/classic shift points that way. The theory, step by step, is in
 `notes/sensitivity-explainer.html` (published as a private artifact).
+
+<a id="S4"></a>
+## S4 The τ scan: best τ = 0.927 µs, η ≈ 0.7 µT/√Hz; the noise is the line wandering, not the light (2026-12-03)
+
+Lab PC, cell 4 of `runScriptRamseySensitivity` on the evening of 2 Dec, same settings as §S3. Autosaves
+`AWG Ramsey Phase_20261202_{222331,222804}` (τ 0.463), `{223409,223820}` (0.927), `{224338,224746}` (1.390),
+sweep then parked. Reanalysed (with §S3's pair) by `Setup 7/experiments/_diagnostics/ramseyTauScanAnalysis.m`.
+All walk, 0 retries. Results are from the lab; the analysis ran offline on those saves.
+
+**By τ, |0>−|1>** (η in µT/√Hz; σ per average):
+
+| τ (µs) | τ_eff | A (per rad) | R² | dS/dB (per µT) | σ | η seq | η white | line rms (µT) |
+|---|---|---|---|---|---|---|---|---|
+| 0.460 (§S3) | 0.483 | 2.35e-3 | 1.000 | 2.00e-4 | 3.9e-4 | 1.46 | 0.128 | 1.95 |
+| 0.463 | 0.486 | 2.21e-3 | 1.000 | 1.89e-4 | 3.5e-4 | 1.39 | 0.123 | 1.86 |
+| **0.927** | 0.950 | 1.22e-3 | 1.000 | **2.05e-4** | 1.9e-4 | **0.72** | **0.105** | 0.95 |
+| 1.390 | 1.413 | 0.72e-3 | 0.999 | 1.79e-4 | 2.0e-4 | 0.85 | 0.115 | 1.12 |
+
+**The slope is flat in τ, so the prediction's test does not work.** The fringe amplitude falls by 0.554 and then
+0.589 per revival: an exponential decay with T2* ≈ 0.8 µs (0.79 and 0.88 from the two steps; a Gaussian would need
+1.06 and 1.44, so it fits worse). Under exp(−τ/T2*) the slope ∝ τ·e^(−τ/T2*) peaks at τ = T2*, and the three
+revivals straddle it: A·τ_eff = 1.07, 1.16, 1.02 (×1e-3). So noise in the light and a wander of the line would both
+give a flat η here, and §S3's "falling against flat" cannot discriminate. That prediction assumed T2* ≫ 1 µs; it
+is the first measurement of T2* on DNVB1 (at the revivals, so the ¹⁴N beat is out of it).
+
+**What does discriminate: the two park points move in opposite directions.** A phase shift (the line moving
+against the MW) moves the two steepest points oppositely; a change in the light moves them together. Correlation
+of the two parked |0>−|1> series: −0.99, −1.00, −0.98, −0.98. The part that moves them together is 1.5–3.5e-5,
+at the white floor; the opposite part is 1.9–3.9e-4. So **all the excess noise is a wander of the line**, field
+along the NV axis or D (temperature), at every time scale the run sees, down to average-to-average (~3.5 s): the
+lag-1 differences give η ≈ 0.39–0.54 at every τ, still 4× the white floor.
+
+**Every run starts with the line displaced, the same way, and it relaxes in ~10–20 s.** In field units, the first
+average against the end of the run: parked −11.4, −5.9, −3.3, −4.6 µT; sweeps (θ0 per average) −3.2, −4.4, −3.7,
+−2.1 µT. All eight on the same side. The largest (−11.4) followed the longest idle, ~2.5 min after cell 2. A
+transient tied to the start of a run, larger after a pause, looks like the diamond warming once the laser and MW
+duty resume, through D (−74 kHz/K: 11 µT ≈ 310 kHz ≈ 4 K). That is a hypothesis: the sign of dB is not calibrated,
+so which way the line moved is not known, and heating predicts a fall of D. Dropping the first 10 averages takes
+η from 1.46 to 0.84 (§S3's run) and 0.72 to 0.66 (τ 0.927).
+
+**Walk against classic (T024): not the transient.** θ0 per average in §S3's runs: walk sits at −46…−55°, classic at
+−35…−40°, a steady 11° offset across all ten averages, not a start effect. The line moved ~3–5 µT within single
+parked runs, and 11° at τ_eff 0.483 is 2.3 µT, so drift between the two runs (5 min apart) still explains it. Still
+not settled; settling it needs the two interleaved (walk, classic, walk).
+
+**So, today:** best τ = 0.927 µs (steepest slope, of the revivals). η ≈ 0.7 µT/√Hz there against the sequence
+time, with a white floor of 0.105: the line's wander costs a factor ~7. Three layers: the white floor (0.11), a
+fast wander (average to average, ~0.45), and the start transient plus a slow drift (to 0.7–1.5).
+
+**Next, for T026 (not run):**
+- A known field step during a parked run (the coils, a few µT): the positive control the method lacks. It checks
+  dS/dB directly and fixes the sign, which then says whether the start transient is D falling (heating).
+- A warm-up: run the sequence ~30 s before recording. If the transient goes, it is the run's own heating.
+- Field against D: a field moves the ms = +1 line opposite to ms = −1, D moves both the same way. The +1 line of
+  this orientation is near 2976 MHz, far from the resonator (~2763 MHz), so Rabi there may be much weaker.

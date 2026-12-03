@@ -406,6 +406,13 @@ footer { margin-top: 3rem; color: var(--muted); font-size: .88rem; border-top: 1
   </ul>
   <p>So the τ scan (cell 4) does two jobs. It finds the best τ, and its shape tells which kind of noise limits today:
   falling η means noise in the light, flat η means a wander of the line.</p>
+  <p class="warn"><strong>What the scan found (3 Dec).</strong> The second job failed. T2* came out short, about
+  0.8 µs, with a decay closer to exp(−τ/T2*) than to the Gaussian in the model below. So the slope, ∝ τ·e<sup>−τ/T2*</sup>,
+  is nearly the same at all three revivals: 1.89, 2.05 and 1.79 ×10<sup>−4</sup> per µT. Both kinds of noise then give
+  a flat η, and the shape tells nothing. The two park points told instead. A wander of the line moves them in
+  opposite directions; a change in the light moves them together. They were anticorrelated at −0.98 to −1.00 in
+  every run, so the excess noise is the line wandering. Best τ: 0.927 µs, with η ≈ 0.7 µT/√Hz and a white floor
+  of 0.105. Details: <span class="mono">notes/sensitivity.md</span> §S4.</p>
 </section>
 
 <figure id="fig-tau">
