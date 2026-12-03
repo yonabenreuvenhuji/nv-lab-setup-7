@@ -119,3 +119,15 @@ and the thesis's τ-based figures beside it.
 **Consequences.** The slope needs no field calibration, but it is not a measured field response: a Helmholtz step is
 the positive control once the coils are calibrated. The class duplicates Ramsey's pulse sequence (≈ 40 lines), so a
 change to Ramsey's timing must be copied by hand; a test checks the two still match.
+
+<a id="A11"></a>
+### A11 η from θ0 per average of a phase sweep, not from a parked run · accepted
+**Context.** A10's method took the slope from a sweep and the noise from a run parked at the two steepest phases.
+Yona does not trust runs of a few points: they cannot show whether the fringe still holds. A sweep fitted average by
+average gives one reading of the line per average from every phase ([`notes/sensitivity.md` §S5](../notes/sensitivity.md#S5)).
+**Decision.** Yona, 3 Dec 2026 ("Yes, build it"): η comes from the spread of θ0 fitted per average of a sweep;
+the run script no longer parks. `ramseySensitivity` keeps the parked analysis for old saves.
+**Consequences.** For white noise in the light η is √2 worse than parking; for a wander of the line, today's
+limit, it is the same. Every average checks the fringe and separates the line (θ0) from the light (m, A). One
+reading per sweep average: 12 phases × 1000 repeats keep it near the parked run's ~2.3 s. Built offline
+([`notes/sensitivity.md` §S6](../notes/sensitivity.md#S6)); the lab run is T028.

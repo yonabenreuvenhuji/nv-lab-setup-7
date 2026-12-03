@@ -76,7 +76,7 @@ table; the Urgent block is generated.
 |---|---|---|---|---|---|
 | 🧪 | **T026** | 2026-12-02 | Yona | The Ramsey noise is the line wandering against the MW (the park points are anticorrelated at −0.98…−1.00; the light is at the white floor): a start-of-run transient of 3–11 µT, always the same way, relaxing in 10–20 s, then a slow drift and an average-to-average wander. η ≈ 0.7 µT/√Hz at τ = 0.927 against a floor of 0.105. Field or D (heating)? Tests in S4: a known coil step during a parked run (positive control, and the sign), a 30 s warm-up, the ms = +1 line | [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3), [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4) |
 | 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings: cell 2 of `runScriptRamseySensitivity`), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2); first run 2026-12-02: walk and classic 11° apart, within the drift, so not settled; Yona trusts walk (classic messier): [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3); the 11° is a steady offset, not the start transient, so drift between the runs; settling it needs walk, classic, walk interleaved: [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4) |
-| 🧪 | **T027** | 2026-12-03 | Yona | Decide whether the parked run is replaced by a phase sweep with θ0 (and A, m) fitted per average: √2 worse for white noise in the light, equal for a line wander, the fringe checked every average; then extend `ramseySensitivity` for it, and fix its sweep-mode `sigmaAcross` (RMS over all phases, up to √2 optimistic for a line wander) | [`notes/sensitivity.md` §S5](notes/sensitivity.md#S5) |
+| 🧪 | **T028** | 2026-12-03 | Yona | Lab run of the new cell 1 of `runScriptRamseySensitivity` (τ = 0.927 µs, 12 phases × 1000 repeats × 100 averages, η from θ0 per average). Expected before data: η seq ≈ 0.7 µT/√Hz (the parked figure), white ≈ 0.15, dB rms ≈ 0.5 µT, the start transient in the first ~5 averages, the light quiet | [`notes/sensitivity.md` §S6](notes/sensitivity.md#S6) |
 
 </details>
 
@@ -121,7 +121,7 @@ table; the Urgent block is generated.
 ## Done
 
 <details>
-<summary>Done — 12</summary>
+<summary>Done — 13</summary>
 
 | | id | raised | owner | task | done → |
 |---|---|---|---|---|---|
@@ -137,6 +137,7 @@ table; the Urgent block is generated.
 | 🧭 | **T015** | 2026-12-02 | Yona | Push to `origin` is refused: git on the laptop signs in to GitHub as `YonaBenReuven2`, which has no write access to `yonabenreuvenhuji/nv-lab-setup-7`. Add it as a collaborator, or sign git in as the owner | 2026-12-02 → access fixed by Yona; `main` pushed, see `reports/2026-12-02.md` |
 | 🔬 | **T016** | 2026-12-02 | Yona | The AOM may be getting ~8 W against its 4 W rating (QRF − 20 dB + 35.6 dB amplifier): measure, then set the QRF power and LIMIT | 2026-12-02 → amplifier and attenuator removed, QRF241 drives the AOM directly, LIMIT 29.7 dBm max: [`docs/decisions.md` §A8](docs/decisions.md#A8) |
 | 🧪 | **T023** | 2026-12-02 | Claude | After Yona's go-ahead on the method: build the fixed-τ Ramsey magnetometry experiment on the engine (phase or detuning sweep at fixed τ, then a parked repeat for the noise) and the sensitivity analysis | 2026-12-02 → `AWGExpRamseyPhase` and `ramseySensitivity`, offline only: [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2); lab check is T024 |
+| 🧪 | **T027** | 2026-12-03 | Yona | Decide whether the parked run is replaced by a phase sweep with θ0 (and A, m) fitted per average: √2 worse for white noise in the light, equal for a line wander, the fringe checked every average; then extend `ramseySensitivity` for it, and fix its sweep-mode `sigmaAcross` (RMS over all phases, up to √2 optimistic for a line wander) | 2026-12-03 → built offline (Yona: "Yes, build it"): [`notes/sensitivity.md` §S6](notes/sensitivity.md#S6), [`docs/decisions.md` §A11](docs/decisions.md#A11); lab run is T028 |
 
 </details>
 

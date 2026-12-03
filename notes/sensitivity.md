@@ -252,3 +252,36 @@ Personal PC, reasoning and reading the code only; nothing run.
   (field from the fringe frequency), and on resonance it is blind to first order: S ∝ cos(2πΔτ) is flat in Δ at
   Δ = 0 (CLAUDE.md §6.2: below ~0.2 MHz the fit gives 0), and the sign of Δ is lost. That is why the thesis
   detunes, and why the θ sweep, which picks its own working point, does not need to.
+
+<a id="S6"></a>
+## S6 Built: η from θ0 per average of a sweep, in place of the park (2026-12-03)
+
+Yona approved T027 ("Yes, build it"); the choice is [`docs/decisions.md` §A11](../docs/decisions.md#A11). Personal
+PC, offline only.
+
+**What changed.**
+- `ramseySensitivity` on a sweep (no `slope`) fits each average alone: θ0, m and A per average. θ0 minus the mean
+  fit's, in µT, is `dB` (signed as the phase shift; the sign of the field is not calibrated); its spread `dBrms` is
+  one average's field scatter. η = dBrms·√(N·repeats·T_rep). `etaSeqWhite` is the θ0 scatter that `sigmaWithin`
+  alone would give, through the same fit. `mRms` and `ARel` are the light's spread per average. `dBVsN` replaces
+  `sigmaVsN` on a sweep, in µT. The flaw of §S5 is gone: `sigmaAcross` is still reported, but η on a sweep no longer
+  uses it. A parked run (`slope` given) is analysed as before, so the saves of §S3 and §S4 and
+  `ramseyTauScanAnalysis` still work.
+- `runScriptRamseySensitivity`: cell 1 is the measurement, at τ = 0.927 µs (§S4), 12 phases × 1000 repeats ×
+  100 averages (~2.3 s of sequence per average, about the parked run's time per reading); cell 2 (walk against
+  classic) runs 10 averages; cell 3 is the τ scan, one long sweep per τ. The parked cell is gone.
+
+**Checked offline, not in the lab.**
+- `testRamseySensitivity` 17/17 (11 before). New: a white-noise sweep's η is √2 × the parked η (1.00 ± 0.11 over
+  200 runs of 40 averages, 1.00 ± 0.04 at 400, unbiased); a line wander of 1.5 µT rms comes back per average to
+  0.03 µT rms, with the light quiet, and gives the same η as a parked run of the same wander; a light offset shows
+  in `mRms`, not in `dB`.
+- The three cells ran on the AWG bench's dummy setup (`awgTestSetup`, a response that depends on the waveform, few
+  repeats): every print works, 0 retries. Not run through `setup7Session` (on this PC it refuses: no `C:\lab`), so
+  the session cell and the json load are untested here; they did not change. The η values there mean nothing.
+
+**Expected in the lab, stated before the data** (cell 1, τ = 0.927 µs): the line's wander dominates (§S4), and it
+costs a sweep nothing, so η seq ≈ the parked 0.7 µT/√Hz (0.66 without the start transient); somewhat more if the
+wander's slow part grows over the longer reading. The white floor goes up by √2, to ≈ 0.15. `dBrms` ≈ 0.5 µT per
+average; the first ~5 averages (the 10–20 s start transient) displaced the same way as in §S4; `ARel` and `mRms`
+near their white levels. If `mRms` comes out large, the light is moving after all, against §S4.

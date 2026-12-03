@@ -295,6 +295,12 @@ footer { margin-top: 3rem; color: var(--muted); font-size: .88rem; border-top: 1
   almost nothing to <span class="mono">S</span>: that point is blind to field. Halfway between (θ<sub>0</sub> ± 90°) the
   slope is largest, equal to A. Cell 3 parks there, at both points (they have opposite signs and the same size), and
   repeats the measurement many times to see how much <span class="mono">S</span> scatters.</p>
+  <p class="warn"><strong>Changed on 3 Dec: the script no longer parks.</strong> Cell 1 now sweeps 12 phases for
+  100 averages and fits each average on its own. Each average's θ<sub>0</sub> is one reading of the line, taken from
+  every phase, and its mean and amplitude show the light. η is the spread of those readings times √(time of one
+  average). For white noise in the light this is √2 worse than parking, since half the points sit off the steepest
+  slope. For a wander of the line, today's limit, it costs nothing, and every average checks that the fringe still
+  holds. The numbers on this page come from the parked runs of 2 Dec. Details: notes/sensitivity.md §S6.</p>
   <p>Move the slider: the green line is the slope at that point. The amber band is the measured noise σ, and
   projecting it through the slope onto the phase axis gives the field it hides.</p>
 </section>

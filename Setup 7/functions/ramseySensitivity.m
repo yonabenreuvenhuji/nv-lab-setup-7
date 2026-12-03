@@ -1,7 +1,7 @@
 function out = ramseySensitivity(args)
 %RAMSEYSENSITIVITY DC magnetic sensitivity from AWGExpRamseyPhase runs (notes/sensitivity.md).
 %
-%   o  = ramseySensitivity(struct('exp', e))              % a phase sweep: slope and noise
+%   o  = ramseySensitivity(struct('exp', e))              % a phase sweep: slope, noise and eta
 %   o2 = ramseySensitivity(struct('exp', p, 'slope', o))  % a parked run: its noise, o's slope
 %   ... struct(..., 'quiet', true)                        % no printout
 %
@@ -11,25 +11,40 @@ function out = ramseySensitivity(args)
 %
 % PER OBSERVABLE (|1>, and with doubleMeasurement |0> and |0> - |1>), in out.obs:
 %   S(theta) = m + A cos(theta - theta0), a linear least-squares fit to the mean over
-%   averages. A (per rad) is the largest slope dS/dtheta, at theta0 +- 90 deg (parkAt). A
-%   field B along the NV axis shifts theta by 2*pi*gamma*B*tauEff, tauEff = tau +
-%   4*halfPiTime/pi (square pi/2 pulses; a two-level simulation agrees to 1e-5), so
-%   dSdB = 2*pi*gamma*tauEff*A (per uT).
-%   Noise of ONE average at ONE point (its `repeats` repeats):
+%   averages. S is dimensionless (signal window / reference window). A (per rad) is the
+%   largest slope dS/dtheta, at theta0 +- 90 deg (parkAt). A field B along the NV axis
+%   shifts theta0 by 2*pi*gamma*B*tauEff, tauEff = tau + 4*halfPiTime/pi (square pi/2
+%   pulses; a two-level simulation agrees to 1e-5), so dSdB = 2*pi*gamma*tauEff*A (per uT).
+%   Noise of ONE average at ONE point (its `repeats` repeats), in S:
 %     sigmaWithin  from the repeat-to-repeat scatter inside each average (white noise)
-%     sigmaAcross  from the scatter of the averages at each point (drift included)
-%   eta = sigma * sqrt(t) / |dSdB| (uT/sqrt(Hz)), t the time one average spends on one point:
-%     etaSeq       sigmaAcross, t = repeats * repeatUs: the pulse sequence. The headline.
-%     etaSeqWhite  sigmaWithin, the same t: the white-noise floor
-%     etaWall      sigmaAcross, t = the last average's wall clock / points (walk overhead too)
-%     etaThesis    sigmaWithin, t = repeats * tau * halves: the thesis's t_m ~ tau, for
-%                  comparison only (it ignores initialisation and readout)
-%   sigmaVsN: [k, sigma of means of k averages, sigma1/sqrt(k)]; where the second column
-%   stops following the third, drift takes over. Worth reading on a parked run.
+%     sigmaAcross  from the scatter of the averages at each point (drift included), RMS
+%                  over the points. On a sweep it mixes phases of every slope: not used for eta
+%
+% ETA ON A SWEEP (no 'slope'): the fit is repeated on each average alone, giving theta0, m
+% and A per average. Each average's theta0 is one reading of the line against the MW:
+%     dB           theta0 per average minus the mean fit's, in uT (signed as the phase shift;
+%                  which way the line moved is not calibrated)
+%     dBrms        its spread: the field scatter of one average (all N phases)
+%     mRms, ARel   spread of m per average (S) and of A per average / A: the light
+%   eta = dBrms * sqrt(t), t the time of one average (all N points):
+%     etaSeq       t = N * repeats * repeatUs: the pulse sequence. The headline.
+%     etaSeqWhite  the theta0 scatter sigmaWithin alone would give, the same t: the floor
+%     etaWall      t = the last average's wall clock (walk overhead too)
+%     etaThesis    the floor's theta0 scatter, t = N * repeats * tau * halves: the thesis's
+%                  t_m ~ tau, for comparison only (it ignores initialisation and readout)
+%   dBVsN: [k, rms of dB averaged over k averages, dBrms/sqrt(k)], in uT.
+%   For white noise in the light a uniform sweep's eta is sqrt(2) above a parked run's
+%   (half its points sit off the steepest slope); for a wander of the line it is the same.
+%
+% ETA ON A PARKED RUN ('slope' given): eta = sigma * sqrt(t) / |dSdB|, t per point:
+%     etaSeq       sigmaAcross, t = repeats * repeatUs.   etaSeqWhite  sigmaWithin, same t
+%     etaWall      sigmaAcross, t = wall clock / points.  etaThesis    sigmaWithin, t = repeats*tau*halves
+%   sigmaVsN: [k, sigma of means of k averages, sigma1/sqrt(k)], in S.
+%   Where the measured column stops following the white one, drift takes over.
 %
 % sigmaWithin assumes the photodiode reduction (walkReduce puts all the noise in the signal
 % row and makes the reference row constant); for |0> - |1> it adds the halves' errors as if
-% independent. sigmaAcross assumes neither.
+% independent. sigmaAcross and dB assume neither.
 
     if ~isfield(args, 'quiet'); args.quiet = false; end
     e = args.exp;
@@ -40,6 +55,7 @@ function out = ramseySensitivity(args)
     sig = e.signal(:, :, 1:nAvg);
     ste = e.sterr(:, :, 1:nAvg);
     tauEff = e.tau + 4 * e.halfPiTime / pi;
+    radPerUT = 2 * pi * gamma * tauEff;
     tSeq = e.repeats * e.repeatUs * 1e-6;                   % s, per average and point
     tWall = NaN;
     if isfield(e, 'walkStats') || isprop(e, 'walkStats')
@@ -71,33 +87,51 @@ function out = ramseySensitivity(args)
         y = mean(R, 2);
         o = struct('name', obs(k).name, 'phases', e.phases(:)', 'y', y', ...
                    'A', NaN, 'Aerr', NaN, 'theta0', NaN, 'r2', NaN, 'parkAt', [NaN NaN]);
+        o.sigmaWithin = sqrt(mean(obs(k).E(:).^2));
+        o.sigmaAcross = NaN;
+        if nAvg >= 2; o.sigmaAcross = sqrt(mean(var(R, 0, 2))); end
         if haveSlope
             o.dSdB = args.slope.obs(strcmp({args.slope.obs.name}, o.name)).dSdB;
+            o.etaSeq      = o.sigmaAcross * sqrt(tSeq) / o.dSdB;
+            o.etaSeqWhite = o.sigmaWithin * sqrt(tSeq) / o.dSdB;
+            o.etaWall     = o.sigmaAcross * sqrt(tWall) / o.dSdB;
+            o.etaThesis   = o.sigmaWithin * sqrt(e.repeats * e.tau * obs(k).halves * 1e-6) / o.dSdB;
+            o.sigmaVsN = groupSpread(R, o.sigmaAcross);
         else
             c = X \ y;
             res = y - X * c;
             o.A = hypot(c(2), c(3));
             C = sum(res.^2) / max(N - 3, 1) * inv(X' * X); %#ok<MINV>
             o.Aerr = sqrt(c(2:3)' * C(2:3, 2:3) * c(2:3)) / o.A;
-            o.theta0 = mod(atan2d(c(3), c(2)), 360);
+            th0 = atan2(c(3), c(2));
+            o.theta0 = mod(rad2deg(th0), 360);
             o.r2 = 1 - sum(res.^2) / sum((y - mean(y)).^2);
             o.parkAt = mod(o.theta0 + [90, -90], 360);
-            o.dSdB = 2 * pi * gamma * tauEff * o.A;
+            o.dSdB = radPerUT * o.A;
+
+            % the same fit on each average alone: the line (theta0) and the light (m, A)
+            ck = X \ R;                                         % 3 x nAvg
+            dTh = angle(exp(1i * (atan2(ck(3, :), ck(2, :)) - th0)));
+            o.dB    = dTh / radPerUT;
+            o.mPerAvg = ck(1, :);
+            o.APerAvg = hypot(ck(2, :), ck(3, :));
+            o.dBrms = NaN; o.mRms = NaN; o.ARel = NaN;
+            if nAvg >= 2
+                o.dBrms = std(o.dB);
+                o.mRms  = std(o.mPerAvg);
+                o.ARel  = std(o.APerAvg) / o.A;
+            end
+            % the theta0 scatter white noise alone would give: sigmaWithin through the fit
+            g = [0, -sin(th0), cos(th0)] / o.A;                 % d theta0 / d c
+            thWhite = o.sigmaWithin * sqrt(g * inv(X' * X) * g'); %#ok<MINV>
+            tAvg = N * tSeq;
+            o.etaSeq      = o.dBrms * sqrt(tAvg);
+            o.etaSeqWhite = thWhite / radPerUT * sqrt(tAvg);
+            o.etaWall     = o.dBrms * sqrt(N * tWall);
+            o.etaThesis   = thWhite / radPerUT * sqrt(N * e.repeats * e.tau * obs(k).halves * 1e-6);
+            o.dBVsN = groupSpread(o.dB, o.dBrms);
         end
-        o.sigmaWithin = sqrt(mean(obs(k).E(:).^2));
-        o.sigmaAcross = NaN;
-        if nAvg >= 2; o.sigmaAcross = sqrt(mean(var(R, 0, 2))); end
-        o.etaSeq      = o.sigmaAcross * sqrt(tSeq) / o.dSdB;
-        o.etaSeqWhite = o.sigmaWithin * sqrt(tSeq) / o.dSdB;
-        o.etaWall     = o.sigmaAcross * sqrt(tWall) / o.dSdB;
-        o.etaThesis   = o.sigmaWithin * sqrt(e.repeats * e.tau * obs(k).halves * 1e-6) / o.dSdB;
-        o.sigmaVsN = zeros(0, 3);
-        for g = 2.^(0:floor(log2(nAvg / 3)))                % at least 3 groups of g averages
-            nG = floor(nAvg / g);
-            M = squeeze(mean(reshape(R(:, 1:nG*g), N, g, nG), 2));
-            o.sigmaVsN(end+1, :) = [g, sqrt(mean(var(reshape(M, N, nG), 0, 2))), o.sigmaAcross / sqrt(g)];
-        end
-        out.obs(k) = o;
+        out.obs(k) = o; %#ok<AGROW>
     end
     out.tau = e.tau;
     out.tauEff = tauEff;
@@ -105,23 +139,49 @@ function out = ramseySensitivity(args)
     out.averages = nAvg;
     out.repeatUs = e.repeatUs;
     out.tWall = tWall;
+    out.mode = 'sweep';
+    if haveSlope; out.mode = 'parked'; end
     [~, best] = min([out.obs.etaSeq]);
     out.best = out.obs(best).name;
 
     if args.quiet; return; end
-    fprintf('\nRamsey sensitivity: tau %.3f us (tauEff %.3f), %d phases, %d averages x %d repeats, repeat %.2f us\n', ...
-        e.tau, tauEff, N, nAvg, e.repeats, e.repeatUs);
-    fprintf('A per rad, dS/dB per uT, eta in uT/sqrt(Hz)\n');
-    fmt = '%-10s %9s %9s %6s %10s %10s %8s %8s %8s %8s\n';
-    fprintf(fmt, 'observable', 'A', 'dS/dB', 'R^2', 'sig within', 'sig across', ...
-        'eta seq', 'white', 'wall', 'thesis');
-    for k = 1:numel(out.obs)
-        o = out.obs(k);
-        fprintf('%-10s %9.2e %9.2e %6.3f %10.2e %10.2e %8.3g %8.3g %8.3g %8.3g\n', ...
-            o.name, o.A, o.dSdB, o.r2, o.sigmaWithin, o.sigmaAcross, o.etaSeq, o.etaSeqWhite, ...
-            o.etaWall, o.etaThesis);
-    end
-    if ~haveSlope
+    fprintf('\nRamsey sensitivity (%s): tau %.3f us (tauEff %.3f), %d phases, %d averages x %d repeats, repeat %.2f us\n', ...
+        out.mode, e.tau, tauEff, N, nAvg, e.repeats, e.repeatUs);
+    if haveSlope
+        fprintf('A per rad, dS/dB per uT, eta in uT/sqrt(Hz); sigma per average and point (S)\n');
+        fmt = '%-10s %9s %9s %10s %10s %8s %8s %8s %8s\n';
+        fprintf(fmt, 'observable', 'dS/dB', '', 'sig within', 'sig across', ...
+            'eta seq', 'white', 'wall', 'thesis');
+        for k = 1:numel(out.obs)
+            o = out.obs(k);
+            fprintf('%-10s %9.2e %9s %10.2e %10.2e %8.3g %8.3g %8.3g %8.3g\n', ...
+                o.name, o.dSdB, '', o.sigmaWithin, o.sigmaAcross, o.etaSeq, o.etaSeqWhite, ...
+                o.etaWall, o.etaThesis);
+        end
+    else
+        fprintf(['A per rad, dS/dB per uT, eta in uT/sqrt(Hz); dB rms: the line per average (uT); ' ...
+                 'm rms, A rel: the light per average\n']);
+        fmt = '%-10s %9s %9s %6s %8s %9s %7s %8s %8s %8s %8s\n';
+        fprintf(fmt, 'observable', 'A', 'dS/dB', 'R^2', 'dB rms', 'm rms', 'A rel', ...
+            'eta seq', 'white', 'wall', 'thesis');
+        for k = 1:numel(out.obs)
+            o = out.obs(k);
+            fprintf('%-10s %9.2e %9.2e %6.3f %8.3g %9.2e %7.3f %8.3g %8.3g %8.3g %8.3g\n', ...
+                o.name, o.A, o.dSdB, o.r2, o.dBrms, o.mRms, o.ARel, o.etaSeq, o.etaSeqWhite, ...
+                o.etaWall, o.etaThesis);
+        end
         fprintf('Park at phases [%s] deg (largest slope, from |1>)\n', num2str(round(out.obs(1).parkAt, 1)));
+    end
+end
+
+function v = groupSpread(R, sigma1)
+    % [k, spread of the means of k consecutive averages, sigma1/sqrt(k)]; R is points x averages
+    if isvector(R); R = R(:)'; end
+    [N, nAvg] = size(R);
+    v = zeros(0, 3);
+    for g = 2.^(0:floor(log2(nAvg / 3)))                % at least 3 groups of g averages
+        nG = floor(nAvg / g);
+        M = reshape(mean(reshape(R(:, 1:nG*g), N, g, nG), 2), N, nG);
+        v(end+1, :) = [g, sqrt(mean(var(M, 0, 2))), sigma1 / sqrt(g)]; %#ok<AGROW>
     end
 end
