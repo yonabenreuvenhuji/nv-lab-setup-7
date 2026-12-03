@@ -220,3 +220,35 @@ fast wander (average to average, ~0.45), and the start transient plus a slow dri
 - A warm-up: run the sequence ~30 s before recording. If the transient goes, it is the run's own heating.
 - Field against D: a field moves the ms = +1 line opposite to ms = −1, D moves both the same way. The +1 line of
   this orientation is near 2976 MHz, far from the resonator (~2763 MHz), so Rabi there may be much weaker.
+
+<a id="S5"></a>
+## S5 Yona's questions on the explainer: the park step, units, resonance, the τ sweep (2026-12-03)
+
+Personal PC, reasoning and reading the code only; nothing run.
+
+- **dS/dB is the fit's largest slope**, A·2πγτ_eff, from the sinusoid fitted to the phase sweep (`ramseySensitivity`).
+  The parked run is not needed for the slope. It was there for the noise: one point sampled every average, at the
+  phase where the noise converts to field best.
+- **The sweep alone can give η, and the alternative is to fit θ0 per average** (A and m too). Each average's θ0 is
+  one field reading, using every phase point. Cost: for white noise in the light, an N-point uniform sweep gives
+  var(θ0) = 2σ²/(N·A²) in time N·t, so η is √2 worse than parking at ±90° (σ²/(2A²) in time 2t); for a wander of the
+  line it costs nothing (every point sees the same δθ). Gain: the fringe is checked at every average, and light
+  (m, A) and line (θ0) are separated per average directly, which the park-point correlation of §S4 did only
+  indirectly. Loss: one reading per sweep average (24 points ≈ 13 s of sequence) against one per ~3.5 s parked, and
+  §S4's fast wander lives at the shorter scale; fewer phases (8–12) narrow that gap. Proposal, not decided: T027.
+- **A flaw found in `ramseySensitivity` on a sweep:** `sigmaAcross` is the RMS over all phases of the
+  across-average spread, divided by the largest slope. A line wander gives σ(θ) ∝ |sin(θ − θ0)|, so on a sweep this
+  understates η by up to √2. The parked runs (every η reported in §S3, §S4) are unaffected: both points sit at the
+  largest slope. The same σ(θ) shape is a test of its own: flat means the light, ∝ |sin| the line.
+- **S is dimensionless:** signal window / reference window per repeat (V/V), and |0> − |1> a difference of two such
+  ratios. A is per rad, dS/dB per µT, σ dimensionless; η takes µT·√s from the slope and the time.
+- **On or off resonance, the θ sweep gives the same slope.** φ = 2π(Δ + γB)τ, so dφ/dB = 2πγτ for any Δ, and the
+  ¹⁴N factor [1 + 2cos(2πaτ)] does not contain Δ. Δ only moves θ0 (by 2πΔτ), so each τ needs its own sweep. The
+  limit is pulse fidelity: halfPiTime 18.3 ns is Ω ≈ 13.7 MHz, and a detuned π/2 loses roughly (Δ/Ω)² of the
+  fringe (a few % at Δ = 2–3 MHz; the outer ¹⁴N lines are already at ±2.16 MHz). τ_eff was simulated on resonance
+  only (§S2).
+- **Fixed θ, sweep τ is `AWGExpRamsey`** (second π/2 at 0 for |1>, π for |0>). `ramseyFitRobust` fits three ¹⁴N
+  cosines at |Δ|, |Δ ± a| under a decay: T2*, |Δ|, contrast. It plays no part in η. It is the thesis's read-out 1
+  (field from the fringe frequency), and on resonance it is blind to first order: S ∝ cos(2πΔτ) is flat in Δ at
+  Δ = 0 (CLAUDE.md §6.2: below ~0.2 MHz the fit gives 0), and the sign of Δ is lost. That is why the thesis
+  detunes, and why the θ sweep, which picks its own working point, does not need to.

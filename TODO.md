@@ -70,12 +70,13 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>🧪 experiments — 2 open</summary>
+<summary>🧪 experiments — 3 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🧪 | **T026** | 2026-12-02 | Yona | The Ramsey noise is the line wandering against the MW (the park points are anticorrelated at −0.98…−1.00; the light is at the white floor): a start-of-run transient of 3–11 µT, always the same way, relaxing in 10–20 s, then a slow drift and an average-to-average wander. η ≈ 0.7 µT/√Hz at τ = 0.927 against a floor of 0.105. Field or D (heating)? Tests in S4: a known coil step during a parked run (positive control, and the sign), a 30 s warm-up, the ms = +1 line | [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3), [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4) |
 | 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings: cell 2 of `runScriptRamseySensitivity`), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2); first run 2026-12-02: walk and classic 11° apart, within the drift, so not settled; Yona trusts walk (classic messier): [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3); the 11° is a steady offset, not the start transient, so drift between the runs; settling it needs walk, classic, walk interleaved: [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4) |
+| 🧪 | **T027** | 2026-12-03 | Yona | Decide whether the parked run is replaced by a phase sweep with θ0 (and A, m) fitted per average: √2 worse for white noise in the light, equal for a line wander, the fringe checked every average; then extend `ramseySensitivity` for it, and fix its sweep-mode `sigmaAcross` (RMS over all phases, up to √2 optimistic for a line wander) | [`notes/sensitivity.md` §S5](notes/sensitivity.md#S5) |
 
 </details>
 
