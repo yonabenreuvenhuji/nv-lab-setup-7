@@ -285,3 +285,47 @@ costs a sweep nothing, so η seq ≈ the parked 0.7 µT/√Hz (0.66 without the 
 wander's slow part grows over the longer reading. The white floor goes up by √2, to ≈ 0.15. `dBrms` ≈ 0.5 µT per
 average; the first ~5 averages (the 10–20 s start transient) displaced the same way as in §S4; `ARel` and `mRms`
 near their white levels. If `mRms` comes out large, the light is moving after all, against §S4.
+
+<a id="S7"></a>
+## S7 First lab run of the per-average θ0 sweep: η 2.6, not 0.7; the line has a ~0.5 µT floor and drifts one way (2026-12-06)
+
+Lab PC, cell 1 of `runScriptRamseySensitivity` as of §S6: τ = 0.927 µs (τ_eff 0.950), 12 phases × 1000 repeats ×
+100 averages, walk, 0 retries, 2762.127 MHz. Autosave `AWG Ramsey Phase_20261206_195121.mat` (19:51–19:59, ~4.8 s
+wall per average, 2.26 s of sequence). Yona saw the fringe move left through the whole run.
+
+**`ramseySensitivity`, |0>−|1>:** A = 1.24e-3 per rad (R² 1.000), dS/dB 2.08e-4 per µT (as in §S4), dB rms
+1.75 µT per average, **η seq 2.63 µT/√Hz**, white 0.12, wall 3.38. The light is quiet: A rel 0.014 (white ≈ 0.013),
+m rms 2.1e-5 (white ≈ 1.2e-5; the excess is a slow trend). |1>, |0> and the difference give the same dB, to 0.1 µT.
+
+**Against §S6's prediction:** white 0.12 (predicted ≈ 0.15) ✓; the start transient ✓; the light quiet ✓; but
+dB rms 1.75 µT (predicted ≈ 0.5) and η 2.63 (predicted ≈ 0.7) ✗, ×3.7.
+
+**The line in time** (dB = θ0 per average minus the run's, in µT; 9.59° per µT):
+- θ0 at averages 1–8: +90, +57, +37, +33, +17, +26, +24, +27°. A fit of a·e^(−t/τ1) + b + c·t: a = 7.5 µT,
+  **τ1 ≈ 12.5 s** (the start transient), then **c = −0.36 µT/min** (−3.5°/min): θ0 falls for the whole run, as Yona
+  saw. Transient and drift go the same way, and the same way as in every run of §S4 (positive Δθ0 at the start).
+- What is left (0.82 µT rms) has an Allan deviation of 0.52, 0.44, 0.42 µT at 1, 4 and 16 averages (5–80 s): flat.
+  **A flicker floor of ~0.45 µT**, 6× the white level per average (0.08 µT). Without detrending, the Allan deviation
+  of dB is 0.59, 0.65, 0.76, 1.2 µT at 1, 4, 16, 32 averages: it gets worse with averaging.
+
+**Why the prediction failed** (it assumed the line's noise averages down, white, below the averaging time):
+- With a flat Allan deviation, η = rms·√t grows as √t with the time per reading. §S4's parked η used t = 0.565 s
+  per point; here an average is 2.26 s, 4× longer, so the same line noise gives ×2. §S6 equated the two times
+  wrongly: the parked run's 1.13 s per average was two points of 0.565 s.
+- The fast part per reading is the same in µT at 0.565 s (§S4 lag-1, 0.62 µT) and at 2.26 s (0.59 µT): it does not
+  average from 0.5 to 2.3 s, so the noise is not white even below the averaging time.
+- The rest is the transient and the trend over a longer run (8 min against 6).
+
+**So η in µT/√Hz is not a property of this sensor today**: it depends on the time per reading, because the noise is
+not white. The numbers that are: **white floor η = 0.12 µT/√Hz** (what the photodiode and the NVs could do with a
+still line); **the line's floor ~0.45 µT** (Allan, 5–80 s), reached already at one average, which is the smallest
+field change resolvable now; **a drift of ~0.4 µT/min** one way; **a start transient of ~7.5 µT, τ1 ≈ 12.5 s**.
+
+**Expected? The drift, yes; its effect on η, not.** §S4 showed every run relaxing one way after its start, 0.6–5
+µT from the first ten to the last ten averages; this is the same, seen directly as θ0. §S6's η prediction missed the
+√t scaling. A transient and a drift that go one way, a fast step and a slow tail, look like warming with two time
+constants (the diamond, then its mount), through D; still a hypothesis: the sign of dB against the field is not
+calibrated (T026).
+
+Analysis: `ramseySensitivity` on the save, plus a fit of transient + drift and the Allan deviation of dB, done in a
+scratch script (not kept: the numbers above are all it gave).
