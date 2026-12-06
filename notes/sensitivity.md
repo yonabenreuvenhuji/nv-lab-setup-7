@@ -362,3 +362,16 @@ the golden bench does not apply.
   - **k < 0:** the line fell through every run. That fits warming (D falls, −74 kHz/K; 7.5 µT ≈ 210 kHz ≈ 2.8 K), or
     a field that grows.
   - **k > 0:** the line rose. Warming would be ruled out as the cause.
+
+**Does it assume the json frequency sits on the line? No** (Yona's question, same day; a static detuning of
+~1 MHz is likely). With a static Δ0, every ¹⁴N line's phase is 2π(Δ0 + m·a + δ)·τ_eff, so the step δ turns all
+three phasors by the same 360·δ·τ_eff degrees, and their sum turns by that too, at any Δ0 and whether or not τ sits
+exactly on a revival. Δ0 only sets θ0's starting value. "MW up = line down" holds at any Δ0, since dΔ/df_MW = −1.
+What Δ0 does change is second order: the detuned π/2 pulses (Ω ≈ 13.7 MHz) lose about (Δ/Ω)² of the fringe,
+~0.5 % at 1 MHz, and the ±200 kHz step changes that by ~0.2 %. τ_eff was simulated on resonance only (§S5), but its
+correction is itself 2.5 % here, so an off-resonance change to it is far below this run's ±10 %.
+
+**The data already say Δ0 ≈ 1 MHz.** In §S4, θ0 (|0>−|1>) moved by −153° and −187° (mod 360) per revival step of
+1/a = 0.4634 µs: Δ0 ≈ −1.02 MHz, or equally +1.14 MHz (the same mod a = 2.158 MHz), in the θ sign convention,
+± ~0.1 MHz from the drift between runs. Once cell 4 gives the sign of k, this becomes a signed detuning of the MW
+from the line (still mod 2.158 MHz: which ¹⁴N line is the centre needs an ESR or a τ-sweep Ramsey).
