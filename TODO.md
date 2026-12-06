@@ -70,12 +70,13 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>🧪 experiments — 2 open</summary>
+<summary>🧪 experiments — 3 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
-| 🧪 | **T026** | 2026-12-02 | Yona | The Ramsey noise is the line wandering against the MW (the park points are anticorrelated at −0.98…−1.00; the light is at the white floor): a start-of-run transient of 3–11 µT, always the same way, relaxing in 10–20 s, then a slow drift and an average-to-average wander. η ≈ 0.7 µT/√Hz at τ = 0.927 against a floor of 0.105. Field or D (heating)? Tests in S4: a known coil step during a parked run (positive control, and the sign), a 30 s warm-up, the ms = +1 line | [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3), [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4); 6 Dec, the sweep: a ~0.45 µT flicker floor, −0.36 µT/min, transient τ1 ≈ 12.5 s: [`notes/sensitivity.md` §S7](notes/sensitivity.md#S7) |
+| 🧪 | **T026** | 2026-12-02 | Yona | The Ramsey noise is the line wandering against the MW (the park points are anticorrelated at −0.98…−1.00; the light is at the white floor): a start-of-run transient of 3–11 µT, always the same way, relaxing in 10–20 s, then a slow drift and an average-to-average wander. η ≈ 0.7 µT/√Hz at τ = 0.927 against a floor of 0.105. Field or D (heating)? Tests: a detuning step (the positive control and the sign, T029; a coil step only to compare, A12), a warm-up, the ms = +1 line (field against D) | [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3), [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4); 6 Dec, the sweep: a ~0.45 µT flicker floor, −0.36 µT/min, transient τ1 ≈ 12.5 s: [`notes/sensitivity.md` §S7](notes/sensitivity.md#S7) |
 | 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings: cell 2 of `runScriptRamseySensitivity`), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2); first run 2026-12-02: walk and classic 11° apart, within the drift, so not settled; Yona trusts walk (classic messier): [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3); the 11° is a steady offset, not the start transient, so drift between the runs; settling it needs walk, classic, walk interleaved: [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4) |
+| 🧪 | **T029** | 2026-12-06 | Yona | Lab run of cell 4 of `runScriptRamseySensitivity`: the detuning step (f0, ±200 kHz, f0; ~15 min). Expected before data: a θ0 step of 342 °/MHz ±10 %, A unchanged, drift a few °/min; the sign is what it measures, and says whether the line fell (warming fits) or rose | [`notes/sensitivity.md` §S8](notes/sensitivity.md#S8), [`docs/decisions.md` §A12](docs/decisions.md#A12) |
 
 </details>
 

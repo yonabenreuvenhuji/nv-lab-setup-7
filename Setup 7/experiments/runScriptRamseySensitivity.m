@@ -69,3 +69,50 @@ for k = 1:numel(scan)
     fprintf('%7.3f %9.2e %6.3f %9.2e %8.3g %8.3g %8.3g %8.3g\n', scan(k).tau, a.A, a.r2, ...
         a.dSdB, a.dBrms, a.etaSeq, a.etaSeqWhite, a.etaWall);
 end
+
+
+%% 4. Detuning step  --  the positive control, and which way the line moves (~15 min)
+% Needs only the session cell. Stepping the MW up by df is, for the Ramsey phase, the line
+% stepping down by df: theta0 must move by 360*df*tauEff degrees (68 deg for 200 kHz at
+% tau = 0.927 us), with a sign this cell measures. The AWG frequency is exact, so this checks
+% the phase-to-frequency conversion and gives the sign of dB, without the coil calibration;
+% the field follows through gamma. Five runs, f0, f0+df, f0, f0-df, f0: the runs at f0 take
+% out the drift (fitted as a line in time). Each run's theta0 comes from its averages after
+% the start transient (tau1 ~12.5 s, notes/sensitivity.md S7).
+s = AWGExpRamseyPhase;
+s.askQuestions = false;
+s.loadJsonParams('all', jsonLocation);  % f0 from the json, whatever earlier cells left
+f0 = s.frequency;
+df = 0.2;                           % MHz: 68 deg, well inside +-180 for either sign
+s.tau              = 0.927;
+s.phases           = 0:30:330;
+s.repeats          = 1000;
+s.averages         = 30;            % ~2.5 min a run
+s.balancedSequence = 1;
+skip  = 10;                         % averages dropped (~48 s): the transient is then < 0.2 uT
+steps = [0 1 0 -1 0] * df;          % MHz
+th = zeros(size(steps)); tMid = th; A = th;
+clock0 = tic;
+for k = 1:numel(steps)
+    s.frequency = f0 + steps(k);
+    tStart = toc(clock0);
+    s.run;
+    tEnd = toc(clock0);
+    b = ramseySensitivity(struct('exp', s, 'quiet', true)).obs(end);    % |0> - |1>
+    th(k)   = b.theta0 + rad2deg(mean(b.dB(skip+1:end)) * b.dSdB / b.A);
+    tMid(k) = tStart + (tEnd - tStart) * (skip + s.averages) / (2 * s.averages);
+    A(k)    = b.A;
+end
+s.frequency = f0;
+
+d = mod(th - th(1) + 180, 360) - 180;   % deg, against the first run
+X = [ones(numel(d), 1), tMid(:) / 60, steps(:)];
+c = X \ d(:);
+res = d(:) - X * c;
+tauEff = s.tau + 4 * s.halfPiTime / pi;
+fprintf('\nDetuning step, |0> - |1>\n%12s %8s %18s %10s\n', 'MW df (MHz)', 't (min)', 'theta0 - run 1 (deg)', 'A');
+fprintf('%12.3f %8.1f %18.1f %10.3e\n', [steps; tMid / 60; d; A]);
+fprintf('theta0 moves %+.0f deg per MHz of MW up (expected +-%.0f = 360 x tauEff), drift %+.1f deg/min, residual %.1f deg\n', ...
+    c(3), 360 * tauEff, c(2), sqrt(sum(res.^2) / max(numel(d) - 3, 1)));
+if c(3) < 0; way = 'falls'; else; way = 'rises'; end
+fprintf('MW up = line down, so theta0 %s when the line falls (D falls, or |B| grows on this ms = -1 line)\n', way);

@@ -329,3 +329,36 @@ calibrated (T026).
 
 Analysis: `ramseySensitivity` on the save, plus a fit of transient + drift and the Allan deviation of dB, done in a
 scratch script (not kept: the numbers above are all it gave).
+
+<a id="S8"></a>
+## S8 A detuning step as the positive control (2026-12-06)
+
+Yona's proposal, in place of the coil step of §S4/§S7 ([`docs/decisions.md` §A12](../docs/decisions.md#A12)): step
+the MW frequency instead. The coil calibration rests on fitted NV line positions; the AWG frequency is exact.
+
+**Why it works.** The waveform is cos(2πf·t) with the second pulse's carrier shifted by θ, so the phase between the
+pulses is 2π(f_line − f_MW)·τ_eff + θ (with a sign convention not yet known). Raising f_MW by δ is, for the Ramsey,
+the line falling by δ: θ0 must move by 360·δ·τ_eff degrees. It also tests τ_eff = τ + 4t_π/2/π, though the 2.5 %
+correction at τ = 0.927 µs is below this run's precision. At 200 kHz the pulses barely notice: δ/Ω_Rabi ≈ 0.013,
+and the resonator (~30 MHz FWHM) does not change. The ¹⁴N revival does not depend on the detuning.
+
+**Design: cell 4 of `runScriptRamseySensitivity`.** Five runs of 30 averages (~2.5 min each, ~15 min in all) at
+f0, f0 + 0.2, f0, f0 − 0.2, f0 MHz, τ = 0.927 µs, 12 phases × 1000 repeats. Each run's θ0 is the mean fit's plus the
+mean dB of averages 11–30 (the start transient, 7.5 µT with τ1 ≈ 12.5 s, is under 0.2 µT by then). The fit is
+θ0 = a + b·t + k·δ over the five runs, so the three runs at f0 take out a linear drift. ±200 kHz moves θ0 by ±68°,
+inside ±180° for either sign, so the sign is unambiguous.
+
+**Dry run only:** cell 4 ran on the AWG bench's dummy setup (13 averages of 50 repeats): five uploads at the stepped
+frequencies, the frequency restored to f0 afterwards, 0 retries, the table printed. The dummy has no Ramsey physics,
+so its θ0 values mean nothing. A run script only: the engine, the driver and `AWGExpRamseyPhase` are unchanged, so
+the golden bench does not apply.
+
+**Expected before the data:**
+- |k| = 342 °/MHz (360 × τ_eff), to about ±10 % (the line's ~0.45 µT floor ≈ 4° per run, against 68°).
+- A the same in all five runs, to ~2 %.
+- Drift b of a few °/min, as in §S7 (−3.5 °/min).
+- The sign of k is not predicted: it depends on the conventions in the chain (and on any sideband in the AWG
+  output). It is what the run is for. With it, §S7's θ0 falling means:
+  - **k < 0:** the line fell through every run. That fits warming (D falls, −74 kHz/K; 7.5 µT ≈ 210 kHz ≈ 2.8 K), or
+    a field that grows.
+  - **k > 0:** the line rose. Warming would be ruled out as the cause.

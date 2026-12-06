@@ -131,3 +131,15 @@ the run script no longer parks. `ramseySensitivity` keeps the parked analysis fo
 limit, it is the same. Every average checks the fringe and separates the line (θ0) from the light (m, A). One
 reading per sweep average: 12 phases × 1000 repeats keep it near the parked run's ~2.3 s. Built offline
 ([`notes/sensitivity.md` §S6](../notes/sensitivity.md#S6)); the lab run is T028.
+
+<a id="A12"></a>
+### A12 The positive control is a step of the MW frequency, not of the coils · accepted
+**Context.** The Ramsey sensitivity has no positive control, and the sign of dB is not known, so the start transient
+and the drift of [`notes/sensitivity.md` §S7](../notes/sensitivity.md#S7) cannot yet be read as the line rising or
+falling. The proposal was a known coil step.
+**Decision.** Yona, 6 Dec 2026: a detuning step instead, since the coil calibration rests on fitted NV line positions
+while the AWG frequency is exact. A coil step may follow, to compare. Cell 4 of `runScriptRamseySensitivity`: f0,
+f0 + 200 kHz, f0, f0 − 200 kHz, f0.
+**Consequences.** It checks the phase-to-frequency conversion (360·τ_eff per MHz) and fixes the sign of the line's
+motion; the field follows through γ, a constant, so the coils are not tested. It cannot tell a field from D: both
+move this ms = −1 line, so that still needs the ms = +1 line (T026).
