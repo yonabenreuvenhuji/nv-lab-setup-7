@@ -77,8 +77,8 @@ end
 % tau = 0.927 us), with a sign this cell measures. The AWG frequency is exact, so this checks
 % the phase-to-frequency conversion and gives the sign of dB, without the coil calibration;
 % the field follows through gamma. Five runs, f0, f0+df, f0, f0-df, f0: the runs at f0 take
-% out the drift (fitted as a line in time). Each run's theta0 comes from its averages after
-% the start transient (tau1 ~12.5 s, notes/sensitivity.md S7).
+% out the drift (a quadratic in time, fitted to every average after the start transient,
+% tau1 ~12.5 s, notes/sensitivity.md S7). The figure shows both fits.
 s = AWGExpRamseyPhase;
 s.askQuestions = false;
 s.loadJsonParams('all', jsonLocation);  % f0 from the json, whatever earlier cells left
@@ -91,7 +91,7 @@ s.averages         = 30;            % ~2.5 min a run
 s.balancedSequence = 1;
 skip  = 10;                         % averages dropped (~48 s): the transient is then < 0.2 uT
 steps = [0 1 0 -1 0] * df;          % MHz
-th = zeros(size(steps)); tMid = th; A = th;
+th = cell(size(steps)); tt = th; A = zeros(size(steps));
 clock0 = tic;
 for k = 1:numel(steps)
     s.frequency = f0 + steps(k);
@@ -99,20 +99,65 @@ for k = 1:numel(steps)
     s.run;
     tEnd = toc(clock0);
     b = ramseySensitivity(struct('exp', s, 'quiet', true)).obs(end);    % |0> - |1>
-    th(k)   = b.theta0 + rad2deg(mean(b.dB(skip+1:end)) * b.dSdB / b.A);
-    tMid(k) = tStart + (tEnd - tStart) * (skip + s.averages) / (2 * s.averages);
-    A(k)    = b.A;
+    th{k} = b.theta0 + rad2deg(b.dB * b.dSdB / b.A);                    % deg: theta0 of each average
+    tt{k} = (tStart + ((1:s.averages) - 0.5) / s.averages * (tEnd - tStart)) / 60;   % min
+    A(k)  = mean(b.APerAvg(skip+1:end));
 end
 s.frequency = f0;
 
-d = mod(th - th(1) + 180, 360) - 180;   % deg, against the first run
-X = [ones(numel(d), 1), tMid(:) / 60, steps(:)];
-c = X \ d(:);
-res = d(:) - X * c;
+% theta0 of every average after the transient = drift(t) + k*df, the drift a quadratic in t
+% (it slows down: a straight line left +-9 deg, notes/sensitivity.md S9)
+n   = s.averages;
+t   = [tt{:}]';
+y   = [th{:}]';
+y   = mod(y - y(skip+1) + 180, 360) - 180;  % deg, against run 1 (fine while it moves < 180)
+dfA = repelem(steps, n)';
+use = repmat((1:n)' > skip, numel(steps), 1);
+X   = [t.^[0 1 2], dfA];
+c   = X(use, :) \ y(use);
+res = y(use) - X(use, :) * c;
+C   = sum(res.^2) / (nnz(use) - 4) * inv(X(use, :)' * X(use, :)); %#ok<MINV>
 tauEff = s.tau + 4 * s.halfPiTime / pi;
-fprintf('\nDetuning step, |0> - |1>\n%12s %8s %18s %10s\n', 'MW df (MHz)', 't (min)', 'theta0 - run 1 (deg)', 'A');
-fprintf('%12.3f %8.1f %18.1f %10.3e\n', [steps; tMid / 60; d; A]);
-fprintf('theta0 moves %+.0f deg per MHz of MW up (expected +-%.0f = 360 x tauEff), drift %+.1f deg/min, residual %.1f deg\n', ...
-    c(3), 360 * tauEff, c(2), sqrt(sum(res.^2) / max(numel(d) - 3, 1)));
-if c(3) < 0; way = 'falls'; else; way = 'rises'; end
+yStep = y - X(:, 1:3) * c(1:3);             % drift removed
+run = repelem(1:numel(steps), n)';
+fprintf('\nDetuning step, |0> - |1>, averages %d-%d of each run\n%12s %8s %22s %10s\n', skip + 1, n, ...
+    'MW df (MHz)', 't (min)', 'theta0 - drift (deg)', 'A');
+for k = 1:numel(steps)
+    i = use & run == k;
+    fprintf('%12.3f %8.1f %16.1f +- %3.1f %10.3e\n', steps(k), mean(t(i)), mean(yStep(i)), ...
+        std(yStep(i)) / sqrt(nnz(i)), A(k));
+end
+fprintf('theta0 moves %+.0f +- %.0f deg per MHz of MW up (expected +-%.0f = 360 x tauEff); residual %.1f deg rms\n', ...
+    c(4), sqrt(C(4, 4)), 360 * tauEff, std(res));
+if c(4) < 0; way = 'falls'; else; way = 'rises'; end
 fprintf('MW up = line down, so theta0 %s when the line falls (D falls, or |B| grows on this ms = -1 line)\n', way);
+
+figure('Name', 'Detuning step');
+tl = tiledlayout(2, 1, 'TileSpacing', 'compact');
+title(tl, sprintf('Detuning step at \\tau = %.3f \\mus: %+.0f \\pm %.0f deg/MHz (expected \\pm%.0f)', ...
+    s.tau, c(4), sqrt(C(4, 4)), 360 * tauEff));
+col = [0 0.45 0.74; 0.2 0.2 0.2; 0.85 0.33 0.1];   % MW -df, f0, +df
+nexttile; hold on; box on
+for k = 1:numel(steps)
+    ck = col(2 + sign(steps(k)), :);
+    i = run == k;
+    plot(t(i & ~use), y(i & ~use), 'o', 'Color', ck, 'HandleVisibility', 'off');     % transient: dropped
+    h = plot(t(i & use), y(i & use), 'o', 'Color', ck, 'MarkerFaceColor', ck, ...
+        'DisplayName', sprintf('MW %+.0f kHz', 1e3 * steps(k)));
+    if k > find(steps == steps(k), 1); h.HandleVisibility = 'off'; end
+    tf = linspace(min(t(i & use)), max(t(i & use)), 30)';
+    plot(tf, [tf.^[0 1 2], steps(k) * ones(size(tf))] * c, '-', 'Color', ck, 'LineWidth', 1.5, ...
+        'HandleVisibility', 'off');
+end
+tf = linspace(min(t), max(t), 200)';
+plot(tf, tf.^[0 1 2] * c(1:3), 'k:', 'DisplayName', 'fitted drift');
+xlabel('time (min)'); ylabel('\theta_0 - run 1 (deg)');
+legend('Location', 'best');
+nexttile; hold on; box on
+plot(1e3 * dfA(use), yStep(use), '.', 'Color', [0.6 0.6 0.6], 'DisplayName', 'averages, drift removed');
+fx = 1.3 * df * [-1 1];
+plot(1e3 * fx, c(4) * fx, 'k-', 'LineWidth', 1.5, 'DisplayName', sprintf('fit: %+.0f deg/MHz', c(4)));
+plot(1e3 * fx, -360 * tauEff * fx, 'r--', 'DisplayName', sprintf('expected: \\pm%.0f deg/MHz', 360 * tauEff));
+plot(1e3 * fx, 360 * tauEff * fx, 'r--', 'HandleVisibility', 'off');
+xlabel('MW frequency step (kHz)'); ylabel('\theta_0 - drift (deg)');
+legend('Location', 'best');

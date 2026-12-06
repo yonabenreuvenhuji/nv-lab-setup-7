@@ -375,3 +375,56 @@ correction is itself 2.5 % here, so an off-resonance change to it is far below t
 1/a = 0.4634 µs: Δ0 ≈ −1.02 MHz, or equally +1.14 MHz (the same mod a = 2.158 MHz), in the θ sign convention,
 ± ~0.1 MHz from the drift between runs. Once cell 4 gives the sign of k, this becomes a signed detuning of the MW
 from the line (still mod 2.158 MHz: which ¹⁴N line is the centre needs an ESR or a τ-sweep Ramsey).
+
+<a id="S9"></a>
+## S9 The detuning step: −361 °/MHz, as predicted in size; the line falls during every run (2026-12-06)
+
+Lab PC, cell 4 of `runScriptRamseySensitivity` (§S8 design), 20:17–20:29, ~18 min after §S7's run ended. Autosaves
+`AWG Ramsey Phase_20261206_{201719,202001,202221,202437,202658}` (f0, +200 kHz, f0, −200 kHz, f0; f0 = 2762.127
+MHz), 30 averages each, one walk retry in the fourth (normal). Reanalysed offline from the saves, with the cell's
+new analysis (below).
+
+**The step.** With the drift fitted as a quadratic in time over every average after the first ten:
+**k = −361 ± 7 °/MHz**, against an expected magnitude of 360·τ_eff = 342. θ0 minus the drift, per run: −0.6, −71.7,
+−0.8, +72.5, +0.5° (±1.3–2.0). The drift model matters more than the formal error:
+
+| drift model | k (°/MHz) | residual (°) |
+|---|---|---|
+| line, per-run means (the cell as first written) | −360 ± 46 | ±9 |
+| quadratic, per average (the cell now) | −361 ± 7 | 7.5 |
+| cubic, per average | −313 ± 11 | 6.6 |
+| a + b·e^(−t/T), T = 2.25 min | −337 ± 6 | 6.8 |
+
+So |k| = 340 ± 25 °/MHz, 0.92–1.06 of the prediction: **the phase-to-frequency conversion holds** to within the
+±10 % predicted, and so the field scale through γ. The bracketed steps alone (each run against its two f0 neighbours)
+give −76° for +200 kHz and +68° for −200 kHz.
+
+**A is unchanged by the step** (per-average A, averages 11–30: 1.28–1.31e-3, within 2.5 %), as predicted. The
+mean-fit A rises from 1.21e-3 to 1.30e-3 over the five runs; that is the line's wander smearing the mean fringe
+(largest in run 1), not the light.
+
+**The sign: k < 0, so θ0 falls when the line falls.** Robust to the drift model. Read back:
+- **Every start transient is the line starting high and falling.** First average against the run: +187 kHz after
+  the 18 min pause (+6.7 µT equivalent), +45 to +98 kHz after the ~20 s gaps between runs. §S7's +7.5 µT (+210 kHz)
+  also followed a long pause.
+- **The slow drift is the line falling too**, fast after the pause and slowing: about 300 kHz (~100°) over these
+  12 min, an exponential with T ≈ 2.25 min fitting best; §S7's −0.36 µT/min is −10 kHz/min.
+- **Warming fits all of it**: D falls with temperature (−74 kHz/K), so 187 kHz ≈ 2.5 K and 300 kHz ≈ 4 K. The diamond
+  cools while idle and warms when the sequence runs, more after a longer pause. A field that grows whenever a run
+  starts would also fit, but nothing known does that. Still a hypothesis: the ms = +1 line (T026) separates the two,
+  and a warm-up should remove the start transient.
+
+**The static detuning, now signed.** With dθ0/dΔ > 0 (Δ = f_line − f_MW), §S8's −170° per revival gives
+f_line − f_MW ≡ −1.02 ≡ +1.14 MHz (mod 2.158 MHz), ± ~0.1. So the nearest ¹⁴N lines sit 1.02 MHz below and 1.14 MHz
+above the json frequency: the MW is between two hyperfine lines. Which one is the centre still needs an ESR.
+
+**Plots added** (Yona asked to see what is fitted). The checks ran offline: the figures were drawn from these saves
+and from §S7's, `testRamseySensitivity` 17/17, and cell 4 ran end to end on the dummy bench.
+- **`ramseySensitivity` on a sweep** draws one figure (option `plot`, default on unless `quiet`) for |0>−|1>:
+  - the mean fringe with its fit m + A·cos(θ − θ0);
+  - θ0 of each average as dB (µT, and degrees on the right axis);
+  - A and m of each average.
+- **Cell 4** fits every average after the transient, with a quadratic drift (a straight line through the run means
+  left ±9° of curvature). Its figure has two panels:
+  - θ0 against time, coloured by the step, with the averages it drops shown hollow and the fitted model drawn;
+  - θ0 minus the drift against the step, with the fit and the expected ±342 °/MHz.

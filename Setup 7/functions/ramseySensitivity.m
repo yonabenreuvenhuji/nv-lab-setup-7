@@ -3,7 +3,10 @@ function out = ramseySensitivity(args)
 %
 %   o  = ramseySensitivity(struct('exp', e))              % a phase sweep: slope, noise and eta
 %   o2 = ramseySensitivity(struct('exp', p, 'slope', o))  % a parked run: its noise, o's slope
-%   ... struct(..., 'quiet', true)                        % no printout
+%   ... struct(..., 'quiet', true)                        % no printout, and no figure
+%   ... struct(..., 'plot', false)                        % no figure (default: ~quiet)
+% On a sweep the figure shows the fits: the mean fringe with m + A cos(theta - theta0), then
+% theta0 (as dB) and A, m of each average, for |0> - |1> (out.obs(end)).
 %
 % exp is the experiment object, or a struct with its fields signal, sterr, currIter, repeats,
 % tau, halfPiTime, phases, repeatUs (walkStats optional). A parked run must have the sweep's
@@ -47,6 +50,7 @@ function out = ramseySensitivity(args)
 % independent. sigmaAcross and dB assume neither.
 
     if ~isfield(args, 'quiet'); args.quiet = false; end
+    if ~isfield(args, 'plot'); args.plot = ~args.quiet; end
     e = args.exp;
     gamma = 0.028025;                   % MHz/uT: the NV electron spin, g = 2.0028
     nAvg = e.currIter;
@@ -86,6 +90,7 @@ function out = ramseySensitivity(args)
         R = obs(k).R;
         y = mean(R, 2);
         o = struct('name', obs(k).name, 'phases', e.phases(:)', 'y', y', ...
+                   'yErr', std(R, 0, 2)' / sqrt(nAvg), 'm', NaN, ...
                    'A', NaN, 'Aerr', NaN, 'theta0', NaN, 'r2', NaN, 'parkAt', [NaN NaN]);
         o.sigmaWithin = sqrt(mean(obs(k).E(:).^2));
         o.sigmaAcross = NaN;
@@ -100,6 +105,7 @@ function out = ramseySensitivity(args)
         else
             c = X \ y;
             res = y - X * c;
+            o.m = c(1);
             o.A = hypot(c(2), c(3));
             C = sum(res.^2) / max(N - 3, 1) * inv(X' * X); %#ok<MINV>
             o.Aerr = sqrt(c(2:3)' * C(2:3, 2:3) * c(2:3)) / o.A;
@@ -144,6 +150,7 @@ function out = ramseySensitivity(args)
     [~, best] = min([out.obs.etaSeq]);
     out.best = out.obs(best).name;
 
+    if args.plot && ~haveSlope; plotSweep(out); end
     if args.quiet; return; end
     fprintf('\nRamsey sensitivity (%s): tau %.3f us (tauEff %.3f), %d phases, %d averages x %d repeats, repeat %.2f us\n', ...
         out.mode, e.tau, tauEff, N, nAvg, e.repeats, e.repeatUs);
@@ -172,6 +179,42 @@ function out = ramseySensitivity(args)
         end
         fprintf('Park at phases [%s] deg (largest slope, from |1>)\n', num2str(round(out.obs(1).parkAt, 1)));
     end
+end
+
+function plotSweep(out)
+    % What the numbers come from, for |0> - |1> (|1> without doubleMeasurement): the mean
+    % fringe and its fit, then the per-average fits: theta0 (the line) and m, A (the light)
+    o = out.obs(end);
+    n = numel(o.dB);
+    figure('Name', sprintf('Ramsey sensitivity, tau %.3f us', out.tau));
+    tl = tiledlayout(3, 1, 'TileSpacing', 'compact');
+    title(tl, sprintf('%s, \\tau = %.3f \\mus, %d averages: \\eta = %.3g \\muT/\\surdHz (white %.3g)', ...
+        o.name, out.tau, n, o.etaSeq, o.etaSeqWhite));
+
+    nexttile; hold on; box on
+    errorbar(o.phases, o.y, o.yErr, 'o', 'DisplayName', 'mean over averages (\pm s.e.)');
+    ph = 0:360;
+    plot(ph, o.m + o.A * cosd(ph - o.theta0), '-', 'LineWidth', 1.2, 'DisplayName', ...
+        sprintf('m + A cos(\\theta - \\theta_0): A = %.3g, \\theta_0 = %.1f deg, R^2 = %.4f', o.A, o.theta0, o.r2));
+    xlim([0 360]); xticks(0:90:360);
+    xlabel('phase of the second \pi/2, \theta (deg)');
+    ylabel(sprintf('S, %s (normalized)', o.name));
+    legend('Location', 'best');
+
+    nexttile; hold on; box on
+    plot(1:n, o.dB, 'o-', 'DisplayName', sprintf('\\theta_0 of each average: rms %.2f \\muT', o.dBrms));
+    yline(0, ':', 'HandleVisibility', 'off');
+    xlabel('average'); ylabel('line shift, dB (\muT)');
+    legend('Location', 'best');
+    yl = ylim;
+    yyaxis right                                    % the same points in degrees of theta0
+    ylim(yl * rad2deg(o.dSdB / o.A));
+    ylabel('\theta_0 shift (deg)');
+
+    nexttile; hold on; box on
+    yyaxis left;  plot(1:n, o.APerAvg / o.A, 'o-'); ylabel('A per average / A (relative)');
+    yyaxis right; plot(1:n, o.mPerAvg, 's-');       ylabel('m per average (normalized)');
+    xlabel('average');
 end
 
 function v = groupSpread(R, sigma1)
