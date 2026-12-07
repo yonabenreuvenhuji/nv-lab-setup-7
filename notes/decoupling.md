@@ -89,3 +89,42 @@ contrast as a magnitude, so the fit is unaffected. For trains the axis matters:
 - The run script's τ = 1:0.15:15 covers the first dip and the refocus.
 - Past τ ≈ 16 µs the walk's MW gate (16·τ_max with 8 pulses) exceeds the 240 µs that `echoGateTest` checked.
 - If the 29 Nov decay repeats (gone by τ ≈ 3–4 µs), nothing will be left at 6.1 µs. That is §D1's question.
+
+<a id="D3"></a>
+## D3 Correction to D1 and D2: at 38 G the ¹³C bath alone kills XY8 by τ ≈ 3 µs (2026-12-07)
+
+**What was wrong.** D1 said the 29 Nov ¹³C reading "does not fit", and D2 said XY8 sees ¹³C only as dips at
+τ = (2k+1)/(4 f_L), recovering at 12.3 µs. Both used the weak-coupling picture, where every nucleus has hyperfine
+A ≪ f_L. At 38 G that is false: f_L is only 40.7 kHz, and an NV has several ¹³C within ~1 nm with A of tens of kHz
+or more.
+
+**The model.** `Setup 7/experiments/_diagnostics/xy8C13Model.m` computes the signal per nucleus with the formula of
+Taminiau et al. (PRL 109, 137602, 2012; quoted from memory, not checked against the paper):
+- a random bath of 1.1 % ¹³C, 0.3–3 nm from the NV, B along the NV axis;
+- averaged over 300 NVs;
+- no other decoherence.
+
+**Its positive control.** The same model with the Hahn formula (Childress 2006) collapses at τ = 12.3 µs and revives
+fully at 24.6 µs, which is what the 29 Nov Hahn run showed (revivals every 49.2 µs of evolution).
+
+**For XY8-8 it gives:**
+- **A collapse:** 1/e at τ ≈ 3.1 µs (3.1–3.7 µs as the inner cutoff goes from 0.3 to 0.8 nm), zero by τ ≈ 5 µs.
+- **No recovery at 12.3 µs** and no isolated dip at 6.1 µs. Strongly coupled nuclei refocus only when ω_L·τ = 2πk.
+- **Full revivals at τ = k/f_L ≈ 24.6 µs** (above half height from 23.8 to 25.4 µs), the same τ as the Hahn revival.
+
+**So.** 29 Nov's 1/e at τ ≈ 2.3 µs (36.5 µs of evolution) is close to the ¹³C collapse alone, and the 29 Nov log's
+¹³C reading is the likely one. The rest of the bath would make up the gap.
+
+D1's comparison with the Hahn T2 was unfair. The Hahn T2 is fitted through its revivals, while XY8's sweep stopped
+at τ = 15 µs, before its first revival.
+
+**What changes in the plan:**
+- **The test is the XY8 revival at τ ≈ 24.6 µs, not CPMG against XY8.** Its height against the Hahn echo's at the
+  same evolution says whether the pulses help.
+- **Run it as two runs:**
+  - τ ≈ 1:0.1:5 for the collapse;
+  - τ ≈ 21:0.15:28 for the revival.
+
+  Each keeps the walk's excess gate within the 240 µs that `echoGateTest` checked (16·(28 − 21) = 112 µs). One run
+  from 1 to 28 µs would hold the gate open 416 µs past the shortest train; the class only warns about that.
+- **CPMG against XY8 is still useful,** but at the revival, not in the collapse.
