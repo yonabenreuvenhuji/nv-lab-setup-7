@@ -369,3 +369,52 @@ measured; and ~725 W/mm² at the focus against 100 W/mm² (§L14). The level-0 c
 voltages are those of before the rewiring (§L3: cutoff −0.515 V, 53 % efficiency, §L11), so nothing needs
 recalibrating for the stopgap itself. Dealing with it properly: the optics first (T021), then the RF drive set to the
 AOM's measured peak (T022).
+
+<a id="L18"></a>
+## L18 Measuring the green's rise and fall past the photodiode's bandwidth (2026-12-07)
+
+Asked by Yona: the photodiode is too slow to show the laser's edges; can the Pulse Streamer's 1 ns timing get around
+it? Nothing was run; this is the reasoning and a plan (T034).
+
+**What is known.**
+- **The AOM's expected edge:** 10–90 % ≈ 0.66·d/V ≈ **11 ns** at the present 0.10 mm focus (§L14); about 23 ns with
+  the optics T021 proposes (§L16).
+- **The photodiode:** DET100A2, junction capacitance ~150 pF and rise time 35 ns at 632 nm (a third-party listing,
+  GoPhotonics; Thorlabs' own sheet not read, load not stated). On the digitizer's 50 Ω (inputs 1 and 2 are 50 Ω,
+  ±0.2 V in `setupInfo.json`) the RC alone is 7.5 ns, about 17 ns 10–90 %. The digitizer samples every 10 ns; its
+  analogue bandwidth is not in the repo.
+- **Measured:** level 1 fitted τ = 27 ns on both laser edges (quoted in `detectorMemoryTest`; not in the saved SVGs'
+  text). That is the fluorescence photodiode, so it also holds the NVs' ~12 ns fluorescence lifetime. If purely
+  exponential it is about 60 ns 10–90 %, slower than both the AOM's and the photodiode's RC expectation: something in
+  the chain is slower than expected, and one measurement cannot say what (the QRF's TTL gate, a diffusion tail in the
+  photodiode, the digitizer, the NVs, or σ and τ trading off in the fit).
+- **`laserRiseFall`** (`Setup 7/experiments/_diagnostics`) already samples the edge every 1 ns by equivalent-time
+  sampling (the laser command shifted by k ns against the digitizer trigger), reads the reference photodiode only, and
+  fits an erf (σ, the AOM's shape) smoothed into an exponential (τ, an RC's shape). No run of it is recorded.
+
+**What the 1 ns timing buys, and what it does not.** Equivalent-time sampling beats the digitizer's 10 ns sample
+spacing, not the photodiode's bandwidth: the photodiode is a low-pass filter, and finer sampling and more averaging
+only give its filtered output more exactly. A scan of the laser pulse's length read as integrated signal does not
+help either: with a linear detector and an AOM that is linear in its switching, the area grows linearly with the
+commanded length whatever the edges look like, so it gives only the difference between the on and off delays.
+
+**Three ways past the bandwidth**, cheapest first:
+1. **Change the filter, not the light** (no new equipment). The DET100A2's RC is its junction capacitance times the
+   external load. A BNC tee with a 50 Ω terminator **at the photodiode** gives it 25 Ω (terminator ‖ cable) while the
+   cable stays matched at the digitizer; two terminators give 16.7 Ω. Run `laserRiseFall` at each load. Prediction: if
+   the photodiode's RC dominates, the edge time halves from 50 to 25 Ω; if it barely moves, the photodiode is not the
+   limit. With t² ≈ t_rest² + (2.2·R·C)², the intercept of t² against R² is the rest of the chain (AOM, QRF gate,
+   digitizer): an upper bound on the AOM. The terminator goes at the photodiode end: at the digitizer end the cable is
+   mismatched at both ends and rings with a period of the round trip (~10 ns per metre of cable), the size of the edge.
+   The signal halves with the load; there is light to spare.
+2. **Fit through a known filter.** The recorded edge is the laser's edge convolved with the detector's response. Once
+   that response is pinned (from 1, or from a source known to be faster), fitting erf ⊗ response recovers an edge
+   somewhat shorter than the response, as far as the averaged noise allows. `laserRiseFall` has the model; its σ and τ
+   separate well only when one of them is pinned.
+3. **A faster detector:** a small-area Si photodiode (≲1 mm², ~1 ns) on a pick-off or scattered light. The digitizer's
+   analogue bandwidth then becomes the limit. Needs Yona to borrow or buy one.
+
+**The NVs as the detector** (a π pulse stepped across the laser's off edge; light still there repolarizes the flipped
+spins and costs contrast, however slow the photodiode) is valid but far too weak here: the cost is about the light
+left after the pulse, in full-power nanoseconds, over the repolarization time, `tauPol` = 12.8 µs (level 2,
+23 Nov). A few ns over 12.8 µs is ~0.03 % of the contrast. It suits delays, not the shape of an 11 ns edge.

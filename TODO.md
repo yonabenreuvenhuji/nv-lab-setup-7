@@ -42,13 +42,14 @@ table; the Urgent block is generated.
 ## Open
 
 <details>
-<summary>🔬 lab — 3 open</summary>
+<summary>🔬 lab — 4 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🔬 | **T019** | 2026-12-02 | Yona | Check the AOM for damage from the high drive (diffraction efficiency vs the datasheet's >80 %, housing temperature, spot shape), and validate the slider mapping (voltmeter at the QRF's modulation input, after the splitter and terminator of `notes/laser.md` L8; QRF AM gain; RF power vs slider) | [`notes/laser.md` §L7](notes/laser.md#L7) |
 | 🔬 | **T021** 🔴 | 2026-12-02 | Yona | Efficiency was 53 % through the old chain (datasheet >80 %) and ~17 % at direct drive: the focus at the AOM is 0.10 mm, ~725 W/mm² against a 100 W/mm² limit (`notes/laser.md` L14): inspect the AOM's faces, redesign the focus (elliptical, ~0.2 × 1 mm), realign the Bragg angle, and measure the efficiency again | [`notes/laser.md` §L11](notes/laser.md#L11) |
 | 🔬 | **T022** 🔴 | 2026-12-02 | Yona | The AOM is back on QRF → 20 dB → ZHL-03-5WF+ (stopgap, `docs/decisions.md` A9): nominally ~8 W of RF against its 4 W rating. Measure the RF at the AOM (or the QRF's output on a scope), and after the optics of T021, set the drive to the AOM's measured efficiency peak with `LIMIT` protecting it | [`notes/laser.md` §L17](notes/laser.md#L17) |
+| 🔬 | **T034** | 2026-12-07 | Yona | Optional: the green's rise and fall past the photodiode's bandwidth. Run `laserRiseFall` (1 ns equivalent-time sampling, reference photodiode) with the photodiode on 50 Ω, then 25 Ω and 16.7 Ω (BNC tee + 50 Ω terminators at the photodiode end). Expected: if the photodiode's RC dominates, the edge halves from 50 to 25 Ω; the intercept of t² against R² bounds the AOM (11 ns expected at the 0.10 mm focus) | [`notes/laser.md` §L18](notes/laser.md#L18) |
 
 </details>
 
