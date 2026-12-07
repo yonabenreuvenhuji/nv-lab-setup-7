@@ -24,6 +24,8 @@ function results = testAwgClasses()
         @echoWalkMatchesClassic
         @xy8WalkMatchesClassic
         @echoSnapIsIdempotent
+        @echoVirtualAcWalkMatchesClassic
+        @echoVirtualAcMatchesEcho
         @t1HalvesStayInPlace
         @t1RefusesWalk
     };
@@ -278,6 +280,82 @@ function echoSnapIsIdempotent(env)
     assert(strcmp(e.awgLoadSource, 'upload'), 'must rebuild after invalidating the cache');
     assert(isequal(e.tau, snapped) && e.halfPiTime == h && isequal(e.awgPlan.nZero, n), ...
         'rebuilding from the snapped values moved them');
+end
+
+function echoVirtualAcWalkMatchesClassic(env)
+    % The points differ only in the pi pulses' phases: each point reads the waveforms it played.
+    % Then tau is snapped by under one MW period per zero step, and a rebuild keeps it
+    old = env.spcm.responseFcn;
+    env.spcm.responseFcn = @stepsDependent;
+    r = onCleanup(@() setResponse(env.spcm, old)); %#ok<NASGU>
+    s = coherenceSettings({'piTime', 0.0539, 'cycles', 8, 'pulsePhase', 'XYXYYXYX', 'tau', 4.37, ...
+        'acAmplitudes', -0.6:0.1:0.6});
+    walkMatchesClassic(env, 'AWGExpEchoVirtualAC', s);
+    e = getObjByName(AWGExpEchoVirtualAC.NAME);
+    snapped = e.tau;
+    assert(snapped >= 4.37 && snapped - 4.37 < (e.awgPlan.nZero + 1) / e.frequency, 'tau snapped to %.6f us', snapped);
+    env.awg.invalidateLoaded();
+    evalc('e.restart;');
+    assert(strcmp(e.awgLoadSource, 'upload') && e.tau == snapped, 'rebuilding from the snapped tau moved it');
+end
+
+function v = stepsDependent(played, w)
+    v = 0.05;
+    if w == 1 && ~isempty(played) && ~isempty(played(1).steps)
+        n = str2double({played(1).steps.wav});
+        v = 0.05 * (1 - 0.001 * mod(sum(n .* (1:numel(n))), 97));
+    end
+end
+
+function echoVirtualAcMatchesEcho(env)
+    % At B = 0 it uploads AWGExpEcho's waveforms for the same tau, and plays AWGExpEcho's repeat
+    % but for the gate (AWGExpEcho cannot run one tau: its top axis refuses a scalar, so it
+    % runs two, and its gate is the longer one's); at B = 0.4 uT each pi pulse's and the last
+    % pi/2's carrier, read back from the upload, is shifted by -Phi_k (virtualPhases;
+    % testVirtualAc checks those against the physics)
+    s = coherenceSettings({'repeats', 2, 'averages', 1, 'piTime', 0.0539, 'cycles', 8, ...
+        'pulsePhase', 'XYXYYXYX'});
+    tau0 = 10 * 1411 / 2820.6;                  % 10 of AWGExpEcho's 0.5 us steps at 2820.6 MHz
+    ec = runClass(env, 'AWGExpEcho', [s, {'tau', [tau0, 2*tau0]}]);
+    E = ec.awgPlan; tauE = ec.tau;
+    sig = @(idx) env.model.waveformData(sprintf('%d', idx)).stats.signature;
+    sigE = cell(size(E.pi, 1), 1);
+    for c = 1:size(E.pi, 1)
+        sigE{c} = arrayfun(@(i) {sig(i)}, [E.first(c), E.zero, E.pi(c, :), E.last(c), E.lastRef(c)]);
+    end
+    durE = env.pg.sequenceDuration();
+    v = runClass(env, 'AWGExpEchoVirtualAC', [s, {'tau', tau0, 'acAmplitudes', [0 0.4], ...
+        'acFrequency', 7, 'acPhase', 30}]);
+    V = v.awgPlan;
+    assert(abs(v.tau - tauE(1)) < 1e-12 && V.nZero == E.nZero(1), 'tau %.6f us, AWGExpEcho''s %.6f', v.tau, tauE(1));
+    same = @(a, b) max(abs(a - b) ./ max(abs(b), 1)) < 1e-9;
+    for c = 1:size(V.pi, 1)
+        sigV = arrayfun(@(i) {sig(i)}, [V.first(c), V.zero, V.pi(c, :, 1), V.last(c, 1), V.lastRef(c, 1)]);
+        assert(all(cellfun(same, sigV, sigE{c})), 'output %d: B = 0 must upload AWGExpEcho''s waveforms', c);
+    end
+    gate = @(t) ceil((2*t*8 + 2*v.halfPiTime) * 1e3 - 1e-6) / 1e3;
+    durV = env.pg.sequenceDuration();
+    assert(abs(durE - durV - 4 * (gate(tauE(2)) - gate(v.tau))) < 1e-9 && abs(v.repeatUs - durV) < 1e-9, ...
+        'the repeat must be AWGExpEcho''s with its own gate (4 per repeat), and repeatUs what it plays');
+
+    [PhiPi, PhiLast] = AWGExpEchoVirtualAC.virtualPhases(v.tau, 8, 0.4, 0.007, deg2rad(30));
+    carrier = @(idx) carrierPhase(env, idx, v.AWG.SampleRate, v.frequency);
+    for c = 1:size(V.pi, 1)
+        d = [arrayfun(carrier, V.pi(c, :, 2)) - arrayfun(carrier, V.pi(c, :, 1)), ...
+             carrier(V.last(c, 2)) - carrier(V.last(c, 1))];
+        err = angle(exp(1i * (d + [PhiPi, PhiLast])));
+        assert(max(abs(err)) < 1e-4, 'output %d: the carriers are off -Phi by up to %.2g rad', c, max(abs(err)));
+    end
+end
+
+function a = carrierPhase(env, idx, sampleRate, f0)
+    % alpha of A cos(w t + alpha) over a waveform's nonzero samples (least squares: exact for
+    % any number of periods)
+    x = double(env.model.waveformData(sprintf('%d', idx)).data(:));
+    t = (0:numel(x) - 1)' / sampleRate;
+    on = x ~= 0;
+    c = [cos(2*pi*f0*t(on)), sin(2*pi*f0*t(on))] \ x(on);
+    a = atan2(-c(2), c(1));
 end
 
 function s = t1Settings(extra)

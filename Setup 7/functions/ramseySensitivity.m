@@ -5,6 +5,8 @@ function out = ramseySensitivity(args)
 %   o2 = ramseySensitivity(struct('exp', p, 'slope', o))  % a parked run: its noise, o's slope
 %   ... struct(..., 'quiet', true)                        % no printout, and no figure
 %   ... struct(..., 'plot', false)                        % no figure (default: ~quiet)
+%   ... struct(..., 'radPerUT', k)                        % theta per uT, in place of
+%                                                         % 2*pi*gamma*tauEff (virtualAcAnalysis)
 % On a sweep the figure shows the fits: the mean fringe with m + A cos(theta - theta0), then
 % theta0 (as dB) and A, m of each average, for |0> - |1> (out.obs(end)).
 %
@@ -60,6 +62,7 @@ function out = ramseySensitivity(args)
     ste = e.sterr(:, :, 1:nAvg);
     tauEff = e.tau + 4 * e.halfPiTime / pi;
     radPerUT = 2 * pi * gamma * tauEff;
+    if isfield(args, 'radPerUT') && ~isempty(args.radPerUT); radPerUT = args.radPerUT; end
     tSeq = e.repeats * e.repeatUs * 1e-6;                   % s, per average and point
     tWall = NaN;
     if isfield(e, 'walkStats') || isprop(e, 'walkStats')

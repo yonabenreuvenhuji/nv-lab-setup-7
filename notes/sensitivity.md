@@ -516,3 +516,121 @@ no further run. Three optional runs settle the open questions; none changes the 
 - **A small coil on a free Pulse Streamer channel** (1 or 3, unassigned in `setupInfo.json`). It gives a square wave
   locked to the sequence; 20 mA in one turn of 2 mm radius is ~6 µT at its centre. The resonator's metal may screen
   10–20 kHz. Hardware, so Yona's call.
+
+<a id="S13"></a>
+## S13 A virtual AC field for the echo: design and expected results (2026-12-07)
+
+Yona, 7 Dec: "Yes, build it" (the virtual AC field of §S12). Design below; nothing is measured yet.
+
+**The idea.** In the frame of the MW, a field B(t) along the NV axis shifts the line by δ(t) = γ·B(t), and the spin
+gains a phase Φ(t) = 2π∫δ dt between pulses. For pulses short against the free evolution this is exactly the same as
+shifting the carrier phase of each pulse k by Φ(t_k): the free evolution's z rotations pass through every pulse as
+a phase shift, and the one left after the last pulse does not change the populations. The AWG writes every pulse's
+carrier itself, so the field costs no hardware.
+
+**The sign,** from §S9. `AWGExpRamseyPhase` writes its readout pulse as cos(ωt − phase + θ), and θ0 rises when the
+line rises (dθ0/dΔ > 0). So a line raised by δ(t) is emulated by cos(ωt − phase − Φ(t_k)) on pulse k. A positive
+virtual B raises the line by γB; which real field direction that is was not needed and is not claimed.
+
+**The experiment: `AWGExpEchoVirtualAC`,** a subclass of `AWGExpEcho` (same pulse sequence, gate and readout halves;
+built as a copy instead, §S14):
+- **Fixed τ** (one value, at a ¹³C revival), and a sweep of the virtual amplitude `acAmplitudes` (µT).
+- The field is B·cos(2πf·t + φ), with t = 0 at the end of the first π/2 pulse:
+  - `acFrequency` in kHz, empty by default, which means matched: f = 1/(4τ);
+  - `acPhase` in degrees, 0 by default.
+- **Pulse times:** the π pulses at (2k − 1)τ, the last π/2 at 2Nτ, from the block as the echo builds it.
+- **Per point:** its own π pulses and last π/2, shifted by Φ(t_k); identical waveforms are built once. With the
+  matched cosine only ±Φ0 occur, so at most four π waveforms per point and output.
+- **τ snapping:** τ is snapped up to whole MW periods divisible into steps of at most 0.5 µs, by under 20 ns. The
+  echo's own snap would move a single τ by up to 0.5 µs.
+
+**The conversion.** The echo's phase is ϕ = 2πγ·B·∫ s(t) cos(2πft + φ) dt, where s(t) = ±1 flips at each π pulse.
+For the matched cosine that is κ = 4γT radians per µT, with T = 2Nτ. The class computes κ for any f and φ
+(`radPerUT`).
+
+**Expected before data, XY8-8 at τ = 24.61 µs** (T = 393.8 µs, f = 10.16 kHz):
+- **Conversion:** κ = 44.2 rad/µT, so the fringe repeats every 0.142 µT. A fit with κ free must find it within a
+  few %; the finite pulses (36 ns against 49 µs) change it by ~1e-3.
+- **Fringe amplitude:** on |0>−|1>, the echo's coherence at the revival, ~2.5e-3 (7 Dec: 0.46 of ~5.5e-3).
+- **Symmetry:** S(B) even in B, with its extremum at B = 0 (θ0 ≈ 0 or 180°).
+- **Null control:** with `acPhase` = 90° (a sine), κ = 0 for any number of pulses, so the trace must be flat.
+- **Noise:** the line's slow wander (the Ramsey's limit) is refocused, so θ0 per average should scatter near its
+  white level. η_AC ≈ 0.55 nT/√Hz (§S11) within ×2, unless something fast on the line or in the MW phase limits it.
+- **Hahn at the same τ:** κ = 5.52 rad/µT (period 1.14 µT), and η ≈ 1.2 nT/√Hz.
+
+**Its limits.** It tests the sequence's filter, its timing and the readout scale, and gives an AC sensitivity
+against a known signal. It does not show that a real field reaches the spins, nor what the resonator's metal does
+to one.
+
+<a id="S14"></a>
+## S14 The virtual AC field built and checked offline; what the lab run should show (2026-12-07)
+
+Built as §S13 designed it, except in two points. Everything below is offline on the lab PC, on the simulated AWG and
+detector: a claim about the code, not the setup.
+
+**What differs from S13:**
+- **Not a subclass.** MATLAB will not let a subclass give itself its own `NAME` (a constant `AWGExpEcho` defines),
+  and the window, the saves and the experiment list find experiments by `NAME`. So `AWGExpEchoVirtualAC` subclasses
+  the engine, as `AWGExpRamseyPhase` does, and copies the echo's pulse sequence for one τ. `AWGExpEcho` is unchanged.
+- **The finite pulses:** S13 expected them to move κ by ~1e-3. The emulation error is smaller still, 1e-4: the real
+  field also turns the spins during the π pulses, the virtual one does not. But the pulses on a detuned line lower κ,
+  for a real field and the virtual one alike:
+
+  | the line | κ / radPerUT (simulated) |
+  |---|---|
+  | on resonance | 1.000 |
+  | 1 MHz off | 0.992 |
+  | averaged over the three ¹⁴N lines, MW on the middle one | 0.973 |
+
+  So the lab's fit should give 0.97–1.00 of the prediction. This simulation has square pulses, a Rabi of 13.6 MHz, and
+  no spread of Rabi frequencies across the ensemble.
+
+**The class** (`src/Experiment/Experiments/AWGExpEchoVirtualAC.m`):
+- **τ snapping:** τ becomes k zero steps of m MW periods each, with m at most 0.5 µs. That moves τ up by under k
+  periods: 24.61 µs moves by under 18 ns.
+- **Static methods,** which need no hardware:
+  - `virtualPhases` gives Φ at each pulse;
+  - `radPerUT` gives κ.
+- **The top axis** shows κB in degrees.
+
+**The analysis** (`Setup 7/functions/virtualAcAnalysis.m`):
+- κ is fitted free on each projection.
+- The null control reports the amplitude at the tuned κ.
+- η comes from `ramseySensitivity` on θ = κB, which now takes an optional `radPerUT`.
+- `dB` is signed as the fringe phase's shift, so an extra field b reads as −b.
+
+**Checks, offline on the lab PC.** `testVirtualAc` 12/12 (new), a two-level simulation:
+- **Its convention** gives §S9's sign: θ0 rises by 2πDτ.
+- **A real field, integrated numerically, against the class's virtual phases:** the same populations to 5e-14
+  (instantaneous pulses), with and without a 2.16 MHz detuning, tuned, a sine and an untuned field.
+- **`radPerUT`** equals the simulated fringe to 1e-6; 4γT exactly for the tuned cosine.
+- **The null control:** the sine is flat.
+- **On synthetic data,** κ comes back within its error (0.3 %), and a known field per average comes back in µT.
+
+On the simulated AWG (`testAwgClasses` 19/19, two new tests):
+- **Walk equals classic** to 1e-12.
+- **A rebuild** keeps the snapped τ.
+- **At B = 0 it uploads `AWGExpEcho`'s own waveforms.** Its repeat is the echo's, apart from the gate.
+- **Read back from the upload,** each π pulse's and the last π/2's carrier sits at −Φ_k to 1e-4 rad.
+
+**A dry run** of the script's cells 1 and 2 on the simulated AWG:
+- τ became 24.620390 µs.
+- The repeat is 1616.7 µs: ~66 s of sequence per average.
+- 175 waveforms for 41 amplitudes on two outputs.
+- The top axis spans ±380°.
+- Cell 2 is recognised as the null control.
+- `virtualAcAnalysis` runs on the live object. The simulated detector has no spins, so it shows no fringe.
+
+**The bench, before and after:** driver 11/11, engine 11/11; classes 17/17, then 19/19 with the two new tests.
+Goldens are 11/12 both times, with identical output: `t1` differs from its golden already on `main` (T025).
+
+**Seen on the way:** `AWGExpEcho` cannot run a single τ. Its top axis (`ExpParamDoubleVector`) refuses a scalar, so
+the run fails in `sweepAxis`. This was already the case and was not changed; a single τ has never been asked of it.
+
+**The lab run** (T035) is `Setup 7/experiments/runScriptEchoVirtualAC.m`.
+
+| cell | what it runs | what it should show |
+|---|---|---|
+| 1 | XY8-8 at τ = 24.61 µs, 41 amplitudes over ±0.15 µT, 10 averages × 1000 repeats (~15 min) | κ 0.97–1.00 of 44.1 rad/µT; a fringe of ~2.5e-3 on \|0>−\|1>, even in B; η ≈ 0.55 nT/√Hz within ×2 |
+| 2 | the same with `acPhase` = 90° | a flat trace |
+| 3 (optional) | Hahn | κ 5.52 rad/µT, η ≈ 1.2 nT/√Hz |

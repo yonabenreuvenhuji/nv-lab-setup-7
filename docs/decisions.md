@@ -167,3 +167,19 @@ and too low, and T2 and p followed them ([`notes/decoupling.md` §D4](../notes/d
 - Hahn fits are unchanged (`testEchoFit` t1–t12 identical).
 - XY8 on 7 Dec: T2 486 ± 52 µs, p 1.06, against 257 µs and p 0.74 with one width and p started at 1.
 - The experiment window's parameter dialog gains a `wcFrac` row for XY8 fits. It has not been seen in the window yet.
+
+<a id="A15"></a>
+### A15 A virtual AC field by per-pulse carrier phases · accepted (reversible)
+**Context.** Setup 7's coils cannot make an AC field: three E3632A DC supplies with no waveform mode
+([`notes/sensitivity.md` §S12](../notes/sensitivity.md#S12)). An echo AC sensitivity (T032) needs a known AC signal.
+**Decision.** Yona, 7 Dec 2026 ("Yes, build it"): emulate the field by shifting each pulse's carrier phase by the
+phase the field would have given the spins ([`notes/sensitivity.md` §S13](../notes/sensitivity.md#S13)).
+- A new class, `AWGExpEchoVirtualAC`, on the engine: a copy of `AWGExpEcho`'s physics at one τ, not a subclass
+  (a subclass cannot have its own `NAME`; [`notes/sensitivity.md` §S14](../notes/sensitivity.md#S14)). It sweeps
+  the virtual amplitude.
+- `AWGExpEcho`, the engine and the driver are not changed.
+- `ramseySensitivity` gains an optional `radPerUT`, so the same per-average analysis gives an AC η.
+**Consequences.**
+- No hardware, and a calibration known exactly.
+- It tests the sequence and the readout, not the coupling of a real field to the diamond.
+- One upload per amplitude point (a few π waveforms each); the load cache makes re-runs free.
