@@ -1,5 +1,6 @@
 
 /drivers/
+/papers/
 
 # MATLAB editor autosaves
 *.asv

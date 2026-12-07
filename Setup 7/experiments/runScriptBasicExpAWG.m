@@ -86,14 +86,14 @@ h.control('auto');
 b = AWGExpRabi;
 b.loadJsonParams('all', jsonLocation);
 b.nChannels = 2;                    % BEFORE amplitude: set.nChannels re-enters
-b.amplitude = -20 + [0 0];          % set.amplitude, which would add amplitudeDiff twice
+% b.amplitude = -20 + [0 0];          % set.amplitude, which would add amplitudeDiff twice
 b.timeDelay = 0;                    % channelPhase is the phase knob; they are additive
 b.repeats          = 300;
 b.averages         = 2;
 b.isTracking       = 0;
 b.balancedSequence = 1;
 b.shouldAutosave   = true;
-b.tau = round(0.02 : 0.06 : 6, 10);
+b.tau = linspace(0.005, 1, 200);
 
 b.AWG.resetCommandCount; tId = tic;
 b.run;
@@ -174,7 +174,7 @@ h.control('auto');
 
 r = AWGExpRamsey;
 r.loadJsonParams('all', jsonLocation);
-r.tau              = round(0.01 : 0.015 : 2.5, 3);  % us; ~30 points per hyperfine beat
+r.tau              = round(linspace(0.005, 3, 100), 3);  % us; ~30 points per hyperfine beat
 r.repeats          = 3000;
 r.averages         = 2;
 r.balancedSequence = 1;
@@ -183,9 +183,9 @@ r.AWG.resetCommandCount; tId = tic;
 r.run;
 fprintf('Ramsey: %.1f s, %d SCPI commands\n', toc(tId), r.AWG.commandCount);
 
-o = ramseyFitRobust(struct('exp', r));
-fprintf('T2* = %.3f +/- %.3f us, detuning %.3f +/- %.3f MHz, contrast %.2f %%\n', ...
-        o.T2star, o.T2starErr, o.delta, o.deltaErr, 100*o.contrast);
+% o = ramseyFitRobust(struct('exp', r));
+% fprintf('T2* = %.3f +/- %.3f us, detuning %.3f +/- %.3f MHz, contrast %.2f %%\n', ...
+%         o.T2star, o.T2starErr, o.delta, o.deltaErr, 100*o.contrast);
 
 
 %% Ramsey, sanity check  --  on the fit you just ran
@@ -238,8 +238,8 @@ e = AWGExpEcho;
 e.loadJsonParams('all', jsonLocation);
 e.cycles           = 1;                 % Hahn echo
 e.pulsePhase       = 'Y';
-e.tau              = 1 : 1 : 60;        % us; linear, so the 13C revivals are sampled
-e.repeats          = 2000;
+e.tau              = 1 : 1 : 120;        % us; linear, so the 13C revivals are sampled
+e.repeats          = 200;
 e.averages         = 2;
 e.balancedSequence = 1;
 
@@ -260,7 +260,7 @@ e = AWGExpEcho;
 e.loadJsonParams('all', jsonLocation);
 e.cycles           = 8;
 e.pulsePhase       = 'XYXYYXYX';        % XY8; cycles = 16 repeats it: XY16
-e.tau              = 1 : 0.15 : 15;     % us, half the pi-pulse spacing
+e.tau              = 1:0.3:52;    % us, half the pi-pulse spacing
 e.repeats          = 2000;
 e.averages         = 2;
 e.balancedSequence = 1;
