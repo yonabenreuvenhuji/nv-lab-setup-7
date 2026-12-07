@@ -80,8 +80,8 @@ contrast as a magnitude, so the fit is unaffected. For trains the axis matters:
 - XY8 alternates the axes, which compensates for any starting state.
 
 **Where XY8 meets ¹³C** (B ≈ 38 G, so f_L ≈ 40.7 kHz; τ is the class's, half the π spacing):
-- XY8 gives no Hahn-style revivals. It gives dips where 1/(4τ) meets an odd multiple of f_L: τ = 1/(4 f_L) ≈ 6.1 µs,
-  then 18.4 µs.
+- XY8 gives no Hahn-style revivals. It gives dips where an odd harmonic of its filter, (2k+1)/(4τ), meets f_L:
+  τ = (2k+1)/(4 f_L) ≈ 6.1 µs, then 18.4 µs.
 - Between them the coherence comes back, fully at τ = 1/(2 f_L) ≈ 12.3 µs, where the spacing 2τ holds one whole
   Larmor period.
 - In terms of the Hahn echo's revival τ_H (≈ 24.6 µs, the class's τ): the dip is at τ_H/4 and the refocus at τ_H/2.
