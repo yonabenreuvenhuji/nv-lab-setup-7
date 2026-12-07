@@ -344,6 +344,7 @@ function out = echoFitRobust(args)
 %                           it, the plateau alone (hi = lo). Empty when the contrast is not
 %                           measured. See echoEnvelopesAt.
 %   curveAt, titleLines     the curves and the title the figure draws, for the experiment window
+%   markers                 x, name, key: the revival positions drawIt marks (empty without the comb)
 
     % ================================================================
     % ONE STRUCT IN
@@ -772,11 +773,17 @@ function out = echoFitRobust(args)
     out.curveAt = @(tt) echoCurveAt(oc, tt);
     % The envelope lines drawIt draws, as data, from the same copy -- see echoEnvelopesAt.
     out.envelopesAt = @(tt) echoEnvelopesAt(oc, tt);
+    % The revival positions drawIt marks with dashed lines, for the window to draw the same.
+    out.markers = struct('x', {}, 'name', {}, 'key', {});
+    if o.revivalsUsed && isfinite(o.revivalPeriodUs) && o.revivalPeriodUs > 0
+        out.markers(1) = struct('x', (1:floor(max(o.t)/o.revivalPeriodUs))*o.revivalPeriodUs, ...
+            'name', sprintf('revivals, %.3g \\mus apart', o.revivalPeriodUs), 'key', 'revivalLines');
+    end
     % What the window can take out of the data: the revival comb, leaving the monotone
     % envelope (envelopeOf) that T2 describes. The window shows data - (fit - envelope).
     out.removable = struct('key', {}, 'name', {}, 'envKeys', {});
     if o.revivalsUsed
-        out.removable(1) = struct('key', 'revivals', 'name', '^{13}C revivals', 'envKeys', {{}});
+        out.removable(1) = struct('key', 'revivals', 'name', '^{13}C revivals', 'envKeys', {{'revivalLines'}});
     end
     out.withoutAt = @(tt, keys) echoWithoutAt(oc, tt, keys);
     try; out.panels = echoPanels(out); catch; out.panels = []; end   % the residuals, as data
@@ -815,6 +822,7 @@ end
 function E = echoEnvelopesAt(o, tt)
 %ECHOENVELOPESAT The envelope lines drawIt draws, as data: E(k).name, .hi, .lo (one row per
 %projection -- the rows echoCurveAt returns -- and numel(tt) columns) and .style for fitStyle.
+%everyTrace: the window draws them around every projection, as drawIt does.
 %
 % WITH the comb: the MONOTONE envelope (envelopeOf: plateau + amp*exp(-(t/T2)^p), the comb taken
 % out) and the plateau, as one 'decay' band. The ink curve dives into every collapse; this is the
@@ -830,7 +838,7 @@ function E = echoEnvelopesAt(o, tt)
 %
 % NOTHING when the coherence is not measured (contrastErr not under half the contrast): the
 % amplitude is then whatever the noise allowed, and a confident decay drawn from it is fiction.
-    E = struct('name', {}, 'hi', {}, 'lo', {}, 'style', {});
+    E = struct('name', {}, 'hi', {}, 'lo', {}, 'style', {}, 'everyTrace', {});
     if ~(isfinite(o.contrastErr) && o.contrastErr < 0.5*o.contrast); return; end
     tt = reshape(tt, 1, []);
     nLin = 2 + double(o.opts.fitDrift);
@@ -850,14 +858,14 @@ function E = echoEnvelopesAt(o, tt)
         Ed = envelopeOf(paramVec(o), tt, lin, nLin);
         E(end+1) = struct('name', sprintf('envelope%s and plateau%s%s, T_2 = %.3g \\mus', ...
                                           plural, plural, whose, o.T2), ...
-                          'hi', max(Ed, plat), 'lo', min(Ed, plat), 'style', 'decay');
+                          'hi', max(Ed, plat), 'lo', min(Ed, plat), 'style', 'decay', 'everyTrace', true);
     else
         if o.traces > 1
             nm = sprintf('plateaus = %.4f (%s), %.4f (%s)', lin(1,1), o.labels{1}, lin(2,1), o.labels{2});
         else
             nm = sprintf('plateau = %.4f', lin(1,1));
         end
-        E(end+1) = struct('name', nm, 'hi', plat, 'lo', plat, 'style', 'decay');
+        E(end+1) = struct('name', nm, 'hi', plat, 'lo', plat, 'style', 'decay', 'everyTrace', true);
     end
 end
 

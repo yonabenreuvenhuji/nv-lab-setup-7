@@ -290,13 +290,13 @@ classdef ExpFit
                 'averages', exp.currIter, 'traces', []);
             if ~exist('xData', 'var'); xData = []; end
             tr = struct('name', {}, 'ok', {}, 'why', {}, 'x', {}, 'y', {}, 'scale', {}, 'shift', {}, ...
-                'titleLines', {}, 'out', {}, 'rows', {}, 'env', {}, 'removable', {}, 'without', {}, 'panels', {});
+                'titleLines', {}, 'out', {}, 'rows', {}, 'env', {}, 'marks', {}, 'removable', {}, 'without', {}, 'panels', {});
             for k = 1:numel(outs)
                 out = outs{k};
                 t = struct('name', names{k}, 'ok', isstruct(out) && isfield(out, 'ok') && isequal(out.ok, true), ...
                     'why', '', 'x', [], 'y', [], 'scale', scales(k), 'shift', shifts(k), ...
                     'titleLines', {{}}, 'out', [], 'rows', {{}}, 'env', ExpFit.emptyEnv(), ...
-                    'removable', ExpFit.emptyRemovable(), 'without', ExpFit.emptyWithout(), 'panels', []);
+                    'marks', ExpFit.emptyMarks(), 'removable', ExpFit.emptyRemovable(), 'without', ExpFit.emptyWithout(), 'panels', []);
                 if isfield(out, 'why') && ischar(out.why); t.why = out.why; end
                 if t.ok
                     try
@@ -310,6 +310,7 @@ classdef ExpFit
                     end
                     t.rows = ExpFit.rowNames(out, names{k}, size(t.y, 1));
                     t.env = ExpFit.envelopesOf(out, t.x, shifts(k), scales(k));
+                    t.marks = ExpFit.marksOf(out);
                     [t.removable, t.without] = ExpFit.withoutOf(out, t.x, xData, shifts(k), scales(k));
                     if isfield(out, 'panels') && isstruct(out.panels); t.panels = ExpFit.sanitize(out.panels); end
                 end
@@ -352,14 +353,33 @@ classdef ExpFit
                 if isfield(En, 'key') && ~isempty(En(j).key); key = En(j).key; end
                 dflt = true;
                 if isfield(En, 'default') && ~isempty(En(j).default); dflt = logical(En(j).default); end
+                % everyTrace: drawn around every projection, not only the first shown (applyShow)
+                every = false;
+                if isfield(En, 'everyTrace') && ~isempty(En(j).everyTrace); every = logical(En(j).everyTrace); end
                 E(end+1) = struct('name', En(j).name, 'style', style, ...
                     'hi', (En(j).hi - shift) * scale, 'lo', (En(j).lo - shift) * scale, ...
-                    'key', key, 'default', dflt); %#ok<AGROW>
+                    'key', key, 'default', dflt, 'everyTrace', every); %#ok<AGROW>
             end
         end
 
         function E = emptyEnv()
-            E = struct('name', {}, 'style', {}, 'hi', {}, 'lo', {}, 'key', {}, 'default', {});
+            E = struct('name', {}, 'style', {}, 'hi', {}, 'lo', {}, 'key', {}, 'default', {}, 'everyTrace', {});
+        end
+
+        function M = marksOf(out)
+            % The fitter's vertical marks (out.markers: x, name, key), e.g. where the revivals
+            % are. Positions on the x axis only, so nothing to map back.
+            M = ExpFit.emptyMarks();
+            if ~isfield(out, 'markers') || ~isstruct(out.markers); return; end
+            for j = 1:numel(out.markers)
+                m = out.markers(j);
+                key = ExpFit.fieldOr(m, 'key', ExpFit.envKey(m.name));
+                M(end+1) = struct('x', reshape(m.x, 1, []), 'name', m.name, 'key', key); %#ok<AGROW>
+            end
+        end
+
+        function M = emptyMarks()
+            M = struct('x', {}, 'name', {}, 'key', {});
         end
 
         %% WITHOUT: the fit and the data with a part of the model taken out
@@ -655,6 +675,9 @@ classdef ExpFit
             if ~isfield(env, 'style')
                 for j = 1:numel(env); env(j).style = 'decay'; end
             end
+            if ~isfield(env, 'everyTrace')
+                for j = 1:numel(env); env(j).everyTrace = false; end
+            end
         end
 
         function drawOverlay(gAxes, rec, nowAverages, show)
@@ -674,6 +697,7 @@ classdef ExpFit
             inLegend = gobjects(0);
             firstFit = true;
             envShown = {};
+            marksDone = {};
             removedNames = {};
             for k = 1:numel(rec.traces)
                 t = rec.traces(k);
@@ -703,7 +727,7 @@ classdef ExpFit
                     pr = ExpFit.envelopeProps(env(j).style);
                     for r = 1:min(size(env(j).hi, 1), numel(rows))
                         ud = struct('kind', 'env', 'trace', rows{r}, 'name', env(j).name, ...
-                            'key', env(j).key, 'default', env(j).default);
+                            'key', env(j).key, 'default', env(j).default, 'every', env(j).everyTrace);
                         hh = line('Parent', gAxes, 'XData', t.x, 'YData', env(j).hi(r, :), pr{:}, ...
                             'Tag', ExpFit.TAG, 'DisplayName', env(j).name, 'UserData', ud);
                         hl = line('Parent', gAxes, 'XData', t.x, 'YData', env(j).lo(r, :), pr{:}, ...
@@ -718,6 +742,25 @@ classdef ExpFit
                             inLegend(end+1) = hh; envShown{end+1} = env(j).key; %#ok<AGROW>
                         else
                             ExpFit.noLegend(hh);
+                        end
+                    end
+                end
+                % Vertical marks (revival positions): once per key, from the first trace
+                % that has them; "Show without" that part takes them away with it.
+                marks = ExpFit.fieldOr(t, 'marks', ExpFit.emptyMarks());
+                for j = 1:numel(marks)
+                    if ismember(marks(j).key, [marksDone, envOff]); continue; end
+                    marksDone{end+1} = marks(j).key; %#ok<AGROW>
+                    ud = struct('kind', 'mark', 'trace', '', 'name', marks(j).name, ...
+                        'key', marks(j).key, 'default', true);
+                    for i = 1:numel(marks(j).x)
+                        h = xline(gAxes, marks(j).x(i), '--', 'Color', ExpFit.markColor(), ...
+                            'LineWidth', 1.0, 'Tag', ExpFit.TAG, 'DisplayName', marks(j).name, ...
+                            'UserData', ud);
+                        if i == 1 && ~ismember(marks(j).key, envShown)
+                            inLegend(end+1) = h; envShown{end+1} = marks(j).key; %#ok<AGROW>
+                        else
+                            ExpFit.noLegend(h);
                         end
                     end
                 end
@@ -742,9 +785,10 @@ classdef ExpFit
             % what a legend click hid. A hidden series takes its fit and envelopes with it.
             if isempty(gAxes) || ~isgraphics(gAxes); return; end
             if ~isfield(show, 'hiddenEnv'); show.hiddenEnv = {}; end
-            % Envelopes around ONE trace only -- the first one not hidden -- as the fit figure
-            % does: |0> and |1> mirror each other, and two sets of outlines bury the data.
-            % Hide |1> with a legend click and the outlines move to |0>.
+            % Envelopes around ONE trace only -- the first one not hidden -- as the Ramsey fit
+            % figure does: |0> and |1> mirror each other, and two sets of outlines bury the data.
+            % Hide |1> with a legend click and the outlines move to |0>. An envelope marked
+            % everyTrace (the echo's, whose figure draws both) is drawn around every trace shown.
             envOf = '';
             kids = flipud(gAxes.Children(:))';              % drawing order
             for h = kids
@@ -758,9 +802,11 @@ classdef ExpFit
                     ud = h.UserData;
                     if ~isstruct(ud); continue; end
                     switch ud.kind
-                        case 'fit'; on = show.fit;
-                        otherwise;  on = show.envelopes && ExpFit.envWanted(show, ExpFit.udKey(ud), ...
-                                ExpFit.fieldOr(ud, 'default', true)) && strcmp(ud.trace, envOf);
+                        case 'fit';  on = show.fit;
+                        case 'mark'; on = show.envelopes && ExpFit.envWanted(show, ExpFit.udKey(ud), true);
+                        otherwise;   on = show.envelopes && ExpFit.envWanted(show, ExpFit.udKey(ud), ...
+                                ExpFit.fieldOr(ud, 'default', true)) ...
+                                && (strcmp(ud.trace, envOf) || isequal(ExpFit.fieldOr(ud, 'every', false), true));
                     end
                     on = on && ~ExpFit.isHidden(show, ud.trace);
                 elseif any(strcmp(h.Type, {'errorbar', 'line'}))
@@ -1346,6 +1392,15 @@ classdef ExpFit
                 pr = {'LineStyle', '--', 'LineWidth', 1.2, 'Color', C.ink2};
             end
             pr = [pr, {'HitTest', 'on', 'PickableParts', 'visible'}];
+        end
+
+        function c = markColor()
+            % fitStyle's colour for marks (the fit figure's revival lines)
+            try
+                S = fitStyle(); c = S.col.flag;
+            catch
+                C = ExpPlotStyle.col(); c = C.ink2;
+            end
         end
 
         function noLegend(h)

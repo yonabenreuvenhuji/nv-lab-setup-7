@@ -487,3 +487,32 @@ ch. 6, sensitivity against the number of pulses).
   This is the opposite of §S9.
 - **The positive control needs hardware:** a known AC field, from a coil driven in step with the sequence. Yona's
   call.
+
+<a id="S12"></a>
+## S12 The Ramsey thread closed with a findings report; what an AC test would need (2026-12-07)
+
+**Yona asked whether the Ramsey work is finished, and for a report of the findings.** The report is
+`notes/sensitivity-report.md`, a copy of a Claude Doc (private until Yona shares it). My answer: the DC number needs
+no further run. Three optional runs settle the open questions; none changes the number:
+- **A lower heat load,** cell 1 at about half the green power, for warming against a field. If warming, the start
+  transient and the drift shrink about in proportion; a field would not care. New, filed under T026.
+- **Walk, classic, walk** (T024).
+- **A coil step** (T026, [`docs/decisions.md` §A12](../docs/decisions.md#A12)).
+
+**Can setup 7 make an AC field?** Yona thought not, for T032. The code agrees for the coils:
+- **The coils run on three Keysight E3632A supplies** (`setupInfo.json`, Helmholtz X, Y, Z on COM7, COM9, COM5),
+  driven by `powerSupply_E3632A` with `APPL` over RS-232. There is no list or waveform mode: DC steps only, at best a
+  few per second (an estimate), slower with the coils' inductance.
+- **Upstream's AC experiments** (`ExpEchoNpulseWithACMagnetic`, `AWGsensingACfield`) use a separate Rigol generator
+  in burst mode, on another setup. Setup 7 has none, and those classes predate the engine.
+- **The AWG cannot drive the coils:** both its channels feed the resonator.
+
+**Two routes remain:**
+- **A virtual AC field, in software.** The AWG70002A writes each pulse as cos(ωt − φ). A field B(t) can be emulated by
+  adding Φ(t_k) = 2πγ∫B dt to pulse k's phase: exact for short pulses, since the free evolution's z rotations pass
+  through each pulse as a phase shift. It tests the sequence's filter and the readout scale, not that a real field
+  reaches the spins. It would be a new opt-in experiment on the engine. It is not the Ramsey's virtual-detuning
+  ramp that was removed (CLAUDE.md §6.3).
+- **A small coil on a free Pulse Streamer channel** (1 or 3, unassigned in `setupInfo.json`). It gives a square wave
+  locked to the sequence; 20 mA in one turn of 2 mm radius is ~6 µT at its centre. The resonator's metal may screen
+  10–20 kHz. Hardware, so Yona's call.

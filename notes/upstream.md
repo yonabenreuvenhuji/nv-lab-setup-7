@@ -24,3 +24,16 @@ They now pass `[]` 4th and the units 5th. Other setups would see their AOM slide
 `src/Experiment/Experiments/AWGExpRamseyPhase.m`, new: Ramsey at one τ sweeping the second π/2 pulse's phase, on the
 walk engine. Only added; no shared file changed, so other setups see nothing unless they construct it. Why:
 [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2).
+
+<a id="U4"></a>
+## U4 The fit overlay: envelopes around every trace, and vertical marks (2026-12-07)
+`src/Experiment/ExpFit.m`, two additions to the experiment window's fit overlay:
+- An envelope the fitter marks `everyTrace` is drawn around every projection shown. Envelopes without it keep the
+  one-trace rule of 29 Nov (the Ramsey figure's).
+- A fitter's `out.markers` (x, name, key) are drawn as dashed vertical lines (`xline`). They follow the envelopes
+  switch and their own legend entry, and "Show without" takes them away when the removable part lists their key in
+  `envKeys`.
+
+Records saved before either field still draw: the fields default to off and empty. Other setups see no change unless
+a fitter of theirs gives `everyTrace` or `markers`; setup 7's `echoFitRobust` gives both. Checked by
+`Setup 7/functions/testFitOverlay.m`. Why: [`notes/decoupling.md` §D5](decoupling.md#D5).

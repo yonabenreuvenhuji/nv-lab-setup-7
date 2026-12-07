@@ -203,3 +203,26 @@ amplitude) off a smooth Gaussian collapse: up near τ = 1.85 and 3.2 µs, down n
 - **Not worth fitting.** The bumps are ±3 % of the amplitude, confined to τ < 4 µs, and T2 rests on the revivals.
   They show up only as a structured residual (lag-1 autocorrelation +0.8).
 - **A fine-τ run of the collapse would show whether they are aliased** (T033).
+
+<a id="D5"></a>
+## D5 The window draws the echo fit as its figure does; the 2000-repeat XY8 run agrees (2026-12-07)
+
+**Yona's two notes on the experiment window,** after the 2000-repeat run: it drew the envelope around |1> only, and
+no revival lines, while `echoFitRobust`'s own figure draws both.
+- **The envelope:** `ExpFit.applyShow` drew envelopes around the first visible trace only, a rule of 29 Nov that
+  matches the Ramsey figure. The echo's envelopes now carry `everyTrace`, and the window draws those around every
+  projection. Ramsey's are unchanged.
+- **The revival lines:** the window had no way to draw them. `echoFitRobust` now returns `out.markers` (the revival
+  positions inside the sweep) and `ExpFit` draws them as dashed vertical lines. They go with the envelopes switch,
+  with their legend entry, and with "Show without the ¹³C revivals".
+- Shared code: [`notes/upstream.md` §U4](upstream.md#U4).
+- **Checked** on the lab PC with synthetic data in a hidden figure, not yet in the live window:
+  `testFitOverlay` 8/8 (new), `testEchoFit` 31/31, `testFitPlots` 42/42.
+
+**The 2000-repeat XY8-8 run** (`AWG Echo_20261207_145846`, τ = 1.2:0.3:52.2 µs, 2000 repeats). One average of two
+was saved; the log shows an emergency stop in the second.
+- **Fit:** T2 = 472 ± 32 µs, p = 1.02 ± 0.11, period 393.8 µs (B = 37.95 G), revival width 20.8 µs, collapse width
+  36.2 µs. The same with and without a start for p.
+- **Against the 200-repeat run** (486 ± 52 µs, p 1.06): the same, within the errors.
+- **χ²ν = 0.23 and a residual acf of +0.80:** a single average's error bars are generous, and the structure is the
+  collapse bumps of D4.
