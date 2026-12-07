@@ -57,3 +57,35 @@ saves):
 
 Steps 1–3 are cells on `AWGExpEcho` as it is: run scripts only, so the golden bench does not apply. Do a dry run on
 the dummy bench first, since 32 pulses make long blocks.
+
+<a id="D2"></a>
+## D2 Yona's questions: the π pulse about X or Y, and where XY8 sees ¹³C (2026-12-07)
+
+**The pulse axes in `AWGExpEcho`.**
+- Both π/2 pulses are about X. `lastRef` is the last one shifted by π, which gives the other projection.
+- `pulsePhase` sets the axis of the π pulses only.
+- With π/2 about X, the spin lies along ∓Y before the π pulses:
+  - a π about Y leaves it there;
+  - a π about X turns it to the opposite side.
+- So the first readout ends on |1> when the number of X pulses is even. That holds for Hahn 'Y', for CPMG ('Y'
+  repeated) and for XY8 (4 X pulses).
+- With an odd number of X pulses it ends on |0>, so the class's labels (rows 1–2 |1>, rows 3–4 |0>) are swapped.
+- This holds whichever way the rotations turn.
+
+**Yona tried a Hahn echo with 'X'** and saw the same curve with |0> and |1> exchanged, which is this. For a single π
+pulse the echo has the same size about either axis; only the pole it returns to changes. `echoFitRobust` takes the
+contrast as a magnitude, so the fit is unaffected. For trains the axis matters:
+- 'Y' repeated is CPMG: errors do not build up for this starting state.
+- 'X' repeated is CP: errors build up from pulse to pulse.
+- XY8 alternates the axes, which compensates for any starting state.
+
+**Where XY8 meets ¹³C** (B ≈ 38 G, so f_L ≈ 40.7 kHz; τ is the class's, half the π spacing):
+- XY8 gives no Hahn-style revivals. It gives dips where 1/(4τ) meets an odd multiple of f_L: τ = 1/(4 f_L) ≈ 6.1 µs,
+  then 18.4 µs.
+- Between them the coherence comes back, fully at τ = 1/(2 f_L) ≈ 12.3 µs, where the spacing 2τ holds one whole
+  Larmor period.
+- In terms of the Hahn echo's revival τ_H (≈ 24.6 µs, the class's τ): the dip is at τ_H/4 and the refocus at τ_H/2.
+- With 8 pulses a dip spans about Δτ/τ ≈ 2/N, so ±0.8 µs at 6.1 µs; steps of 0.15 µs resolve it.
+- The run script's τ = 1:0.15:15 covers the first dip and the refocus.
+- Past τ ≈ 16 µs the walk's MW gate (16·τ_max with 8 pulses) exceeds the 240 µs that `echoGateTest` checked.
+- If the 29 Nov decay repeats (gone by τ ≈ 3–4 µs), nothing will be left at 6.1 µs. That is §D1's question.
