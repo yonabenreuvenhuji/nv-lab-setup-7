@@ -46,6 +46,7 @@ function ok = testEchoFit()
     ok = ok & t10_refusesJunk();
     ok = ok & t11_readsAnExperiment();
     ok = ok & t12_singleRevival();
+    ok = ok & t13_collapseWidth();
     fprintf('\n');
     if ok
         fprintf('ALL TESTS PASS -- the numbers echoFitRobust prints mean what they say.\n\n');
@@ -65,7 +66,7 @@ function [t, Y, E, truth] = makeEcho(varargin)
 % not because they share a line.
     P = struct('T2', 40, 'p', 3, 'span', 120, 'nPts', 40, 'tMin', 2, ...
                'contrast', 0.0121, 'base', 0.99, 'drift', 0, ...
-               'Trev', [], 'wFrac', 0.15, 'noise', 2.0e-4, 'seed', 1, 'two', true);
+               'Trev', [], 'wFrac', 0.15, 'wcFrac', [], 'noise', 2.0e-4, 'seed', 1, 'two', true);
     for i = 1:2:numel(varargin); P.(varargin{i}) = varargin{i+1}; end
 
     t = linspace(P.tMin, P.span, P.nPts);
@@ -73,9 +74,10 @@ function [t, Y, E, truth] = makeEcho(varargin)
     D = exp(-(t/P.T2).^P.p);
     if ~isempty(P.Trev)
         w = P.wFrac*P.Trev;
+        wc = w; if ~isempty(P.wcFrac); wc = P.wcFrac*P.Trev; end   % the collapse at t = 0
         K = floor(max(t)/P.Trev) + 2;
-        R = zeros(1, n); R0 = 0;
-        for k = 0:K
+        R = exp(-(t/wc).^2); R0 = 1;
+        for k = 1:K
             R  = R  + exp(-((t - k*P.Trev)/w).^2);
             R0 = R0 + exp(-((0 - k*P.Trev)/w).^2);
         end
@@ -434,6 +436,36 @@ function ok = t12_singleRevival()
     fprintf('      T2 slides %.0f -> %.0f -> %.0f us across p = 1, 2, 3 on fits of equal quality (truth %g at p = %g)\n', ...
             pf(1), pf(2), pf(3), T2, pTrue);
     ok = gotP && honest;
+end
+
+function ok = t13_collapseWidth()
+% UNDER A PULSE TRAIN THE COLLAPSE IS WIDER THAN THE REVIVALS. An XY8-8 trace shaped like the one of
+% 7 Dec 2026 (T2 480 us at p = 1, revivals every 394 us of evolution, 21 us wide, the collapse at
+% t = 0 36 us wide, two revivals in the sweep). With cycles = 8 the fit frees the collapse width
+% and must recover T2, p and both widths. Tied to one width, as every fit was before, it must do
+% measurably worse -- that is the miss this option exists for, and if it stops showing, the test
+% no longer tests anything.
+    T2 = 480; pTrue = 1; Trev = 394; wFrac = 20.5/394; wcFrac = 36/394;
+    [t, Y, E] = makeEcho('T2', T2, 'p', pTrue, 'span', 840, 'nPts', 171, 'tMin', 19, ...
+                         'Trev', Trev, 'wFrac', wFrac, 'wcFrac', wcFrac, 'contrast', 0.0025, ...
+                         'noise', 1.0e-4, 'seed', 71);
+    o = fitQuiet(t, Y, E, 'cycles', 8);
+    good = o.revivalsUsed && o.collapseWidthFree && abs(o.T2 - T2) < max(3*o.T2Err, 0.1*T2) && ...
+           abs(o.p - pTrue) < 0.25 && ...
+           abs(o.revivalWidthFrac - wFrac) < max(3*o.revivalWidthFracErr, 0.1*wFrac) && ...
+           abs(o.collapseWidthFrac - wcFrac) < max(3*o.collapseWidthFracErr, 0.1*wcFrac);
+    report(good, sprintf(['t13 collapse width free (cycles = 8): T2 = %.0f +/- %.0f us vs %g, p = %.2f, ' ...
+                          'w = %.1f vs %.1f us, w_c = %.1f vs %.1f us, chi2 %.2f'], o.T2, o.T2Err, T2, o.p, ...
+                         o.revivalWidthUs, wFrac*Trev, o.collapseWidthUs, wcFrac*Trev, o.chi2Reduced));
+    q = fitQuiet(t, Y, E, 'cycles', 8, 'collapseWidth', 'tied');
+    % Worse by more than 3 sigma for the one extra parameter (weighted SSR up by more than 9),
+    % and T2 or p pulled away from the truth.
+    nObs = numel(o.t)*o.traces;
+    dSSR = (q.chi2Reduced*(nObs - 9) - o.chi2Reduced*(nObs - 10));
+    worse = ~q.collapseWidthFree && dSSR > 9 && (abs(q.T2 - T2) > 3*o.T2Err || abs(q.p - pTrue) > 0.5);
+    report(worse, sprintf('t13 tied to one width it misses: T2 = %.0f us, p = %.2f, w = %.1f us, SSR up by %.0f', ...
+                          q.T2, q.p, q.revivalWidthUs, dSSR));
+    ok = good && worse;
 end
 
 % ======================================================================

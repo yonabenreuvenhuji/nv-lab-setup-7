@@ -445,3 +445,45 @@ effort ([`docs/decisions.md` §A13](../docs/decisions.md#A13)). The DC result th
 - The warm-up that works is inside the run. This is what dropping the first averages already does: cell 4's
   `skip` = 10, ~50 s, about 4 τ1.
 - The slow part (T ≈ 2.25 min) outlasts that.
+
+<a id="S11"></a>
+## S11 Would an echo make a sensitivity measurement? A rough estimate (2026-12-07)
+
+Yona's question, to decide after the decoupling work ([`notes/decoupling.md` §D4](decoupling.md#D4)). My reading;
+none of it is measured.
+
+**What it measures is different.** An echo refocuses anything static or slow over its evolution. That covers a DC
+field, and also the line's wander that limits the Ramsey (§S7, §S9). So it measures an AC field at a frequency set
+by the sequence:
+- a Hahn echo near f = 1/(2τ);
+- XY8 near f = 1/(4τ).
+
+It does not answer [`docs/requirements.md` §R7](../docs/requirements.md#R7) (DC). It would be a new requirement: the
+AC sensitivity, and how it improves with the pulse count, which is the project's own figure of merit (Pham's thesis,
+ch. 6, sensitivity against the number of pulses).
+
+**τ is tied to the ¹³C revivals:** τ = k/f_L = 24.6, 49.2 µs at 38 G.
+- A Hahn echo at τ = 24.6 µs senses ~20 kHz.
+- XY8-8 at the same τ senses ~10 kHz.
+- Changing B moves both.
+
+**A rough white floor**, scaled from the Ramsey's measured 0.12 µT/√Hz:
+- **Phase per µT:** 4γ·T for a sine field locked to the sequence (T the total evolution), against 2πγ·τ_eff for the
+  Ramsey. That is ×33 for a Hahn echo (T = 49.2 µs) and ×264 for XY8-8 (T = 394 µs).
+- **Signal amplitude:** the 7 Dec data's coherence, against the Ramsey's A = 1.24e-3. That is ×3.6 at the Hahn first
+  revival and ×1.9 at the XY8 first revival.
+- **Repeat time:** the extra evolution in both halves lengthens it from ~188 µs to ~284 and ~974 µs, a cost of ×1.23
+  and ×2.28.
+- **Result:** about **1.2 nT/√Hz (Hahn, 20 kHz)** and **0.55 nT/√Hz (XY8-8, 10 kHz)**. That is ~100–200× the DC
+  white floor.
+- **Assumed:** the same light, readout and walk overhead; a field optimally phased.
+
+**What would make it worth doing:**
+- **The question it answers:** whether the θ0 noise per average reaches that floor once the wander is refocused.
+- **Expected before data:** within ~×2, unless the MW or AWG phase, or something fast on the line, limits it.
+- **Cost:** a class like `AWGExpRamseyPhase` on `AWGExpEcho`, sweeping the last π/2's phase. `ramseySensitivity`
+  could analyse it with the AC conversion.
+- **A null control comes for free:** a detuning step must NOT move the echo's θ0, since a static shift is refocused.
+  This is the opposite of §S9.
+- **The positive control needs hardware:** a known AC field, from a coil driven in step with the sequence. Yona's
+  call.

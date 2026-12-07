@@ -128,3 +128,78 @@ at τ = 15 µs, before its first revival.
   Each keeps the walk's excess gate within the 240 µs that `echoGateTest` checked (16·(28 − 21) = 112 µs). One run
   from 1 to 28 µs would hold the gate open 416 µs past the shortest train; the class only warns about that.
 - **CPMG against XY8 is still useful,** but at the revival, not in the collapse.
+
+<a id="D4"></a>
+## D4 The 7 Dec runs: XY8 doubles T2; the fit needed a separate collapse width (2026-12-07)
+
+**What ran.** Lab PC, 7 Dec, 13:42–14:32. All runs are `AWG Echo_20261207_*`, at 2762.127 MHz, with 2 averages each:
+- **Hahn echo,** τ 1:1:120: once with 'Y' (`134251`) and once with 'X' (`134645`).
+- **XY8-8 runs:**
+  - 1:0.15:15 (`135644`);
+  - 1:0.15:5, at 200 repeats (`135928`) and at 2000 (`140030`);
+  - 21:0.15:28, at 2000 (`140319`);
+  - 1:0.15:28 (`141148`);
+  - the same with a gap between the revivals, up to 52 (`142009`);
+  - 1.2:0.3:52 (`142758`).
+
+  200 repeats unless marked. Analysis: `Setup 7/experiments/_diagnostics/echoXY8Analysis.m`.
+
+**Every XY8 run lies on the same curve** (normalised to the Hahn echo at τ = 1 µs). That includes the 1–52 µs run,
+whose MW gate stays open 816 µs past its shortest train. So the gate is harmless far beyond the 240 µs `echoGateTest`
+checked. §D3's advice to split the sweep into two runs was unnecessary, as Yona found by running it in one.
+
+**The results:**
+
+| | Hahn | XY8-8 |
+|---|---|---|
+| T2 (µs) | 220 (p = 0.90) | 486 ± 52 (p = 1.06 ± 0.18) |
+| coherence at 394 µs of evolution | 0.18 (from its fit) | 0.46 (first revival) |
+| coherence at 787 µs | 0.04 | 0.20 (second revival) |
+| amplitude at t = 0, against the Hahn echo | 1 | 0.98 |
+| ¹³C period, and the field | 49.2 µs of evolution, 38.0 G | 394 µs of evolution (τ = 24.6 µs), 38.0 G |
+
+- **Decoupling works.** Eight pulses double T2: 486 against 220 µs, so T2 ∝ n^0.38. Pham's thesis has n^0.54 on one
+  sample.
+- **No contrast is lost to the pulses.** The amplitude at t = 0 is 0.98 of the Hahn echo's.
+- **A Bloch simulation agrees** (`xy8PulseErrorSim`): XY8 with finite 36 ns π pulses on the three ¹⁴N lines (−1.02,
+  +1.14, −3.18 MHz), with a 5 % Rabi spread, keeps 0.99 and varies by under 0.1 % across τ.
+- **§D1's question is answered.** The 29 Nov "fast decay" was the first collapse.
+
+**Why the fit missed, and the change** ([`docs/decisions.md` §A14](../docs/decisions.md#A14)).
+- `echoFitRobust` drew the collapse at t = 0 and every revival with one Gaussian width. That is right for a Hahn echo,
+  whose ¹³C signal is periodic in τ. Under XY8 the collapse is wider than the revivals: 36 against 21 µs of
+  evolution.
+- With one width the fit gave revivals that were too wide (30 µs) and too low. With p started at 1 it gave
+  T2 = 257 µs, p = 0.74; without the start, p went to its bound of 4.
+- **The change:** the collapse now has its own width (`wcFrac`), free whenever `cycles` > 1 (`collapseWidth` 'auto').
+  Then the fit gives 486 ± 52 µs and p = 1.06 with no start, and the revivals have the right height and width.
+- **Checks:** `testEchoFit` 31/31, with t1–t12 printing exactly what they printed before. The new t13 plants this
+  shape and catches the single-width miss. `testFitPlots` passes 42/42.
+- **Also fixed in passing:** `echoPanels` built the residual panel's title with `'\chi'` and `'\sigma'` in `sprintf`,
+  which garbled it.
+
+**Two limits that no model fixes:**
+- **One revival does not fix both T2 and p** (the fit header's t12): `141148` sends p to the bound of 4.
+- **Revivals with nothing measured between them are ambiguous to a factor of two.** On `142009` a revival could sit
+  at τ = 12.3 or 36.9 µs, where no data were taken. The fit then finds Trev = 197 µs ("B = 75.9 G") unless p starts
+  at 1. Either sample between the revivals, as `142758` does, or hold the period:
+  - `fixed.Trev` = 8 × the Hahn period (49.2 → 394 µs) for XY8-8;
+  - 2·cycles·τ_rev in general.
+
+  The revival-only run (`140319`) has no t = 0 and no collapse, so it cannot give an envelope.
+
+**The bumps on the collapse** (Yona's question). Between τ = 1.4 and 3.7 µs the data sit ±3 % (of the t = 0
+amplitude) off a smooth Gaussian collapse: up near τ = 1.85 and 3.2 µs, down near 1.4, 2.3 and 3.7 µs.
+- **They are spin signal.** The same in all five runs that cover the collapse. Equal and opposite in |0> and |1>
+  (correlation −0.96). The sum of the projections is flat to 1e-5 against 9e-5 in the difference.
+- **Not pulse errors:** the simulation above gives under 0.1 %.
+- **Not the ¹³C continuum model either.** Its collapse is slower than the data's (1/e at τ ≈ 3.1 against ≈ 2.2 µs)
+  and shaped differently.
+- **Likely:** ¹³C at particular lattice sites near the NV, whose MHz hyperfine couplings give ESEEM-like modulation.
+  I have not checked this.
+- **Aliasing is possible.** Every run used the same 0.15 µs grid, so a MHz modulation aliased onto that grid would
+  repeat exactly too.
+- **Predictable in principle,** from the lattice's known hyperfine tensors and B, but not by any model here.
+- **Not worth fitting.** The bumps are ±3 % of the amplitude, confined to τ < 4 µs, and T2 rests on the revivals.
+  They show up only as a structured residual (lag-1 autocorrelation +0.8).
+- **A fine-τ run of the collapse would show whether they are aliased** (T033).

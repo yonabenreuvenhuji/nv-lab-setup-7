@@ -53,11 +53,12 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>📡 awg — 1 open</summary>
+<summary>📡 awg — 2 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 📡 | **T025** | 2026-12-02 | Claude | `compareGoldens` gives 11/12 on unchanged `main` (`abb8ab7`): `t1` uploads different AWG content at all 24 point-channels (point 1, channel 1: 10762 samples, 581 nonzero, against 10716 and 558). Find which commit changed T1's upload and whether it was intended (then `awgIntendedChanges.m`) | `reports/2026-12-02.md` |
+| 📡 | **T031** | 2026-12-07 | Yona | `AWGExpEcho.GATE_TESTED` warns past 240 µs of excess gate, but the 7 Dec XY8 run with 816 µs of excess lies on the short-gate runs. Raise it to ~800 (a constant on the AWG path, so it needs Yona's OK), or keep the warning | [`notes/decoupling.md` §D4](notes/decoupling.md#D4) |
 
 </details>
 
@@ -70,13 +71,14 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>🧪 experiments — 3 open</summary>
+<summary>🧪 experiments — 4 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🧪 | **T026** | 2026-12-02 | Yona | The Ramsey noise is the line wandering against the MW (the park points are anticorrelated at −0.98…−1.00; the light is at the white floor): a start-of-run transient of 3–11 µT, always the same way, relaxing in 10–20 s, then a slow drift and an average-to-average wander. η ≈ 0.7 µT/√Hz at τ = 0.927 against a floor of 0.105. Field or D (heating)? The detuning step (T029) fixed the sign: the line falls in every run, the start transient (+45 to +187 kHz) and the slow drift alike, so warming fits. Left, both optional: a warm-up, which works only inside the run (a separate warm-up run would still leave 45–98 kHz); a coil step, only to compare (A12). The ms = +1 line is dropped (Yona, 7 Dec: too far from the resonator, A13) | [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3), [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4); 6 Dec, the sweep: a ~0.45 µT flicker floor, −0.36 µT/min, transient τ1 ≈ 12.5 s: [`notes/sensitivity.md` §S7](notes/sensitivity.md#S7); [`notes/sensitivity.md` §S9](notes/sensitivity.md#S9); [`notes/sensitivity.md` §S10](notes/sensitivity.md#S10) |
 | 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings: cell 2 of `runScriptRamseySensitivity`), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2); first run 2026-12-02: walk and classic 11° apart, within the drift, so not settled; Yona trusts walk (classic messier): [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3); the 11° is a steady offset, not the start transient, so drift between the runs; settling it needs walk, classic, walk interleaved: [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4) |
-| 🧪 | **T030** | 2026-12-07 | Yona | Proposed next (Yona to choose): XY8 on 29 Nov decayed by τ ≈ 2.3 µs and the sweep stopped at τ = 15 µs. A ¹³C model at 38 G gives the same collapse (1/e at τ ≈ 3.1 µs) and a full revival at τ ≈ 24.6 µs. Measure the XY8 revival (τ ≈ 21:0.15:28, a run of its own to keep the gate tested) against the Hahn echo at the same evolution: whether decoupling helps. Then CPMG against XY8 at the revival, and the Hahn echo out to its decay | [`notes/decoupling.md` §D1](notes/decoupling.md#D1); corrected: [`notes/decoupling.md` §D3](notes/decoupling.md#D3) |
+| 🧪 | **T032** | 2026-12-07 | Yona | Decide whether to measure an AC sensitivity with the echo: a phase sweep on `AWGExpEcho` at a revival, with a rough white floor of 1.2 nT/√Hz (Hahn, 20 kHz) and 0.55 (XY8-8, 10 kHz). It is not the DC sensitivity of R7, and its positive control needs an AC coil driven in step with the sequence | [`notes/sensitivity.md` §S11](notes/sensitivity.md#S11) |
+| 🧪 | **T033** | 2026-12-07 | Yona | Optional: the XY8-8 collapse at a fine τ (1:0.02:4, 2000 repeats), to tell whether its ±3 % bumps are a MHz modulation aliased on the 0.15 µs grid (¹³C at nearby sites) or slow | [`notes/decoupling.md` §D4](notes/decoupling.md#D4) |
 
 </details>
 
@@ -121,7 +123,7 @@ table; the Urgent block is generated.
 ## Done
 
 <details>
-<summary>Done — 15</summary>
+<summary>Done — 16</summary>
 
 | | id | raised | owner | task | done → |
 |---|---|---|---|---|---|
@@ -140,6 +142,7 @@ table; the Urgent block is generated.
 | 🧪 | **T027** | 2026-12-03 | Yona | Decide whether the parked run is replaced by a phase sweep with θ0 (and A, m) fitted per average: √2 worse for white noise in the light, equal for a line wander, the fringe checked every average; then extend `ramseySensitivity` for it, and fix its sweep-mode `sigmaAcross` (RMS over all phases, up to √2 optimistic for a line wander) | 2026-12-03 → built offline (Yona: "Yes, build it"): [`notes/sensitivity.md` §S6](notes/sensitivity.md#S6), [`docs/decisions.md` §A11](docs/decisions.md#A11); lab run is T028 |
 | 🧪 | **T028** | 2026-12-03 | Yona | Lab run of the new cell 1 of `runScriptRamseySensitivity` (τ = 0.927 µs, 12 phases × 1000 repeats × 100 averages, η from θ0 per average). Expected before data: η seq ≈ 0.7 µT/√Hz (the parked figure), white ≈ 0.15, dB rms ≈ 0.5 µT, the start transient in the first ~5 averages, the light quiet | 2026-12-06 → run (`AWG Ramsey Phase_20261206_195121`): η seq 2.63, not 0.7; white 0.12; the line has a ~0.45 µT flicker floor and drifts −0.36 µT/min after a 12.5 s start transient, so η grows with the time per reading: [`notes/sensitivity.md` §S7](notes/sensitivity.md#S7) |
 | 🧪 | **T029** | 2026-12-06 | Yona | Lab run of cell 4 of `runScriptRamseySensitivity`: the detuning step (f0, ±200 kHz, f0; ~15 min). Expected before data: a θ0 step of 342 °/MHz ±10 %, A unchanged, drift a few °/min; the sign is what it measures, and says whether the line fell (warming fits) or rose | 2026-12-06 → run: k = −361 ± 7 °/MHz (340 ± 25 across drift models; expected 342); k < 0, so the line falls in every run, start transient and drift alike (warming fits); A unchanged: [`notes/sensitivity.md` §S9](notes/sensitivity.md#S9) |
+| 🧪 | **T030** | 2026-12-07 | Yona | Proposed next (Yona to choose): XY8 on 29 Nov decayed by τ ≈ 2.3 µs and the sweep stopped at τ = 15 µs. A ¹³C model at 38 G gives the same collapse (1/e at τ ≈ 3.1 µs) and a full revival at τ ≈ 24.6 µs. Measure the XY8 revival (τ ≈ 21:0.15:28, a run of its own to keep the gate tested) against the Hahn echo at the same evolution: whether decoupling helps. Then CPMG against XY8 at the revival, and the Hahn echo out to its decay | 2026-12-07 → run: XY8-8 T2 486 ± 52 µs (p 1.06) against the Hahn echo's 220 µs; revivals at τ = 24.6 and 49.2 µs, heights 0.46 and 0.20; no contrast lost to the pulses. The fit needed its own collapse width (A14): [`notes/decoupling.md` §D4](notes/decoupling.md#D4) |
 
 </details>
 

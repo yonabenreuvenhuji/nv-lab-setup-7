@@ -152,3 +152,18 @@ moves the other way for a field and the same way for D, so T026 proposed it.
 **Decision.** Yona, 7 Dec 2026: not done. The line is ~210 MHz from the resonator, which is not worth exploring.
 **Consequences.** The DC limit stays "the line wandering against the MW". Its sign fits warming, but that is not
 proven. A12's "still needs the ms = +1 line" is superseded. The coil step stays optional, only to compare (A12).
+
+<a id="A14"></a>
+### A14 Under a pulse train the echo fit gives the collapse its own width · accepted (reversible)
+**Context.** `echoFitRobust` drew the collapse at t = 0 and the ¹³C revivals with one Gaussian width. On the 7 Dec
+XY8-8 runs the collapse is wider than the revivals (36 against 21 µs of evolution). One width gave revivals too wide
+and too low, and T2 and p followed them ([`notes/decoupling.md` §D4](../notes/decoupling.md#D4)).
+**Decision.** Claude, 7 Dec 2026, on Yona's report that the revivals needed to be "thinner and taller":
+- A new searched parameter `wcFrac` (the collapse width / Trev), free when `cycles` > 1 (`collapseWidth` = 'auto',
+  the default; also 'free' or 'tied').
+- The comb's acceptance threshold rises to 14.16 for the third parameter.
+- At the found period, the grid also tries p in {0.75, 1, 1.5, 2, 3}, so no start for p is needed.
+**Consequences.**
+- Hahn fits are unchanged (`testEchoFit` t1–t12 identical).
+- XY8 on 7 Dec: T2 486 ± 52 µs, p 1.06, against 257 µs and p 0.74 with one width and p started at 1.
+- The experiment window's parameter dialog gains a `wcFrac` row for XY8 fits. It has not been seen in the window yet.

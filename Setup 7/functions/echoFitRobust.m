@@ -101,6 +101,16 @@ function out = echoFitRobust(args)
 % The width is parametrised as a fraction of the period (wFrac = w/Trev) so that the two
 % parameters have independent box bounds and the search stays rectangular.
 %
+% UNDER A PULSE TRAIN THE COLLAPSE IS NOT A REVIVAL. A Hahn echo's 13-C signal is periodic in
+% tau, so the collapse at t = 0 and every revival are the same Gaussian, and one width serves.
+% Under CPMG or XY-N it is not periodic: nuclei coupled more strongly than their Larmor frequency
+% refocus only where omega_L*tau = 2*pi*k, so the revivals come out NARROWER than the collapse
+% (an XY8-8 at 38 G: 21 against 36 us of evolution). One shared width then makes the revivals
+% too wide and too low, and T2 and p, which rest on the revival heights, follow them. So with
+% collapseWidth = 'auto' (the default) the k = 0 Gaussian gets its own width, wcFrac = wc/Trev,
+% whenever cycles > 1, and the comb's acceptance test then counts three extra parameters
+% (threshold 14.16). A Hahn echo is fitted exactly as before.
+%
 % REVIVALS ARE OFF UNLESS THE DATA PAYS FOR THEM. With revivals = 'auto' (the default) the
 % monotone model is fitted first, then the comb, and the comb is accepted only if all three
 % hold:
@@ -246,6 +256,8 @@ function out = echoFitRobust(args)
 %   revivals ['auto']       'auto' | 'on' | 'off'
 %   revivalPeriodUs []      fix Trev instead of fitting it
 %   revivalWidthFrac []     fix w/Trev instead of fitting it
+%   collapseWidth ['auto']  'auto' | 'free' | 'tied': the collapse at t = 0 has its own width
+%                           (wcFrac) when free; 'auto' frees it when cycles > 1
 %   pFixed []               fix the stretch exponent, e.g. 3. [] fits it.
 %   fitDrift [false]        free the linear drift. Read the degeneracy note first.
 %   robust [true]           Tukey bisquare re-weighting
@@ -265,6 +277,7 @@ function out = echoFitRobust(args)
 %                             p           the stretch exponent
 %                             Trev   us   the revival period       } the comb's two nonlinear
 %                             wFrac       the revival width / Trev } parameters
+%                             wcFrac      the collapse width / Trev, only when it is free
 %                           The plateau, drift and amplitude are LINEAR -- solved exactly at every
 %                           trial, never searched -- so there is nothing to start or hold.
 %                           Trev and wFrac act on the comb's SEARCH; whether the comb is then used
@@ -299,6 +312,8 @@ function out = echoFitRobust(args)
 %                           echo contrast of 1.2% mean different amounts of signal.
 %   revivalsUsed            did the comb earn its place
 %   revivalPeriodUs, revivalPeriodErr, revivalWidthUs, revivalWidthFrac
+%   collapseWidthFree, collapseWidthUs, collapseWidthFrac, collapseWidthFracErr
+%                           the collapse at t = 0; equal to the revival width when tied
 %   larmorMHz, fieldGauss   implied 13-C Larmor and field. A CHECK, not a measurement.
 %   revivalTest             struct: dSSR, threshold, wFrac, periodsInSpan, and which failed
 %   plateau, amp, drift     per projection
@@ -337,7 +352,7 @@ function out = echoFitRobust(args)
         'xUnits', 'evolution', 'cycles', [], 'useProjection', 'both', ...
         'revivals', 'auto', 'revivalPeriodUs', [], 'revivalWidthFrac', [], ...
         'pFixed', [], 'fitDrift', false, 'robust', true, ...
-        'tMin', [], 'tMax', [], 'T1us', [], ...
+        'tMin', [], 'tMax', [], 'T1us', [], 'collapseWidth', 'auto', ...
         'nGridT2', 28, 'nGridRev', 240, 'avgOutlierMad', 4, ...
         'plotIt', true, 'verbose', true, 'showResid', false, 'yLabel', '', ...
         'start', struct(), 'limits', struct(), 'fixed', struct());
@@ -356,13 +371,13 @@ function out = echoFitRobust(args)
     % `fixed`, and then written back as the effective values into the fit's PRIVATE copy of the
     % options -- every existing code path that reads opts.pFixed or opts.revivalPeriodUs then
     % sees the one answer, and out.opts stays exactly what the caller passed.
-    spec = paramSpec(opts, {'T2', 'p', 'Trev', 'wFrac'}, echoValid(), 'echoFitRobust');
+    spec = paramSpec(opts, {'T2', 'p', 'Trev', 'wFrac', 'wcFrac'}, echoValid(), 'echoFitRobust');
     spec = mergeExisting(spec, 'p',     opts.pFixed,           'pFixed',           'echoFitRobust');
     spec = mergeExisting(spec, 'Trev',  opts.revivalPeriodUs,  'revivalPeriodUs',  'echoFitRobust');
     spec = mergeExisting(spec, 'wFrac', opts.revivalWidthFrac, 'revivalWidthFrac', 'echoFitRobust');
     specNotes(spec, 'echoFitRobust', opts.verbose);
     if strcmpi(opts.revivals, 'off') && opts.verbose
-        for nm = {'Trev', 'wFrac'}
+        for nm = {'Trev', 'wFrac', 'wcFrac'}
             s = spec.(nm{1});
             if s.isFixed || s.hasStart || s.hasLimits
                 fprintf('echoFitRobust: %s settings do nothing with revivals = ''off''.\n', nm{1});
@@ -403,6 +418,24 @@ function out = echoFitRobust(args)
         end
     end
     if isempty(cyc) || ~isfinite(cyc); cyc = 1; end
+
+    % THE COLLAPSE AT t = 0 GETS ITS OWN WIDTH UNDER A PULSE TRAIN. See the header: a Hahn echo's
+    % 13-C signal is periodic in tau, so its collapse and its revivals share one width; under XY8
+    % they do not (an XY8-8 at 38 G: 36 against 21 us of evolution, notes/decoupling.md D4), and
+    % one shared width makes the revivals too wide and too low. 'auto' frees it when cycles > 1.
+    switch lower(opts.collapseWidth)
+        case 'auto'; opts.freeColl_ = cyc > 1;
+        case 'free'; opts.freeColl_ = true;
+        case 'tied'; opts.freeColl_ = false;
+        otherwise
+            error('echoFitRobust: collapseWidth is ''auto'', ''free'' or ''tied'', not ''%s''.', opts.collapseWidth);
+    end
+    if ~opts.freeColl_ && opts.verbose
+        s = spec.wcFrac;
+        if s.isFixed || s.hasStart || s.hasLimits
+            fprintf('echoFitRobust: wcFrac settings do nothing while the collapse width is tied to wFrac.\n');
+        end
+    end
 
     t = t(:)';
     if isvector(Y); Y = Y(:)'; end
@@ -488,6 +521,8 @@ function out = echoFitRobust(args)
     test = struct('tried', false, 'dSSR', NaN, 'threshold', 11.83, 'wFrac', NaN, ...
                   'periodsInSpan', NaN, 'revivalsVisible', NaN, 'pointsOnPeak', NaN, ...
                   'failed', '', 'accepted', false);
+    nExtra = 2 + double(opts.freeColl_);
+    if opts.freeColl_; test.threshold = 14.16; end    % chi2inv(0.9973, 3): a third extra parameter
     if wantRev
         test.tried = true;
         [~, ~, ssrMono] = chiOf(P, t, Y, w0, nLin, false);
@@ -523,8 +558,8 @@ function out = echoFitRobust(args)
                 fails{end+1} = sprintf(['the comb made the fit WORSE (weighted SSR up by %.1f) -- ' ...
                                         'there is no modulation in this trace'], -test.dSSR);
             elseif ~(test.dSSR > test.threshold)
-                fails{end+1} = sprintf('SSR dropped by only %.1f, under the %.2f needed for two extra parameters', ...
-                                       test.dSSR, test.threshold);
+                fails{end+1} = sprintf('SSR dropped by only %.1f, under the %.2f needed for %d extra parameters', ...
+                                       test.dSSR, test.threshold, nExtra);
             end
             if ~(test.wFrac < 0.4)
                 fails{end+1} = sprintf('the revivals came out wide (w/Trev = %.2f, needs < 0.40) -- that is a constant, not a comb', ...
@@ -605,11 +640,15 @@ function out = echoFitRobust(args)
     o.revivalsUsed = useRev;
     o.revivalTest = test;
     o.revivalPeriodUs = NaN; o.revivalWidthFrac = NaN; o.revivalWidthUs = NaN;
+    o.collapseWidthFrac = NaN; o.collapseWidthUs = NaN; o.collapseWidthFree = opts.freeColl_;
     o.larmorMHz = NaN; o.fieldGauss = NaN; o.pointsPerRevival = NaN;
     o.revivalsVisible = test.revivalsVisible;
     if useRev
         o.revivalPeriodUs = P(3); o.revivalWidthFrac = P(4);
         o.revivalWidthUs  = P(3)*P(4);
+        o.collapseWidthFrac = P(4);                 % tied: the collapse is the revival width
+        if numel(P) >= 5; o.collapseWidthFrac = P(5); end
+        o.collapseWidthUs = P(3)*o.collapseWidthFrac;
         % gamma(13-C)/2pi = 10.705 MHz/T = 1.0705e-3 MHz/G. The 2*cycles is the total-time to
         % per-arm conversion; see the header on why this is a CHECK and not a measurement.
         o.larmorMHz  = (2*cyc) / max(P(3), eps);
@@ -657,9 +696,11 @@ function out = echoFitRobust(args)
     o.profileErr = prof; o.cov = cov;
     o.revivalWidthFracErr = NaN;
     if useRev; o.revivalWidthFracErr = pickErr(err.wFrac, NaN, 0.5); end
+    o.collapseWidthFracErr = NaN;
+    if useRev && numel(P) >= 5; o.collapseWidthFracErr = pickErr(err.wcFrac, NaN, 0.5); end
     o.plateauErr = err.lin(:, 1)'; o.ampErr = err.lin(:, end)';
     o.driftErr = nan(1, nT); if opts.fitDrift; o.driftErr = err.lin(:, 2)'; end
-    nmAll = {'T2', 'p', 'Trev', 'wFrac'};
+    nmAll = {'T2', 'p', 'Trev', 'wFrac', 'wcFrac'};
     by = cell(1, numel(P));
     for k = 1:numel(P); by{k} = spec.(nmAll{k}).by; end
     o.search = struct('names', {nmAll(1:numel(P))}, 'lo', B(:,1)', 'hi', B(:,2)', ...
@@ -824,8 +865,11 @@ end
 % MODEL PIECES
 % ======================================================================
 
-function R = revivalComb(t, Trev, wFrac)
+function R = revivalComb(t, Trev, wFrac, wcFrac)
 %REVIVALCOMB A comb of Gaussian revivals, normalised so R(0) = 1.
+%
+% wcFrac, when given, is the width of the k = 0 Gaussian (the collapse at t = 0) as a fraction of
+% Trev; without it the collapse has the revivals' width, as a Hahn echo's periodic signal does.
 %
 % Normalised at zero rather than at its own maximum so that the fitted amplitude `a` means the
 % coherence at t = 0 and nothing else. Without that, `a` absorbs whatever the comb happens to
@@ -838,10 +882,12 @@ function R = revivalComb(t, Trev, wFrac)
         R = ones(size(t)); return
     end
     w = max(wFrac*Trev, eps);
+    wc = w;
+    if nargin >= 4 && ~isempty(wcFrac) && isfinite(wcFrac) && wcFrac > 0; wc = max(wcFrac*Trev, eps); end
     K = floor(max(t)/Trev) + 2;
-    R  = zeros(size(t));
-    R0 = 0;
-    for k = 0:K
+    R  = exp(-(t/wc).^2);
+    R0 = 1;
+    for k = 1:K
         R  = R  + exp(-((t - k*Trev)/w).^2);
         R0 = R0 + exp(-((0 - k*Trev)/w).^2);
     end
@@ -852,7 +898,8 @@ function X = designAt(t, P, nLin, useRev)
 % [1, (t), decay*comb]. Everything the model needs that is linear in it.
     D = exp(-(max(t, 0)/max(P(1), eps)).^max(P(2), 0.05));
     if useRev
-        D = D .* revivalComb(t, P(3), P(4));
+        wc = []; if numel(P) >= 5; wc = P(5); end
+        D = D .* revivalComb(t, P(3), P(4), wc);
     end
     if nLin == 3
         X = [ones(numel(t),1), t(:), D(:)];
@@ -1066,14 +1113,48 @@ function rev = fitRevival(t, Y, w, span, dt, opts, nLin, P0mono, fitP, pFix)
     end
     if isempty(best.P); return; end
 
+    % ---- stage 1b: the collapse's own width, at that period ---------------
+    % Only under a pulse train (opts.freeColl_). Stage 1 found the period with the widths tied;
+    % here the revival width and the collapse width are gridded apart at that period, and p
+    % with them: with the widths tied the monotone p the grid starts from can sit on a bound
+    % (4, on the 7 Dec XY8 run), and the polish then stays there.
+    if opts.freeColl_
+        wcGrid = [0.04 0.06 0.09 0.12 0.16 0.20 0.25 0.30];
+        if ~isempty(opts.spec_.wcFrac) && opts.spec_.wcFrac.isFixed
+            wcGrid = opts.spec_.wcFrac.fixed;
+        else
+            wcGrid = gridFor(wcGrid, sp.wcFrac, B(5,1), B(5,2), false);
+        end
+        wrGrid = unique([wGrid, 0.03 0.05 0.08]);
+        if ~isempty(opts.revivalWidthFrac); wrGrid = opts.revivalWidthFrac; end
+        pList = pUse;
+        if fitP && ~sp.p.hasStart; pList = unique([pUse, 0.75 1 1.5 2 3]); end
+        best.chi2 = Inf; best.P(5) = NaN;
+        for iW = 1:numel(wrGrid)
+            for iC = 1:numel(wcGrid)
+                R = revivalComb(t, best.P(3), wrGrid(iW), wcGrid(iC));
+                for iP = 1:numel(probe)
+                    for jP = 1:numel(pList)
+                        c = chiFromComb(t, Y, w, R, probe(iP), clipOne(pList(jP), B(2,:)), nLin);
+                        if c < best.chi2
+                            best.chi2 = c;
+                            best.P = [probe(iP), clipOne(pList(jP), B(2,:)), best.P(3), wrGrid(iW), wcGrid(iC)];
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     % ---- stage 2: T2, at that period -------------------------------------
-    R = revivalComb(t, best.P(3), best.P(4));
+    wcBest = []; if numel(best.P) >= 5; wcBest = best.P(5); end
+    R = revivalComb(t, best.P(3), best.P(4), wcBest);
     for iT = 1:numel(T2Grid)
         c = chiFromComb(t, Y, w, R, T2Grid(iT), best.P(2), nLin);
         if c < best.chi2; best.chi2 = c; best.P(1) = T2Grid(iT); end
     end
 
-    % ---- stage 3: polish all four ----------------------------------------
+    % ---- stage 3: polish all four (five with the collapse width) ---------
     P = nelderMeadFree(@(Q) chiOf(Q, t, Y, w, nLin, true), best.P, B);
     rev = struct('P', P, 'grid', best);
 end
@@ -1110,7 +1191,8 @@ function B = revBounds(span, dt, fitP, pFix, opts, tMax)
     B = bounds(span, dt, fitP, true, pFix, tMax);
     if ~isempty(opts.revivalPeriodUs);  B(3,:) = opts.revivalPeriodUs  * [1 1]; end
     if ~isempty(opts.revivalWidthFrac); B(4,:) = opts.revivalWidthFrac * [1 1]; end
-    B = userBox(B, opts.spec_, {'T2', 'p', 'Trev', 'wFrac'}, 'echoFitRobust');
+    if isfield(opts, 'freeColl_') && opts.freeColl_; B(5,:) = [0.02, 0.5]; end  % the collapse width: wFrac's default box
+    B = userBox(B, opts.spec_, {'T2', 'p', 'Trev', 'wFrac', 'wcFrac'}, 'echoFitRobust');
 end
 
 function B = bounds(span, dt, fitP, useRev, pFix, tMax)
@@ -1237,7 +1319,7 @@ function [err, C] = paramErrors(P, lin, t, Y, w, nLin, useRev, held, chi2)
 % `held` marks the nonlinear parameters held by the caller (a zero-width box: pFixed, a held
 % period or width, anything in opts.fixed). They are dropped from the inversion below and carry
 % NO variance in the propagation -- see gCg.
-    err = struct('T2', NaN, 'p', NaN, 'Trev', NaN, 'wFrac', NaN, 'contrast', NaN, 'lin', []);
+    err = struct('T2', NaN, 'p', NaN, 'Trev', NaN, 'wFrac', NaN, 'wcFrac', NaN, 'contrast', NaN, 'lin', []);
     C = [];
     nT = size(Y, 1); nP = numel(P);
     theta = [P(:); reshape(lin', [], 1)];
@@ -1278,6 +1360,7 @@ function [err, C] = paramErrors(P, lin, t, Y, w, nLin, useRev, held, chi2)
     err.T2 = s(1);
     if ~held(2); err.p = s(2); end
     if useRev && nP >= 4; err.Trev = s(3); err.wFrac = s(4); end
+    if useRev && nP >= 5; err.wcFrac = s(5); end
     err.lin = reshape(s(nP+1:end), nLin, nT)';           % one row per projection
 
     % contrast = |a|/|plateau| for trace 1: propagate through that. gCg answers NaN rather than
@@ -1608,6 +1691,11 @@ function report(o)
         else
             fprintf('\n  revivals    period %.3f +/- %.3f us, width %.3f us (w/T = %.2f)\n', ...
                     o.revivalPeriodUs, o.revivalPeriodErr, o.revivalWidthUs, o.revivalWidthFrac);
+        end
+        if o.collapseWidthFree
+            fprintf('              collapse at t = 0: width %.3f us (w_c/T = %.2f), fitted apart from the\n', ...
+                    o.collapseWidthUs, o.collapseWidthFrac);
+            fprintf('              revivals: a pulse train''s 13-C signal is not periodic in tau\n');
         end
         fprintf(['              implies 13-C Larmor %.4f MHz, i.e. B = %.1f G. That is a CHECK,\n' ...
                  '              not a measurement: compare it against the coil setting. Half or\n' ...
@@ -1968,6 +2056,9 @@ end
 function P = paramVec(o)
     P = [o.T2, o.p];
     if o.revivalsUsed; P = [P, o.revivalPeriodUs, o.revivalWidthFrac]; end
+    if o.revivalsUsed && isfield(o, 'collapseWidthFree') && o.collapseWidthFree
+        P = [P, o.collapseWidthFrac];
+    end
 end
 
 % ======================================================================
@@ -2005,6 +2096,13 @@ function P = echoParams(o)
         rel = o.revivalPeriodErr / max(o.revivalPeriodUs, eps);
         P(end+1) = prow('revivalWidthUs', 'w', 'us', o.revivalWidthUs, NaN, NaN, NaN, NaN, ...
                         false, false, 'derived', 'wFrac*Trev');
+        if o.collapseWidthFree && numel(s.lo) >= 5
+            P(end+1) = prow('wcFrac', 'w_c/T_{rev}', '', o.collapseWidthFrac, o.collapseWidthFracErr, ...
+                            s.lo(5), s.hi(5), s.seed(5), s.held(5), true, 'nonlinear', ...
+                            nlNote(o.collapseWidthFrac, s.lo(5), s.hi(5), s.held(5), s.by{5}));
+            P(end+1) = prow('collapseWidthUs', 'w_c', 'us', o.collapseWidthUs, NaN, NaN, NaN, NaN, ...
+                            false, false, 'derived', 'wcFrac*Trev: the collapse at t = 0, apart from the revivals');
+        end
         P(end+1) = prow('larmorMHz', 'f_{Larmor}', 'MHz', o.larmorMHz, rel*o.larmorMHz, NaN, NaN, ...
                         NaN, false, false, 'derived', 'implied 13-C Larmor frequency: a CHECK, not a measurement');
         P(end+1) = prow('fieldGauss', 'B', 'G', o.fieldGauss, rel*o.fieldGauss, NaN, NaN, NaN, ...
@@ -2060,7 +2158,10 @@ function F = echoFormula(o)
                            eitherText(o.revivalsUsed, ', Trev, wFrac', ''), ...
                            eitherText(o.opts.fitDrift, ' and drift', ''));
     end
-    if o.revivalsUsed
+    if o.revivalsUsed && o.collapseWidthFree
+        F{end+1} = ['R(t) = [exp(-(t/(wcFrac*Trev))^2) + SUM_n exp(-((t - n*Trev)/(wFrac*Trev))^2)] / ' ...
+                    '[1 + SUM_n exp(-(n*Trev/(wFrac*Trev))^2)], n = 1 .. floor(max(t)/Trev) + 2, so R(0) = 1'];
+    elseif o.revivalsUsed
         F{end+1} = ['R(t) = SUM_n exp(-((t - n*Trev)/(wFrac*Trev))^2) / SUM_n exp(-(n*Trev/(wFrac*Trev))^2), ' ...
                     'n = 0 .. floor(max(t)/Trev) + 2, so R(0) = 1'];
     end
@@ -2074,7 +2175,8 @@ function F = echoFormula(o)
         end
     end
     F{end+1} = sprintf('searched: T2, p%s.  Solved by weighted least squares at every trial: plateau, amp%s', ...
-                       eitherText(o.revivalsUsed, ', Trev, wFrac', ''), eitherText(o.opts.fitDrift, ', drift', ''));
+                       eitherText(o.revivalsUsed, eitherText(o.collapseWidthFree, ', Trev, wFrac, wcFrac', ', Trev, wFrac'), ''), ...
+                       eitherText(o.opts.fitDrift, ', drift', ''));
 end
 
 % ======================================================================
@@ -2084,7 +2186,7 @@ end
 
 function v = echoValid()
 % [smallest, largest, Inf allowed] for a value; all four are positive and finite.
-    v = struct('T2', [0 Inf 0], 'p', [0 Inf 0], 'Trev', [0 Inf 0], 'wFrac', [0 Inf 0]);
+    v = struct('T2', [0 Inf 0], 'p', [0 Inf 0], 'Trev', [0 Inf 0], 'wFrac', [0 Inf 0], 'wcFrac', [0 Inf 0]);
 end
 
 function v = heldValue(s)
@@ -2344,7 +2446,7 @@ function P = echoPanels(o)
     S = fitStyle();
     keepMask = true(1, numel(o.t)); keepMask(o.downIdx) = false;
     P = S.residPanel(o.t, o.resid ./ max(o.e, eps), o.labels, keepMask, ...
-        sprintf('\chi^2_\nu = %.2f     lag-1 autocorr %+.2f%s     short-t %+.2f\sigma', ...
+        sprintf('\\chi^2_\\nu = %.2f     lag-1 autocorr %+.2f%s     short-t %+.2f\\sigma', ...
             o.chi2Reduced, o.residAutocorr, eitherText(abs(o.residAutocorr) > 0.4, ' (structured)', ''), ...
             o.shortDeficitSigma), ...
         xLabelOf(o));
