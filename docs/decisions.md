@@ -143,3 +143,12 @@ f0 + 200 kHz, f0, f0 − 200 kHz, f0.
 **Consequences.** It checks the phase-to-frequency conversion (360·τ_eff per MHz) and fixes the sign of the line's
 motion; the field follows through γ, a constant, so the coils are not tested. It cannot tell a field from D: both
 move this ms = −1 line, so that still needs the ms = +1 line (T026).
+
+<a id="A13"></a>
+### A13 Field and D are not separated by the ms = +1 line · accepted
+**Context.** The Ramsey line falls during every run ([`notes/sensitivity.md` §S9](../notes/sensitivity.md#S9)). That
+fits warming through D, but a growing field would move this ms = −1 line the same way. The ms = +1 line (~2976 MHz)
+moves the other way for a field and the same way for D, so T026 proposed it.
+**Decision.** Yona, 7 Dec 2026: not done. The line is ~210 MHz from the resonator, which is not worth exploring.
+**Consequences.** The DC limit stays "the line wandering against the MW". Its sign fits warming, but that is not
+proven. A12's "still needs the ms = +1 line" is superseded. The coil step stays optional, only to compare (A12).

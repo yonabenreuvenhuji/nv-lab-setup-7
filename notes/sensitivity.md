@@ -428,3 +428,20 @@ and from §S7's, `testRamseySensitivity` 17/17, and cell 4 ran end to end on the
   left ±9° of curvature). Its figure has two panels:
   - θ0 against time, coloured by the step, with the averages it drops shown hollow and the fitted model drawn;
   - θ0 minus the drift against the step, with the fit and the expected ±342 °/MHz.
+
+<a id="S10"></a>
+## S10 Where the DC thread stops: field against D is not separated (2026-12-07)
+
+**Yona, 7 Dec: the ms = +1 line will not be measured.** It sits ~210 MHz from the resonator, so it is not worth the
+effort ([`docs/decisions.md` §A13](../docs/decisions.md#A13)). The DC result therefore stands as §S7 and §S9 left it:
+- **The white floor:** η = 0.12 µT/√Hz.
+- **The limit is the line wandering against the MW:** a floor of ~0.45 µT (Allan deviation, 5–80 s), a fall of
+  ~10 kHz/min, and start transients of 45–210 kHz.
+- **Its sign fits warming through D,** but a field is not excluded.
+
+**On the warm-up that T026 still lists.** §S9 already holds most of the answer:
+- The ~20 s gaps between cell 4's runs brought back transients of 45–98 kHz, against 187 kHz after 18 min.
+- So a warm-up run before the recording run would shrink the transient but leave half of it or more.
+- The warm-up that works is inside the run. This is what dropping the first averages already does: cell 4's
+  `skip` = 10, ~50 s, about 4 τ1.
+- The slow part (T ≈ 2.25 min) outlasts that.
