@@ -36,7 +36,7 @@ walk engine. Only added; no shared file changed, so other setups see nothing unl
 
 Records saved before either field still draw: the fields default to off and empty. Other setups see no change unless
 a fitter of theirs gives `everyTrace` or `markers`; setup 7's `echoFitRobust` gives both. Checked by
-`Setup 7/functions/testFitOverlay.m`. Why: [`notes/decoupling.md` §D5](decoupling.md#D5).
+`Setup 7/tests/fits/testFitOverlay.m`. Why: [`notes/decoupling.md` §D5](decoupling.md#D5).
 
 <a id="U5"></a>
 ## U5 A new experiment class, `AWGExpEchoVirtualAC` (2026-12-07)
@@ -44,3 +44,11 @@ a fitter of theirs gives `everyTrace` or `markers`; setup 7's `echoFitRobust` gi
 carrier phases), on the walk engine. It is a copy of `AWGExpEcho`'s physics, not a subclass, and changes no other
 file in `src/`. Other setups see it only as one more entry in the experiment list. Why:
 [`notes/sensitivity.md` §S13](sensitivity.md#S13), [`notes/sensitivity.md` §S14](sensitivity.md#S14).
+
+<a id="U6"></a>
+## U6 Comments point at setup 7's new folders (2026-12-10)
+Commit `da438f7`, comments and one message's text, no behaviour: `src/Experiment/ExpFit.m`,
+`src/Helper/ExpPlotStyle.m`, `src/Helper/JsonInfoReader.m`, `src/Setup/JsonInfoReader.m` and
+`src/Physical/MagneticStage/Helmholtz.m` (the error `Helmholtz.save` gives without `expPropsWrite`) name setup 7's
+files at their new places (`functions/fits/`, `functions/session/`). A merge from `upstream` that touches these lines
+keeps setup 7's wording. Why: [`docs/decisions.md` §A16](../docs/decisions.md#A16).
