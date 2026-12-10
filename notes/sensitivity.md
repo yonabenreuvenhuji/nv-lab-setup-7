@@ -634,3 +634,81 @@ the run fails in `sweepAxis`. This was already the case and was not changed; a s
 | 1 | XY8-8 at τ = 24.61 µs, 41 amplitudes over ±0.15 µT, 10 averages × 1000 repeats (~15 min) | κ 0.97–1.00 of 44.1 rad/µT; a fringe of ~2.5e-3 on \|0>−\|1>, even in B; η ≈ 0.55 nT/√Hz within ×2 |
 | 2 | the same with `acPhase` = 90° | a flat trace |
 | 3 (optional) | Hahn | κ 5.52 rad/µT, η ≈ 1.2 nT/√Hz |
+
+<a id="S15"></a>
+## S15 The virtual AC run: Hahn κ exact, XY8-8 κ 0.82 and lopsided; η ≈ 0.5–0.6 nT/√Hz short-term (2026-12-10)
+
+**The runs** (lab PC, 8 Dec, `runScriptEchoVirtualAC` in a fresh MATLAB; autosaves `AWG Echo Virtual AC_20261208_*`):
+- **Cell 1** (`_135151`): XY8-8, 10 averages × 1000 repeats.
+- **Cell 2** (`_140906`): the null control, 5 averages.
+- **Cell 3** (`_151033`): Hahn, 10 averages, started an hour after cell 2.
+
+The settings for all three: τ snapped to 24.6187 µs, MW 2762.13 MHz, π 34.9 ns, π/2 18.3 ns. Walk retries: 0, except
+2 in cell 1's last average (a socket timeout, then a digitizer timeout), both recovered.
+
+**Against §S14's expectations** (|0>−|1>; `virtualAcAnalysis`):
+
+| | expected | measured |
+|---|---|---|
+| Hahn κ | 5.52 rad/µT | 5.521: **ratio 1.0003 ± 0.0003**, a clean sinusoid, b/a 0.10 |
+| null control | flat | amplitude 1.5e-5 ± 0.9e-5 at the tuned κ, against fringes of 2e-3 ✓ |
+| XY8-8 κ | 0.97–1.00 of 44.16 rad/µT | 36.26 ± 0.45: **ratio 0.821 ± 0.010** ✗ |
+| XY8-8 fringe | ~2.5e-3, even in B | 2.1e-3, **b/a −0.37** (−20° of fringe phase) ✗ |
+| XY8-8 η | 0.55 nT/√Hz within ×2 | white 0.50, short-term (lag-1) 0.64, over the run 1.81 (with the measured κ) |
+| Hahn η | 1.2 nT/√Hz | white 0.44, short-term 0.90, over the run 2.31 |
+
+**The Hahn run is the positive control, and it passes.** The class's phases, the AWG upload and the analysis carry
+κ to 3e-4.
+
+**XY8-8's fringe is not a sinusoid.** This is systematic: averages 1–5 and 6–10 give κ 0.818 and 0.824, b/a −0.38
+and −0.37. The fit's residuals are 3.7e-4 against a point error of 1e-5. The half-periods are 0.073, 0.091 and
+0.086 µT against an ideal 0.071, so the response is slowest near B = 0. The amplitude is lopsided: the minimum is
+−1.3e-3 at B < 0 and −2.3e-3 at B > 0.
+
+**Why, as far as it goes:**
+- **A real field would do the same.** Moving a field into the pulse phases is exact for any pulse angle and detuning;
+  only the field during the 35 ns pulses is left out (1e-4, §S14). So this is how XY8-8 with these pulses responds
+  to a 10 kHz field, not an artefact of the emulation.
+- **What the tuned field does to the pulses:** the π pulses alternate +δ, −δ about their axes (δ = γB/f, 24° at
+  0.15 µT), so neighbouring X and Y axes sit 90° − 2δ apart instead of 90°. That breaks the error compensation XY8
+  relies on, differently for +B and −B. With ideal pulses κ is exact for any axes, so a deficit needs pulse errors.
+- **A two-level simulation** (scratch, not kept) used square pulses as measured, the three ¹⁴N lines at Δ + {−2.16,
+  0, 2.16} MHz, and a Rabi factor 1 + ε, ε ~ N(ε0, σ):
+
+  | Δ (MHz) | ε0 | σ | XY8-8 κ/κpred | b/a |
+  |---|---|---|---|---|
+  | 0 | 0 | 0–0.2 | 0.97–0.89 | 0 to −0.04 |
+  | 0.5–1 | 0 | 0–0.2 | 0.98–0.87 | −0.07 to −0.13 |
+  | 0–1 | ±0.08–0.15 | 0.1 | 0.93–0.85 | −0.01 to −0.10 |
+
+  Hahn stays within 1.6 % of 1 in every case (measured: 3e-4). So pulse errors give the direction and most of the κ
+  deficit, with errors of 10–20 %. They do not give the lopsidedness: b/a −0.37 is 3× the largest simulated. Something
+  odd in the phase is missing from the model, for example phase transients from the resonator (the MW sits near its
+  dip) or an amplitude that depends on the carrier's phase. Not tested.
+
+**The light: a quiet day, not a gain from the echo.**
+- **Per-shot noise on one half** was 2.7–3.5e-4 in these runs, at the same reference (0.031–0.033 V) and the same
+  windows (3.15 µs) as the 6 Dec Ramsey runs, which had 0.9–1.0e-3.
+- **It is not field noise:** in the Ramsey runs it is flat across the fringe (±4 %, no correlation with the slope).
+- **The Ramsey runs themselves switch between levels** at identical settings: 4.0e-4 on 2 Dec at 21:53 and 21:58,
+  then 1.05–1.3e-3 from 22:06; 0.7–1.0e-3 on 6 Dec.
+- So the light or detector noise has a quiet and a noisy state. §S11 scaled from the noisy one, which is why Hahn
+  beat its 1.2 nT/√Hz by 2.7×. What switches is not known (T037).
+
+**The repeat is longer than §S11 assumed:** 1760 µs (XY8-8) and 382 µs (Hahn), against ~974 and ~284. With
+`balancedSequence = 1` the reference half also waits the whole pulse train in the dark, so a repeat holds four gates
+of T, not two. That costs √1.8 in η for XY8-8. It is a setting, not a fault.
+
+**Over the run, a slow phase drift dominates:** θ0 moves by 1.2° (XY8-8) and 0.6° (Hahn) over the run, mostly
+monotonically. Hahn also has a start transient in its first three averages. Its source is not known: the line's
+wander is refocused, so a slow change in the pulses (heating of the resonator or amplifier) is a candidate.
+Detrended, the per-average scatter is 1.2× (XY8-8) and 2.8× (Hahn) the white level.
+
+**`virtualAcAnalysis` reports η with the predicted κ.** When the fit gives less, as here, that understates η by
+κpred/κfit (×1.22 for XY8-8). The numbers above use the measured κ (T038).
+
+**Where this leaves T032's question:**
+- **XY8-8 at 10 kHz:** η ≈ 0.5 nT/√Hz white and ≈ 0.6 short-term, ~250× the DC white floor (0.12 µT/√Hz).
+- **Over ~15 min** the slow drift raises it to ~1.8.
+- **The calibration of a real field** needs the measured κ, not 4γT, and the response is not linear across
+  ±0.15 µT.
