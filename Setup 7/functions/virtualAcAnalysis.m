@@ -19,6 +19,10 @@ function out = virtualAcAnalysis(args)
 % ETA (not for the null control; out.sens): ramseySensitivity on theta = kappaPred*B with
 %   radPerUT = kappaPred, and tau = T for its thesis column. Each average's theta0 is one reading
 %   of the virtual field; dB per average, dBrms and eta (uT/sqrt(Hz)) mean what they mean there.
+% ETA WITH THE FITTED KAPPA (out.fit(k).sens, ramseySensitivity's obs for observable k): the same
+%   on theta = kappa_k*B with radPerUT = kappa_k, kappa_k that observable's fit. When the fit gives
+%   less than kappaPred (XY8-8: 0.82, notes/sensitivity.md S15) a real field sees the measured
+%   kappa, and each average's fringe is fitted with the period it has: this is the honest eta.
 
     if ~isfield(args, 'quiet'); args.quiet = false; end
     if ~isfield(args, 'plot'); args.plot = ~args.quiet; end
@@ -53,6 +57,11 @@ function out = virtualAcAnalysis(args)
                     'repeatUs', e.repeatUs, 'phases', rad2deg(out.kappaPred * B'), 'tau', T, 'halfPiTime', 0);
         if isfield(e, 'walkStats') || isprop(e, 'walkStats'); es.walkStats = e.walkStats; end
         out.sens = ramseySensitivity(struct('exp', es, 'radPerUT', out.kappaPred, 'quiet', true, 'plot', false));
+        for k = 1:numel(out.fit)
+            es.phases = rad2deg(out.fit(k).kappa * B');
+            s = ramseySensitivity(struct('exp', es, 'radPerUT', out.fit(k).kappa, 'quiet', true, 'plot', false));
+            out.fit(k).sens = s.obs(k);
+        end
     end
 
     if args.plot; plotRun(out, Y); end
@@ -67,13 +76,16 @@ function out = virtualAcAnalysis(args)
         end
         return
     end
-    fprintf('%-10s %16s %8s %10s %8s %10s %10s %10s\n', 'observable', 'kappa (rad/uT)', 'fit/pred', ...
-        'amplitude', 'b/a', 'dB rms nT', 'eta nT/rtHz', 'white');
+    fprintf('%-10s %16s %8s %10s %8s | %-28s | %s\n', 'observable', 'kappa (rad/uT)', 'fit/pred', ...
+        'amplitude', 'b/a', 'kappa predicted', 'kappa fitted');
+    fprintf('%57s | %9s %9s %8s | %9s %9s %8s\n', '', 'dB rms nT', 'eta', 'white', 'dB rms nT', 'eta', 'white');
     for k = 1:numel(out.fit)
-        f = out.fit(k); o = out.sens.obs(k);
-        fprintf('%-10s %8.3f +- %5.3f %8.4f %10.2e %8.3f %10.3g %10.3g %10.3g\n', f.name, f.kappa, ...
-            f.kappaErr, f.ratio, f.amp, f.b / f.a, o.dBrms * 1e3, o.etaSeq * 1e3, o.etaSeqWhite * 1e3);
+        f = out.fit(k); o = out.sens.obs(k); s = f.sens;
+        fprintf('%-10s %8.3f +- %5.3f %8.4f %10.2e %8.3f | %9.3f %9.3g %8.3g | %9.3f %9.3g %8.3g\n', f.name, ...
+            f.kappa, f.kappaErr, f.ratio, f.amp, f.b / f.a, o.dBrms * 1e3, o.etaSeq * 1e3, o.etaSeqWhite * 1e3, ...
+            s.dBrms * 1e3, s.etaSeq * 1e3, s.etaSeqWhite * 1e3);
     end
+    fprintf('eta in nT/sqrt(Hz). With the fitted kappa: what a real field would see (S15).\n');
 end
 
 function f = fitKappa(B, y, kScale)
@@ -125,10 +137,13 @@ function plotRun(out, Y)
     plot(Bf, f.m + f.a * cos(f.kappa * Bf) + f.b * sin(f.kappa * Bf), '-', 'LineWidth', 1.2, 'DisplayName', ...
         sprintf('fit: \\kappa = %.2f \\pm %.2f rad/\\muT (predicted %.2f)', f.kappa, f.kappaErr, out.kappaPred));
     legend('Location', 'best');
-    o = out.sens.obs(k);
+    o = out.sens.obs(k); s = f.sens;
     nexttile; hold on; box on
-    plot(1:numel(o.dB), o.dB * 1e3, 'o-');
-    yline(0, ':');
+    plot(1:numel(o.dB), o.dB * 1e3, 'o-', 'DisplayName', '\kappa predicted');
+    plot(1:numel(s.dB), s.dB * 1e3, 's-', 'DisplayName', '\kappa fitted');
+    yline(0, ':', 'HandleVisibility', 'off');
+    legend('Location', 'best');
     xlabel('average'); ylabel('field read per average, dB  (nT)');
-    title(sprintf('dB rms %.3g nT: \\eta = %.3g nT/\\surdHz (white %.3g)', o.dBrms * 1e3, o.etaSeq * 1e3, o.etaSeqWhite * 1e3));
+    title(sprintf(['\\eta (nT/\\surdHz), \\kappa predicted: %.3g (white %.3g);  \\kappa fitted: %.3g (white %.3g)'], ...
+        o.etaSeq * 1e3, o.etaSeqWhite * 1e3, s.etaSeq * 1e3, s.etaSeqWhite * 1e3));
 end

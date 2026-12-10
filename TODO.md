@@ -73,7 +73,7 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>🧪 experiments — 5 open</summary>
+<summary>🧪 experiments — 4 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
@@ -81,7 +81,6 @@ table; the Urgent block is generated.
 | 🧪 | **T024** | 2026-12-02 | Yona | Lab check of `AWGExpRamseyPhase` (walk against classic, same settings: cell 2 of `runScriptRamseySensitivity`), then the measurement of `notes/sensitivity.md` S1: Ramsey τ-sweep off resonance for T2*, phase sweep at fixed τ, parked run, `ramseySensitivity`. Once trusted, a golden configuration for it (needs Yona's OK) | [`notes/sensitivity.md` §S2](notes/sensitivity.md#S2); first run 2026-12-02: walk and classic 11° apart, within the drift, so not settled; Yona trusts walk (classic messier): [`notes/sensitivity.md` §S3](notes/sensitivity.md#S3); the 11° is a steady offset, not the start transient, so drift between the runs; settling it needs walk, classic, walk interleaved: [`notes/sensitivity.md` §S4](notes/sensitivity.md#S4) |
 | 🧪 | **T033** | 2026-12-07 | Yona | Optional: the XY8-8 collapse at a fine τ (1:0.02:4, 2000 repeats), to tell whether its ±3 % bumps are a MHz modulation aliased on the 0.15 µs grid (¹³C at nearby sites) or slow | [`notes/decoupling.md` §D4](notes/decoupling.md#D4) |
 | 🧪 | **T036** | 2026-12-10 | Yona | XY8-8 under the virtual AC field gave κ 0.821 ± 0.010 of 4γT and a lopsided fringe (b/a −0.37), while Hahn gave 1.0003; a real field would do the same. Pulse errors of 10–20 % give the κ loss in simulation but only a third of the lopsidedness. A discriminating run, if wanted: cycles 2, 4, 8 (XY, XYXY, XY8) at τ = 24.61 µs, same sweep scaled by 1/T. Expected if pulse errors: κ/κpred falls with the pulse count from Hahn's 1.00 | [`notes/sensitivity.md` §S15](notes/sensitivity.md#S15) |
-| 🧪 | **T038** | 2026-12-10 | Claude | `virtualAcAnalysis` gives η with the predicted κ; when the fit gives less (XY8-8: 0.82) that understates η. Print η with the fitted κ beside it | [`notes/sensitivity.md` §S15](notes/sensitivity.md#S15) |
 
 </details>
 
@@ -126,7 +125,7 @@ table; the Urgent block is generated.
 ## Done
 
 <details>
-<summary>Done — 18</summary>
+<summary>Done — 19</summary>
 
 | | id | raised | owner | task | done → |
 |---|---|---|---|---|---|
@@ -146,8 +145,9 @@ table; the Urgent block is generated.
 | 🧪 | **T028** | 2026-12-03 | Yona | Lab run of the new cell 1 of `runScriptRamseySensitivity` (τ = 0.927 µs, 12 phases × 1000 repeats × 100 averages, η from θ0 per average). Expected before data: η seq ≈ 0.7 µT/√Hz (the parked figure), white ≈ 0.15, dB rms ≈ 0.5 µT, the start transient in the first ~5 averages, the light quiet | 2026-12-06 → run (`AWG Ramsey Phase_20261206_195121`): η seq 2.63, not 0.7; white 0.12; the line has a ~0.45 µT flicker floor and drifts −0.36 µT/min after a 12.5 s start transient, so η grows with the time per reading: [`notes/sensitivity.md` §S7](notes/sensitivity.md#S7) |
 | 🧪 | **T029** | 2026-12-06 | Yona | Lab run of cell 4 of `runScriptRamseySensitivity`: the detuning step (f0, ±200 kHz, f0; ~15 min). Expected before data: a θ0 step of 342 °/MHz ±10 %, A unchanged, drift a few °/min; the sign is what it measures, and says whether the line fell (warming fits) or rose | 2026-12-06 → run: k = −361 ± 7 °/MHz (340 ± 25 across drift models; expected 342); k < 0, so the line falls in every run, start transient and drift alike (warming fits); A unchanged: [`notes/sensitivity.md` §S9](notes/sensitivity.md#S9) |
 | 🧪 | **T030** | 2026-12-07 | Yona | Proposed next (Yona to choose): XY8 on 29 Nov decayed by τ ≈ 2.3 µs and the sweep stopped at τ = 15 µs. A ¹³C model at 38 G gives the same collapse (1/e at τ ≈ 3.1 µs) and a full revival at τ ≈ 24.6 µs. Measure the XY8 revival (τ ≈ 21:0.15:28, a run of its own to keep the gate tested) against the Hahn echo at the same evolution: whether decoupling helps. Then CPMG against XY8 at the revival, and the Hahn echo out to its decay | 2026-12-07 → run: XY8-8 T2 486 ± 52 µs (p 1.06) against the Hahn echo's 220 µs; revivals at τ = 24.6 and 49.2 µs, heights 0.46 and 0.20; no contrast lost to the pulses. The fit needed its own collapse width (A14): [`notes/decoupling.md` §D4](notes/decoupling.md#D4) |
-| 🧪 | **T032** | 2026-12-07 | Yona | Decide whether to measure an AC sensitivity with the echo: a phase sweep on `AWGExpEcho` at a revival, with a rough white floor of 1.2 nT/√Hz (Hahn, 20 kHz) and 0.55 (XY8-8, 10 kHz). It is not the DC sensitivity of R7, and its positive control needs an AC coil driven in step with the sequence. The coils are DC only (E3632A); the routes are a virtual AC field by pulse phases (software) or a small coil on a free Pulse Streamer channel (hardware). 7 Dec: Yona chose the virtual field; it is built (T035) | 2026-12-10 → measured with the virtual field (T035): XY8-8 at 10 kHz η ≈ 0.5 nT/√Hz white, 0.6 short-term, 1.8 over 15 min; the response needs the measured κ: [`notes/sensitivity.md` §S15](notes/sensitivity.md#S15) |
+| 🧪 | **T032** | 2026-12-07 | Yona | Decide whether to measure an AC sensitivity with the echo: a phase sweep on `AWGExpEcho` at a revival, with a rough white floor of 1.2 nT/√Hz (Hahn, 20 kHz) and 0.55 (XY8-8, 10 kHz). It is not the DC sensitivity of R7, and its positive control needs an AC coil driven in step with the sequence. The coils are DC only (E3632A); the routes are a virtual AC field by pulse phases (software) or a small coil on a free Pulse Streamer channel (hardware). 7 Dec: Yona chose the virtual field; it is built (T035) | 2026-12-10 → measured with the virtual field (T035): XY8-8 at 10 kHz η ≈ 0.37 nT/√Hz white, 0.54 short-term, 1.6 over 15 min (fitted κ, T038); the response needs the measured κ: [`notes/sensitivity.md` §S15](notes/sensitivity.md#S15) |
 | 🧪 | **T035** | 2026-12-07 | Yona | Lab run of `runScriptEchoVirtualAC` (the echo under a virtual AC field): cell 1, XY8-8 at τ = 24.61 µs over ±0.15 µT (~15 min), then the null control (cell 2). Expected: κ 0.97–1.00 of 44.1 rad/µT, a fringe of ~2.5e-3 on \|0>−\|1> even in B, η ≈ 0.55 nT/√Hz within ×2, and a flat null trace | 2026-12-10 → run 8 Dec: Hahn κ 1.0003 ± 0.0003 of the prediction; null flat; XY8-8 κ 0.821 ± 0.010 and b/a −0.37 (T036); η above; the light was in a quiet state (T037): [`notes/sensitivity.md` §S15](notes/sensitivity.md#S15) |
+| 🧪 | **T038** | 2026-12-10 | Claude | `virtualAcAnalysis` gives η with the predicted κ; when the fit gives less (XY8-8: 0.82) that understates η. Print η with the fitted κ beside it | 2026-12-10 → `virtualAcAnalysis` runs `ramseySensitivity` on θ = κfit·B too (`out.fit(k).sens`, table and figure); `testVirtualAc` 13/13 (6b); XY8-8 η corrected to 0.37 white, 0.54 short-term, 1.62 over the run: [`notes/sensitivity.md` §S15](notes/sensitivity.md#S15) |
 
 </details>
 

@@ -636,7 +636,7 @@ the run fails in `sweepAxis`. This was already the case and was not changed; a s
 | 3 (optional) | Hahn | κ 5.52 rad/µT, η ≈ 1.2 nT/√Hz |
 
 <a id="S15"></a>
-## S15 The virtual AC run: Hahn κ exact, XY8-8 κ 0.82 and lopsided; η ≈ 0.5–0.6 nT/√Hz short-term (2026-12-10)
+## S15 The virtual AC run: Hahn κ exact, XY8-8 κ 0.82 and lopsided; η ≈ 0.5 nT/√Hz short-term (2026-12-10)
 
 **The runs** (lab PC, 8 Dec, `runScriptEchoVirtualAC` in a fresh MATLAB; autosaves `AWG Echo Virtual AC_20261208_*`):
 - **Cell 1** (`_135151`): XY8-8, 10 averages × 1000 repeats.
@@ -654,7 +654,7 @@ The settings for all three: τ snapped to 24.6187 µs, MW 2762.13 MHz, π 34.9 n
 | null control | flat | amplitude 1.5e-5 ± 0.9e-5 at the tuned κ, against fringes of 2e-3 ✓ |
 | XY8-8 κ | 0.97–1.00 of 44.16 rad/µT | 36.26 ± 0.45: **ratio 0.821 ± 0.010** ✗ |
 | XY8-8 fringe | ~2.5e-3, even in B | 2.1e-3, **b/a −0.37** (−20° of fringe phase) ✗ |
-| XY8-8 η | 0.55 nT/√Hz within ×2 | white 0.50, short-term (lag-1) 0.64, over the run 1.81 (with the measured κ) |
+| XY8-8 η | 0.55 nT/√Hz within ×2 | white 0.37, short-term (lag-1) 0.54, over the run 1.62 (with the fitted κ) |
 | Hahn η | 1.2 nT/√Hz | white 0.44, short-term 0.90, over the run 2.31 |
 
 **The Hahn run is the positive control, and it passes.** The class's phases, the AWG upload and the analysis carry
@@ -702,13 +702,20 @@ of T, not two. That costs √1.8 in η for XY8-8. It is a setting, not a fault.
 **Over the run, a slow phase drift dominates:** θ0 moves by 1.2° (XY8-8) and 0.6° (Hahn) over the run, mostly
 monotonically. Hahn also has a start transient in its first three averages. Its source is not known: the line's
 wander is refocused, so a slow change in the pulses (heating of the resonator or amplifier) is a candidate.
-Detrended, the per-average scatter is 1.2× (XY8-8) and 2.8× (Hahn) the white level.
+Detrended, the per-average scatter is 1.4× (XY8-8) and 2.8× (Hahn) the white level.
 
-**`virtualAcAnalysis` reports η with the predicted κ.** When the fit gives less, as here, that understates η by
-κpred/κfit (×1.22 for XY8-8). The numbers above use the measured κ (T038).
+**η needs the fitted κ** (T038, done the same day). `virtualAcAnalysis` now also runs `ramseySensitivity` on
+θ = κfit·B with radPerUT = κfit, so each average's fringe is fitted with the period it has (`out.fit(k).sens`).
+- **Scaling the predicted-κ η by κpred/κfit is wrong.** A first version of this section did that and gave XY8-8
+  white 0.50, short-term 0.64 and 1.81 over the run. With the predicted κ, each average's fringe is fitted with the
+  wrong period, which biases both its amplitude and its phase.
+- **`testVirtualAc` 6b** (13/13) shows the size of it: on a fringe at 0.8 κpred, the field per average reads 0.876 of
+  the truth with the predicted κ, not 0.8, and 1.02 with the fitted κ.
+- **For Hahn the two agree** (κfit = κpred).
 
 **Where this leaves T032's question:**
-- **XY8-8 at 10 kHz:** η ≈ 0.5 nT/√Hz white and ≈ 0.6 short-term, ~250× the DC white floor (0.12 µT/√Hz).
-- **Over ~15 min** the slow drift raises it to ~1.8.
+- **XY8-8 at 10 kHz:** η ≈ 0.37 nT/√Hz white and ≈ 0.5 short-term (lag-1 0.54, detrended 0.51), ~300× better
+  than the DC white floor (0.12 µT/√Hz).
+- **Over ~15 min** the slow drift raises it to ~1.6.
 - **The calibration of a real field** needs the measured κ, not 4γT, and the response is not linear across
   ±0.15 µT.

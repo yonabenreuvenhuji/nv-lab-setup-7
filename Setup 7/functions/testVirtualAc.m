@@ -104,6 +104,19 @@ function ok = testVirtualAc()
     ok = check(ok, 'field per average', err < 0.3 * std(wob) && abs(o.sens.obs(3).dBrms / std(wob) - 1) < 0.1, ...
         sprintf('dB rms %.4f uT, true %.4f; error %.4f uT rms', o.sens.obs(3).dBrms, std(wob), err));
 
+    % 6b. A fringe slower than predicted (kappa 0.8 x radPerUT, as XY8-8 on 8 Dec, S15): with the
+    %     fitted kappa the field per average comes back in uT; with the predicted one it does not
+    c = cos(0.8 * kp * (Bs(:) + wob));
+    e.signal(1, :, :) = 0.05 * reshape(1 - A * c + sigma * randn(numel(Bs), nAvg), 1, [], nAvg);
+    e.signal(3, :, :) = 0.05 * reshape(1 + A * c + sigma * randn(numel(Bs), nAvg), 1, [], nAvg);
+    o = virtualAcAnalysis(struct('exp', e, 'quiet', true));
+    s = o.fit(3).sens;
+    err = rms(s.dB + (wob - mean(wob)));
+    ok = check(ok, 'eta with fitted kappa', abs(o.fit(3).ratio - 0.8) < 0.02 && err < 0.3 * std(wob) ...
+        && abs(s.dBrms / std(wob) - 1) < 0.1 && abs(o.sens.obs(3).dBrms / std(wob) - 1) > 0.1, ...
+        sprintf('kappa %.3f of radPerUT; dB rms %.4f uT fitted, %.4f predicted, true %.4f', ...
+        o.fit(3).ratio, s.dBrms, o.sens.obs(3).dBrms, std(wob)));
+
     % 7. The null control in the analysis: a flat trace reads as no amplitude
     e0 = synthRun(Bs, [], tau, 8, 1/(4*tau), 0);
     e0.acPhase = 90;
