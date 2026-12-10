@@ -672,8 +672,9 @@ and −0.37. The fit's residuals are 3.7e-4 against a point error of 1e-5. The h
 - **What the tuned field does to the pulses:** the π pulses alternate +δ, −δ about their axes (δ = γB/f, 24° at
   0.15 µT), so neighbouring X and Y axes sit 90° − 2δ apart instead of 90°. That breaks the error compensation XY8
   relies on, differently for +B and −B. With ideal pulses κ is exact for any axes, so a deficit needs pulse errors.
-- **A two-level simulation** (scratch, not kept) used square pulses as measured, the three ¹⁴N lines at Δ + {−2.16,
-  0, 2.16} MHz, and a Rabi factor 1 + ε, ε ~ N(ε0, σ):
+- **A two-level simulation** (`Setup 7/functions/simVirtualAcPulseErrors.m`, which regenerates this table in a few
+  minutes) used square pulses as measured, the three ¹⁴N lines at Δ + {−2.16, 0, 2.16} MHz, and a Rabi factor
+  1 + ε, ε ~ N(ε0, σ):
 
   | Δ (MHz) | ε0 | σ | XY8-8 κ/κpred | b/a |
   |---|---|---|---|---|
