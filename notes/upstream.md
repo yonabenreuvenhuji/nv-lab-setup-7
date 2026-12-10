@@ -44,3 +44,11 @@ a fitter of theirs gives `everyTrace` or `markers`; setup 7's `echoFitRobust` gi
 carrier phases), on the walk engine. It is a copy of `AWGExpEcho`'s physics, not a subclass, and changes no other
 file in `src/`. Other setups see it only as one more entry in the experiment list. Why:
 [`notes/sensitivity.md` §S13](sensitivity.md#S13), [`notes/sensitivity.md` §S14](sensitivity.md#S14).
+
+<a id="U6"></a>
+## U6 Comments point at setup 7's new folders (2026-12-10)
+Commit `da438f7`, comments and one message's text, no behaviour: `src/Experiment/ExpFit.m`,
+`src/Helper/ExpPlotStyle.m`, `src/Helper/JsonInfoReader.m`, `src/Setup/JsonInfoReader.m` and
+`src/Physical/MagneticStage/Helmholtz.m` (the error `Helmholtz.save` gives without `expPropsWrite`) name setup 7's
+files at their new places (`functions/fits/`, `functions/session/`). A merge from `upstream` that touches these lines
+keeps setup 7's wording. Why: [`docs/decisions.md` §A16](../docs/decisions.md#A16).

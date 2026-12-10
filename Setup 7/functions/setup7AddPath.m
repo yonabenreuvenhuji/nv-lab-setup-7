@@ -61,19 +61,6 @@ function added = setup7AddPath(opts)
 
     wanted = setup7Folders(root);
 
-    % Entries under Setup 7 that no longer exist (a folder that was moved or removed) are
-    % dropped, so a saved path from before a move does not keep warning about them.
-    p = strsplit(path, pathsep);
-    stale = p(startsWith(lower(p), lower([root filesep])) & ~cellfun(@isfolder, p));
-    for i = 1:numel(stale)
-        if opts.check
-            fprintf('  WOULD DROP %s (no longer exists)\n', shortName(stale{i}, root));
-        else
-            rmpath(stale{i});
-            fprintf('  dropped  %s (no longer exists)\n', shortName(stale{i}, root));
-        end
-    end
-
     % 'calibrations\results' and 'tests\awg' are deliberately NOT on the path (see
     % setup7Folders). Missing folders are added in one call, in the listed order, so
     % functions\ comes first: if a name in it ever collides with a level folder, the library

@@ -183,3 +183,19 @@ phase the field would have given the spins ([`notes/sensitivity.md` §S13](../no
 - No hardware, and a calibration known exactly.
 - It tests the sequence and the readout, not the coupling of a real field to the diamond.
 - One upload per amplitude point (a few π waveforms each); the load cache makes re-runs free.
+
+<a id="A16"></a>
+### A16 Setup 7's code is laid out by what each file is for · accepted
+**Context.** `Setup 7/functions/` (51 files) and `experiments/_diagnostics/` (16) were flat and did not separate what
+they claimed: diagnostics, classes and graders in the library, a library and dated-run analyses among the diagnostics
+([`notes/code-layout.md` §C1](../notes/code-layout.md#C1)).
+**Decision.** Yona, 10 Dec 2026 ("Yes, as proposed"): the layout of C1. `functions/` keeps `setup7AddPath`,
+`setup7Paths` and `setup7Session` at its top and the rest by area (`session/ fits/ signal/ esr/ sensitivity/`);
+`diagnostics/` (by what is probed) and `analysis/` (by notes topic) sit beside `experiments/`; code one calibration
+uses lives in that level's folder; graders go to `tests/<area>/`. A new file goes where what it is for says.
+- `setup7AddPath` finds the subfolders itself (`tests/awg/` stays off); `setup7Session`, `awgTestSetup` and the
+  level-3 tests call it.
+**Consequences.**
+- MATLAB finds every file as before; no code's behaviour changes. The bench and graders are the check (C2).
+- A session started without `setup7Session` needs `setup7AddPath` for the fitters, as before.
+- Old path citations in reports and in `Setup 7/md/`'s historical logs stay as written; C1's tree maps them.
