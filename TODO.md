@@ -112,13 +112,14 @@ table; the Urgent block is generated.
 </details>
 
 <details>
-<summary>🧭 meta — 3 open</summary>
+<summary>🧭 meta — 4 open</summary>
 
 | | id | raised | owner | task | from |
 |---|---|---|---|---|---|
 | 🧭 | **T010** | 2026-12-02 | Yona | Fill `CLAUDE.md` §9 pacing: which discussions are premature, and what must exist first | §9 |
 | 🧭 | **T011** | 2026-12-02 | Yona | Fill `CLAUDE.md` §10: gather the pre-commit checks into one command, or not | §10 |
 | 🧭 | **T013** | 2026-12-02 | Yona | Decide on hooks in `.claude/settings.json`: point a new session at the latest report, remind before compaction to write one | [`docs/decisions.md` §A4](docs/decisions.md#A4) |
+| 🧭 | **T039** | 2026-12-10 | Yona | Choose the layout for `Setup 7/functions/` and `experiments/_diagnostics/` (R8): the proposed tree, the folder names, graders under `tests/`, the `scanDebug` `.mat` moving with it. Then Claude moves it on a branch, golden bench and graders before and after, lab check before `main` | [`notes/code-layout.md` §C1](notes/code-layout.md#C1) |
 
 </details>
 

@@ -51,3 +51,9 @@ each is built on the walk engine following `Setup 7/md/AWG_EXPERIMENT_GUIDE.md`.
 Measure the magnetic sensitivity (T/√Hz) of the diamond in the setup now, by Ramsey off resonance as in
 `papers/Linh_thesis_compact_pqprint.pdf` §2.3 and App. A.2; the experiment is built only after Yona's go-ahead on the
 method ([`notes/sensitivity.md` §S1](../notes/sensitivity.md#S1)). — *Yona, 2 Dec 2026* · P1 must
+
+<a id="R8"></a>
+### R8 A file's folder says what it is for
+`Setup 7/functions/` and `Setup 7/experiments/_diagnostics/` are reorganized into a structure that makes sense, instead
+of everything in two flat folders ([`notes/code-layout.md` §C1](../notes/code-layout.md#C1)). — *Yona, 10 Dec 2026* ·
+P2 should
