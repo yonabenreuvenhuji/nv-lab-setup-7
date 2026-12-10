@@ -15,14 +15,15 @@ function mainOffline(opts)
     if ~exist('opts', 'var') || isempty(opts); opts = struct(); end
     if ~isfield(opts, 'detector'); opts.detector = 'photodiode'; end
 
-    here = fileparts(mfilename('fullpath'));
-    s7 = fileparts(here);
+    here = fileparts(mfilename('fullpath'));     % Setup 7\functions\session
+    s7 = fileparts(fileparts(here));
     repo = fileparts(s7);
     if isempty(which('Setup'))
         addpath(genpath(fullfile(repo, 'src')));
     end
     if isempty(which('fitStyle'))
-        addpath(here);
+        addpath(fileparts(here));
+        setup7AddPath(struct('quiet', true));
     end
     % Next to the live setup: refuse (its devices exist already, and would be used)
     live = false;

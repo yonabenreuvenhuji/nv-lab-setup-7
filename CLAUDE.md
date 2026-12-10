@@ -118,11 +118,16 @@ simple, but one extra or missing trigger edge spoils a run, so pulse timing, del
 
 ```
 Setup 7/           everything specific to setup 7
-  experiments/     the run scripts (runScriptBasicExpAWG is the everyday one); _diagnostics/ one-off probes
-  functions/       setup 7's helpers, fitters (*FitRobust.m), fitStyle
-  calibrations/    the level 0–4 ladder; results/<date>/ are measured outputs, never edited
+  experiments/     the run scripts (runScriptBasicExpAWG is the everyday one)
+  functions/       the library: setup7AddPath, setup7Paths, setup7Session at the top; then session/, fits/
+                   (*FitRobust.m, fitStyle), signal/ (walkReduce: the engine calls it), esr/, sensitivity/
+  diagnostics/     hardware probes, for when something looks wrong: awg/, detection/, walk/
+  analysis/        the scripts behind a note's numbers, one folder per notes/<topic>.md
+  calibrations/    the level 0–4 ladder, with the code only one calibration uses; results/<date>/ are measured
+                   outputs, never edited
   jsons/           setupInfo.json, setupState.json, fitDefaults/
   tests/awg/       the AWG offline bench (§6.1); golden/ is the reference, never regenerated without Yona's OK
+  tests/<area>/    the offline graders, one folder per area of functions/ or diagnostics/
   md/              the technical logs (§7)
 src/               the lab's shared code (from upstream); setup 7's changes live here too
   Physical/        instrument drivers (AWG, Pulse Streamer, NI-DAQ, digitizer, stages, ...)
@@ -132,6 +137,9 @@ src/               the lab's shared code (from upstream); setup 7's changes live
 .claude/skills/    start-project, the skill that set up this record
 docs/ notes/ reports/ TODO.md tools/   the record (§ table at the top)
 ```
+
+A new file goes in the folder of what it is for, and code with one caller lives beside it; `setup7AddPath` finds new
+subfolders itself ([`notes/code-layout.md` §C1](notes/code-layout.md#C1)).
 
 <a id="5"></a>
 ## 5 Data: format and gotchas

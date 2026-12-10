@@ -1,6 +1,7 @@
 function [jsonLocation, h, awg, P] = setup7Session(resultsFolder, mode)
-%SETUP7SESSION Start a Setup 7 session: main, calibration paths, Helmholtz (state and coil
-% calibration from expProperties.json), AWG settings.
+%SETUP7SESSION Start a Setup 7 session: every Setup 7 folder on the path (setup7AddPath),
+% main, calibration paths, Helmholtz (state and coil calibration from expProperties.json), AWG
+% settings.
 %
 %   [jsonLocation, h, awg, P] = setup7Session;                % newest calibration folder
 %   [jsonLocation, h, awg, P] = setup7Session('2026-08-14');  % pin an older one
@@ -32,6 +33,8 @@ function [jsonLocation, h, awg, P] = setup7Session(resultsFolder, mode)
                  'setup7Session(''%s'', ''force'') sets up again.\n'], prev.when, resultsFolder);
         return
     end
+
+    setup7AddPath(struct('quiet', true));   % the subfolders of functions\ and the rest
 
     main;
 

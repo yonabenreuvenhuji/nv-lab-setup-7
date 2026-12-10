@@ -81,7 +81,7 @@ Yona approved the design of §S1 ("do your design"); the choices are in
   the second π/2 pulse; the |0> half shifts it by a further π. On the walk engine, a copy of `AWGExpRamsey`'s
   waveforms and pulse sequence with its own `NAME` ('AWG Ramsey Phase'). `repeatUs` records one repeat as built. At
   least two phases (one breaks the plotted average across averages); to park, give the two max-slope phases.
-- `Setup 7/functions/ramseySensitivity.m`: from a run (the object, or a struct with its fields), per observable (|1>,
+- `Setup 7/functions/sensitivity/ramseySensitivity.m`: from a run (the object, or a struct with its fields), per observable (|1>,
   |0>, |0> − |1>): the fit S(θ) = m + A cos(θ − θ0) by linear least squares, dS/dB = 2πγ·τ_eff·A, the noise of one
   average at one point (within an average and across averages), η against the sequence time (headline), the white
   floor, the wall clock and the thesis's t_m ≈ τ, the phases to park at, and σ against the number of averages
@@ -171,7 +171,7 @@ means the line wanders (T026), and the 11° walk/classic shift points that way. 
 
 Lab PC, cell 4 of `runScriptRamseySensitivity` on the evening of 2 Dec, same settings as §S3. Autosaves
 `AWG Ramsey Phase_20261202_{222331,222804}` (τ 0.463), `{223409,223820}` (0.927), `{224338,224746}` (1.390),
-sweep then parked. Reanalysed (with §S3's pair) by `Setup 7/experiments/_diagnostics/ramseyTauScanAnalysis.m`.
+sweep then parked. Reanalysed (with §S3's pair) by `Setup 7/analysis/sensitivity/ramseyTauScanAnalysis.m`.
 All walk, 0 retries. Results are from the lab; the analysis ran offline on those saves.
 
 **By τ, |0>−|1>** (η in µT/√Hz; σ per average):
@@ -593,7 +593,7 @@ detector: a claim about the code, not the setup.
   - `radPerUT` gives κ.
 - **The top axis** shows κB in degrees.
 
-**The analysis** (`Setup 7/functions/virtualAcAnalysis.m`):
+**The analysis** (`Setup 7/functions/sensitivity/virtualAcAnalysis.m`):
 - κ is fitted free on each projection.
 - The null control reports the amplitude at the tuned κ.
 - η comes from `ramseySensitivity` on θ = κB, which now takes an optional `radPerUT`.
@@ -672,7 +672,7 @@ and −0.37. The fit's residuals are 3.7e-4 against a point error of 1e-5. The h
 - **What the tuned field does to the pulses:** the π pulses alternate +δ, −δ about their axes (δ = γB/f, 24° at
   0.15 µT), so neighbouring X and Y axes sit 90° − 2δ apart instead of 90°. That breaks the error compensation XY8
   relies on, differently for +B and −B. With ideal pulses κ is exact for any axes, so a deficit needs pulse errors.
-- **A two-level simulation** (`Setup 7/functions/simVirtualAcPulseErrors.m`, which regenerates this table in a few
+- **A two-level simulation** (`Setup 7/analysis/sensitivity/simVirtualAcPulseErrors.m`, which regenerates this table in a few
   minutes) used square pulses as measured, the three ¹⁴N lines at Δ + {−2.16, 0, 2.16} MHz, and a Rabi factor
   1 + ε, ε ~ N(ε0, σ):
 

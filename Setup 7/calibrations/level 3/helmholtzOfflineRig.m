@@ -36,6 +36,7 @@ function [h, rig] = helmholtzOfflineRig(jsonFile, opts)
     if isempty(live)
         addpath(genpath(fullfile(repo, 'src')));
         addpath(fullfile(s7, 'functions'));
+        setup7AddPath(struct('quiet', true));
     end
     % a rig left behind by a grader that crashed before its cleanup ran
     old = [];

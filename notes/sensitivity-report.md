@@ -129,7 +129,7 @@ All paths are in the `nv-lab-setup-7` repository unless they start with `C:\lab`
 | Raw data (lab PC) | `C:\lab\Saves\Setup 7\_AutoSave\AWG Ramsey Phase_20261202_*` and `_20261206_*`; echo and XY8: `AWG Echo_20261207_*` |
 | Run script | `Setup 7/experiments/runScriptRamseySensitivity.m` (1 sweep, 2 walk against classic, 3 τ scan, 4 detuning step) |
 | Experiment | `src/Experiment/Experiments/AWGExpRamseyPhase.m` |
-| Analysis | `Setup 7/functions/ramseySensitivity.m`; `Setup 7/experiments/_diagnostics/ramseyTauScanAnalysis.m` |
+| Analysis | `Setup 7/functions/sensitivity/ramseySensitivity.m`; `Setup 7/analysis/sensitivity/ramseyTauScanAnalysis.m` |
 | Full trail, dated | `notes/sensitivity.md` S1–S11; decoupling in `notes/decoupling.md` D1–D4 |
 | Decisions | `docs/decisions.md` A11–A14 |
 | Requirement | `docs/requirements.md` R7 |

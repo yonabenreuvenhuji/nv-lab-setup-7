@@ -35,12 +35,12 @@ function report = matlabUpgradeCheck(opts)
     if ~exist('opts', 'var') || isempty(opts); opts = struct(); end
     if ~isfield(opts, 'deps'); opts.deps = true; end
 
-    here = fileparts(mfilename('fullpath'));
-    s7   = fileparts(here);
+    here = fileparts(mfilename('fullpath'));     % Setup 7\functions\session
+    s7   = fileparts(fileparts(here));
     repo = fileparts(s7);
     src  = fullfile(repo, 'src');
     if ~isfolder(src) || ~isfolder(fullfile(s7, 'calibrations'))
-        error('matlabUpgradeCheck must live in <repo>\\Setup 7\\functions\\. It is in %s', here);
+        error('matlabUpgradeCheck must live in <repo>\\Setup 7\\functions\\session\\. It is in %s', here);
     end
     if isempty(which('Setup'))
         addpath(genpath(src));

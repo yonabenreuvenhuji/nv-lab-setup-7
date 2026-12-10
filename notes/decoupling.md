@@ -98,7 +98,7 @@ contrast as a magnitude, so the fit is unaffected. For trains the axis matters:
 A ≪ f_L. At 38 G that is false: f_L is only 40.7 kHz, and an NV has several ¹³C within ~1 nm with A of tens of kHz
 or more.
 
-**The model.** `Setup 7/experiments/_diagnostics/xy8C13Model.m` computes the signal per nucleus with the formula of
+**The model.** `Setup 7/analysis/decoupling/xy8C13Model.m` computes the signal per nucleus with the formula of
 Taminiau et al. (PRL 109, 137602, 2012; quoted from memory, not checked against the paper):
 - a random bath of 1.1 % ¹³C, 0.3–3 nm from the NV, B along the NV axis;
 - averaged over 300 NVs;
@@ -142,7 +142,7 @@ at τ = 15 µs, before its first revival.
   - the same with a gap between the revivals, up to 52 (`142009`);
   - 1.2:0.3:52 (`142758`).
 
-  200 repeats unless marked. Analysis: `Setup 7/experiments/_diagnostics/echoXY8Analysis.m`.
+  200 repeats unless marked. Analysis: `Setup 7/analysis/decoupling/echoXY8Analysis.m`.
 
 **Every XY8 run lies on the same curve** (normalised to the Hahn echo at τ = 1 µs). That includes the 1–52 µs run,
 whose MW gate stays open 816 µs past its shortest train. So the gate is harmless far beyond the 240 µs `echoGateTest`

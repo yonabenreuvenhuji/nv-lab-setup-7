@@ -37,6 +37,7 @@ function out = testCoilMatrixFit(opts)
     here = fileparts(mfilename('fullpath'));
     fn = fullfile(fileparts(fileparts(here)), 'functions');
     if isfolder(fn) && ~contains(path, fn); addpath(fn); end
+    setup7AddPath(struct('quiet', true));     % esrFieldSolve is in functions\fits
     % the Helmholtz class (static methods only) for calibCoilMatrix's reach table
     src = fullfile(fileparts(fileparts(fileparts(here))), 'src');
     for p = {fullfile(src, 'Physical', 'MagneticStage'), fullfile(src, '_BaseClasses'), ...

@@ -222,7 +222,7 @@ classdef ExpFit
     %% Running a fit
     methods (Static)
         function tf = isAvailable(spec)
-            % The fitters live in Setup 7\functions (setup7AddPath puts them on the path).
+            % The fitters live in Setup 7\functions\fits (setup7AddPath puts them on the path).
             tf = ~isempty(spec) && exist(spec.fitter, 'file') == 2;
         end
 

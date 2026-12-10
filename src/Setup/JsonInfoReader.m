@@ -13,7 +13,7 @@ classdef JsonInfoReader
     
     methods (Static)
         function jsonStruct = getJson()
-            % mainOffline (Setup 7\functions) runs the GUI on dummy hardware without C:\lab:
+            % mainOffline (Setup 7\functions\session) runs the GUI on dummy hardware without C:\lab:
             % it puts its configuration here, and removes it when its window closes.
             jsonStruct = getappdata(groot, 'JsonInfoReaderOverride');
             if ~isempty(jsonStruct)

@@ -5,10 +5,20 @@ function added = setup7AddPath(opts)
 %   setup7AddPath(struct('save', true))            % and make it permanent (savepath)
 %   setup7AddPath(struct('check', true))           % report only, change nothing
 %
-% The tree is now nine folders deep in places, and a calibration in `calibrations\level 3\`
-% calls `esrFitRobust` in `functions\`, which means folders have to be added rather than
-% just cd'd into. Same derivation as setup7Paths: this file lives in Setup 7\functions\, so
-% two levels up is the root and no drive letter is written down anywhere.
+% A calibration in `calibrations\level 3\` calls `esrFitRobust` in `functions\fits\`, and
+% the experiment classes call `walkReduce` in `functions\signal\`, so folders have to be
+% added rather than just cd'd into. What goes where (notes/code-layout.md C1):
+%
+%   functions\     the library: setup7AddPath, setup7Paths, setup7Session at the top,
+%                  the rest by area (session, fits, signal, esr, sensitivity)
+%   experiments\   run scripts         diagnostics\   hardware probes, by what they probe
+%   analysis\      the scripts behind a note's numbers, one folder per notes topic
+%   tests\         offline graders, one folder per area (tests\awg\ is the bench, off the path)
+%   calibrations\  level 0 to 4
+%
+% Same derivation as setup7Paths: this file lives in Setup 7\functions\, so two levels up
+% is the root and no drive letter is written down anywhere. setup7Session calls this, so a
+% session always has every folder.
 %
 % ===================================================================
 % WHY THIS ALSO CHECKS FOR SHADOWING
@@ -49,41 +59,40 @@ function added = setup7AddPath(opts)
                'live in Setup 7\\functions\\. It is currently in\n    %s'], root, here);
     end
 
-    % The order is deliberate: functions FIRST, so that if a name in it ever collides with
-    % something in a level folder, the library copy wins. Nothing should collide, and the
-    % shadow check below says so, but the ordering makes the intended winner explicit.
-    wanted = {fullfile(root, 'functions'), ...
-              fullfile(root, 'experiments'), ...
-              fullfile(root, 'experiments', '_diagnostics'), ...
-              fullfile(root, 'calibrations'), ...
-              fullfile(root, 'calibrations', 'level 0'), ...
-              fullfile(root, 'calibrations', 'level 1'), ...
-              fullfile(root, 'calibrations', 'level 2'), ...
-              fullfile(root, 'calibrations', 'level 3'), ...
-              fullfile(root, 'calibrations', 'level 4')};
+    wanted = setup7Folders(root);
 
-    % 'old files' and 'calibrations\results' are deliberately NOT on the path. The archive
-    % holds superseded copies of things that are still on the path under their old names --
-    % putting it on the path is how a deleted calibration comes back to life.
-    added = {};
+    % Entries under Setup 7 that no longer exist (a folder that was moved or removed) are
+    % dropped, so a saved path from before a move does not keep warning about them.
     p = strsplit(path, pathsep);
+    stale = p(startsWith(lower(p), lower([root filesep])) & ~cellfun(@isfolder, p));
+    for i = 1:numel(stale)
+        if opts.check
+            fprintf('  WOULD DROP %s (no longer exists)\n', shortName(stale{i}, root));
+        else
+            rmpath(stale{i});
+            fprintf('  dropped  %s (no longer exists)\n', shortName(stale{i}, root));
+        end
+    end
+
+    % 'calibrations\results' and 'tests\awg' are deliberately NOT on the path (see
+    % setup7Folders). Missing folders are added in one call, in the listed order, so
+    % functions\ comes first: if a name in it ever collides with a level folder, the library
+    % copy wins. Nothing should collide, and the shadow check below says so.
+    p = strsplit(path, pathsep);
+    toAdd = {};
     for i = 1:numel(wanted)
         w = wanted{i};
-        if ~isfolder(w)
-            fprintf('  MISSING  %s\n', w);
-            continue
-        end
-        onPath = any(strcmpi(p, w));
-        if onPath
+        if any(strcmpi(p, w))
             if ~opts.quiet; fprintf('  already  %s\n', shortName(w, root)); end
         elseif opts.check
             fprintf('  WOULD ADD  %s\n', shortName(w, root));
         else
-            addpath(w);
-            added{end+1} = w;                                               %#ok<AGROW>
+            toAdd{end+1} = w;                                               %#ok<AGROW>
             if ~opts.quiet; fprintf('  added    %s\n', shortName(w, root)); end
         end
     end
+    if ~isempty(toAdd); addpath(toAdd{:}); end
+    added = toAdd;
 
     if opts.save && ~opts.check && ~isempty(added)
         try
@@ -104,13 +113,8 @@ end
 function checkShadows(root)
 % Every function name Setup 7 owns, looked up to see whether more than one file answers.
     names = {};
-    folders = {fullfile(root, 'functions'), fullfile(root, 'experiments'), ...
-               fullfile(root, 'experiments', '_diagnostics')};
-    for lev = 0:4
-        folders{end+1} = fullfile(root, 'calibrations', sprintf('level %d', lev)); %#ok<AGROW>
-    end
+    folders = setup7Folders(root);
     for i = 1:numel(folders)
-        if ~isfolder(folders{i}); continue; end
         d = dir(fullfile(folders{i}, '*.m'));
         for k = 1:numel(d)
             [~, n] = fileparts(d(k).name);
@@ -167,6 +171,33 @@ function checkShadows(root)
             fprintf('  %s %s\n', marker, shadowed{i}.where{k});
         end
     end
+end
+
+function folders = setup7Folders(root)
+% Every Setup 7 folder that belongs on the path, library first. functions\, diagnostics\,
+% analysis\ and tests\ contribute each of their subfolders, found here rather than listed,
+% so a new subfolder needs no edit. tests\awg\ is left out: it is the golden bench, run from
+% its own folder, and its legacy\ shadows the dummy AWG driver and `range`.
+    folders = [{fullfile(root, 'functions')}, subfolders(fullfile(root, 'functions')), ...
+               {fullfile(root, 'experiments')}, ...
+               subfolders(fullfile(root, 'diagnostics')), ...
+               subfolders(fullfile(root, 'analysis')), ...
+               setdiff(subfolders(fullfile(root, 'tests')), {fullfile(root, 'tests', 'awg')}, 'stable'), ...
+               {fullfile(root, 'calibrations')}];
+    for lev = 0:4
+        folders{end+1} = fullfile(root, 'calibrations', sprintf('level %d', lev)); %#ok<AGROW>
+    end
+    folders = folders(cellfun(@isfolder, folders));
+end
+
+function c = subfolders(p)
+% The immediate subfolders of p, by name; none of MATLAB's special folders (private, class
+% and namespace folders), which addpath refuses or which must not be added directly.
+    c = {};
+    if ~isfolder(p); return; end
+    d = dir(p);
+    d = d([d.isdir] & ~startsWith({d.name}, {'.', '+', '@'}) & ~strcmpi({d.name}, 'private'));
+    c = sort(fullfile(p, {d.name}));
 end
 
 function s = shortName(full, root)

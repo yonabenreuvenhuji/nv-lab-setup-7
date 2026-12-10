@@ -36,7 +36,7 @@ walk engine. Only added; no shared file changed, so other setups see nothing unl
 
 Records saved before either field still draw: the fields default to off and empty. Other setups see no change unless
 a fitter of theirs gives `everyTrace` or `markers`; setup 7's `echoFitRobust` gives both. Checked by
-`Setup 7/functions/testFitOverlay.m`. Why: [`notes/decoupling.md` §D5](decoupling.md#D5).
+`Setup 7/tests/fits/testFitOverlay.m`. Why: [`notes/decoupling.md` §D5](decoupling.md#D5).
 
 <a id="U5"></a>
 ## U5 A new experiment class, `AWGExpEchoVirtualAC` (2026-12-07)

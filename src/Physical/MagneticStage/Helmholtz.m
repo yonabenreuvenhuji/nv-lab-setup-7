@@ -861,7 +861,7 @@ classdef (Sealed) Helmholtz < BaseObject & EventSender
                     'helmholtzState.mat is no longer written. Pass the json, e.g. setup7Paths().json.']);
             end
             if exist('expPropsWrite', 'file') ~= 2
-                obj.sendError(['Helmholtz.save needs expPropsWrite (Setup 7\functions) on the ' ...
+                obj.sendError(['Helmholtz.save needs expPropsWrite (Setup 7\functions\session) on the ' ...
                     'path -- run setup7AddPath.']);
             end
             if ~isfile(address)
@@ -1229,7 +1229,7 @@ classdef (Sealed) Helmholtz < BaseObject & EventSender
         end
 
         function C = plotColours()
-            % fitStyle's palette (Setup 7\functions\fitStyle.m), so the GUI reads like the fits.
+            % fitStyle's palette (Setup 7\functions\fits\fitStyle.m), so the GUI reads like the fits.
             C = struct('surface', [252 252 251]/255, 'ink', [20 20 20]/255, ...
                        'ink2', [82 81 78]/255, 's1', [235 104 52]/255, ...
                        's2', [122 61 148]/255, 's3', [107 120 133]/255, ...

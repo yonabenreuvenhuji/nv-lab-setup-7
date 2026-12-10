@@ -11,7 +11,7 @@ function S = offlineSetupJson(detector)
 %   setappdata(groot, 'JsonInfoReaderOverride', offlineSetupJson);  Setup.init;
 
     if ~exist('detector', 'var') || isempty(detector); detector = 'photodiode'; end
-    s7 = fileparts(fileparts(mfilename('fullpath')));
+    s7 = fileparts(fileparts(fileparts(mfilename('fullpath'))));   % from functions\session
     S = jsondecode(fileread(fullfile(s7, 'jsons', 'setupInfo.json')));
     S.showEvents = false;
     S.daq.dummy = true;

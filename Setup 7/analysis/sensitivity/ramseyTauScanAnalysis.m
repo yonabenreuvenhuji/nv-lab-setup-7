@@ -4,7 +4,7 @@
 % what moves them TOGETHER (the light). dB is the line's wander in field units, against the last
 % half of the run, signed as the sweep's phase shift: parkAt(1) = theta0(|1>) + 90 = theta0(diff) - 90,
 % where a phase delta moves the difference by +A*delta. Which way the line itself moved is not calibrated.
-addpath(fullfile(fileparts(mfilename('fullpath')), '..', '..', 'functions'));
+addpath(fullfile(fileparts(mfilename('fullpath')), '..', '..', 'functions')); setup7AddPath(struct('quiet', true));
 warning('off', 'all');                  % the saves hold VISA objects that do not load
 d = 'C:/lab/Saves/Setup 7/_AutoSave/AWG Ramsey Phase_20261202_';
 pairs = {'215318', '220630'; '222331', '222804'; '223409', '223820'; '224338', '224746'};

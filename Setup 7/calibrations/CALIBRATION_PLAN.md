@@ -9,10 +9,12 @@ renumbering, the Rabi-based B1 and microwave calibrations, and the move out of
 ```
 Setup 7\
   functions\        library code. On the MATLAB path, and everything below may call it.
-                    setup7Paths  rabiFitRobust  esrFitRobust  esrFieldSolve
-                    walkReduce  ratioAcrossAverages
-  experiments\      runScriptBasicExpAWG.m, runScriptAdvancedExpAWG.m
-    _diagnostics\   probes and offline tests. Nothing here decides a calibrated value.
+                    setup7AddPath  setup7Paths  setup7Session, then by area:
+                    fits\ (rabiFitRobust esrFitRobust esrFieldSolve ...)
+                    signal\ (walkReduce ratioAcrossAverages walkUnscramble) ...
+  experiments\      the run scripts (runScriptBasicExpAWG.m, ...)
+  diagnostics\      probes. Nothing here decides a calibrated value.
+  analysis\  tests\ the scripts behind the notes; the offline graders (tests\awg\ off the path)
   calibrations\     level 0 .. level 4, and results\
     results\
       2026-08-14\   expProperties.json (its "Helmholtz" block holds the coil state and
@@ -21,12 +23,12 @@ Setup 7\
   old files\        the archive. Nothing on the path.
 ```
 
-**`walkReduce.m` must stay in `functions\`.** `AWGExpESR` and `AWGExpRabi` both call it at
+**`walkReduce.m` must stay on the path (`functions\signal\`).** `AWGExpESR` and `AWGExpRabi` both call it at
 runtime, so if it is not on the path walk mode breaks on both — and it used to live in a
 scratch folder that happened to be on the path, which is a bad reason for something to work.
 
 **No file writes a path down.** `setup7Paths` derives the Setup 7 root from its own location
-in `functions\`, so there is no drive letter anywhere and it works whether the tree is
+in `functions\` (it must stay at the top of it), so there is no drive letter anywhere and it works whether the tree is
 reached as `G:\My Drive\NV Lab\Setup 7` or through the `.shortcut-targets-by-id` path. It
 picks the newest dated folder under `results\` and prints which one, so the log records what
 a session was run against. `setup7Paths('2026-08-14')` pins an older one on purpose;

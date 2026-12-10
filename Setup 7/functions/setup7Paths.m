@@ -33,6 +33,8 @@ function p = setup7Paths(which)
 %   p.root          ...\Setup 7
 %   p.functions     ...\Setup 7\functions
 %   p.experiments   ...\Setup 7\experiments
+%   p.diagnostics   ...\Setup 7\diagnostics
+%   p.analysis      ...\Setup 7\analysis
 %   p.calibrations  ...\Setup 7\calibrations
 %   p.results       ...\Setup 7\calibrations\results          (the parent)
 %   p.folder        ...\Setup 7\calibrations\results\<name>   (the one selected)
@@ -71,6 +73,8 @@ function p = setup7Paths(which)
     p.root        = fileparts(here);
     p.functions   = fullfile(p.root, 'functions');
     p.experiments = fullfile(p.root, 'experiments');
+    p.diagnostics = fullfile(p.root, 'diagnostics');
+    p.analysis    = fullfile(p.root, 'analysis');
     p.calibrations = fullfile(p.root, 'calibrations');
     p.results     = fullfile(p.calibrations, 'results');
 

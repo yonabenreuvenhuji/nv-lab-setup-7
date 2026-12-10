@@ -25,6 +25,8 @@ function env = awgTestSetup(opts)
     repo = fileparts(s7);
     addpath(genpath(fullfile(repo, 'src')));
     addpath(fullfile(s7, 'functions'));
+    setup7AddPath(struct('quiet', true));   % the engine calls functions\signal\; testAwgClasses
+                                            % runs AWGExpMwQuadrature (calibrations\level 4\)
     addpath(here);
     if opts.legacy
         addpath(fullfile(here, 'legacy'));      % prepended: shadows the real dummy

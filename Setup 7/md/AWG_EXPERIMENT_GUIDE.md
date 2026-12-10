@@ -215,7 +215,7 @@ In the lab:
   (balanced: after a dark copy of trigger, gate and `lastDelay`).
 - **`classicPointSetup`**: classic mode only; shortens the gate to `tau(i)` and, with `constantTime`,
   lengthens `lastDelay` to keep the repeat length.
-- **A subclass that only changes the waveforms**: `Setup 7/functions/AWGExpMwQuadrature.m` (a level-4
+- **A subclass that only changes the waveforms**: `Setup 7/calibrations/level 4/AWGExpMwQuadrature.m` (a level-4
   calibration). It keeps Rabi's pulse sequence and block, and overrides `buildWaveforms` (one pulse
   pair per configuration, in the `residue` slot with `nBase = 0`), `awgLoadParts` (Rabi's parts plus
   its own) and `sweepAxis` (the configuration index).
@@ -239,7 +239,7 @@ Both sweep frequency, so each point needs its own waveform; read them for these 
   needs.
 - **A view without hardware** (pulsed ESR): `sequenceView` computes what a plot needs the way
   `prepare` would (including `choosePassesPerRun(repeatUs)`), and the plot itself lives in
-  `Setup 7/functions/pulsedEsrSequencePlot.m`, not in the class.
+  `Setup 7/functions/esr/pulsedEsrSequencePlot.m`, not in the class.
 - **A different reduction across averages** (both): they override `getRatioDistributionValues`
   with `ratioAcrossAverages` (the ratio per average first, then combined), which the engine's
   `publishSignal` calls.

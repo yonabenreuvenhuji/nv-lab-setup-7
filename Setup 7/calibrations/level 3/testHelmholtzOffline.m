@@ -40,6 +40,7 @@ function out = testHelmholtzOffline(opts)
     repo = fileparts(s7);
     addpath(genpath(fullfile(repo, 'src')));
     addpath(fullfile(s7, 'functions'));
+    setup7AddPath(struct('quiet', true));
 
     S = struct();
     S.flip_direction = struct('available', false);

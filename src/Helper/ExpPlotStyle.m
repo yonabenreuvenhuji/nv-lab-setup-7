@@ -3,7 +3,7 @@ classdef ExpPlotStyle
     %
     %   ExpPlotStyle.apply(gAxes, nDim, xVector)
     %
-    % It is the robust fits' look (Setup 7/functions/fitStyle.m) without the fit, so the plot
+    % It is the robust fits' look (Setup 7/functions/fits/fitStyle.m) without the fit, so the plot
     % that fills in while a run is going and the fit figure drawn at the end read as the same
     % measurement: same palette, same markers, same grid, same labels.
     %
@@ -284,7 +284,7 @@ classdef ExpPlotStyle
         end
 
         function C = fallbackCol()
-            % A copy of fitStyle's palette, for setups without Setup 7/functions on the path.
+            % A copy of fitStyle's palette, for setups without Setup 7/functions/fits on the path.
             C = struct( ...
                 'surface', [252 252 251]/255, ...
                 'ink',     [ 20  20  20]/255, ...
