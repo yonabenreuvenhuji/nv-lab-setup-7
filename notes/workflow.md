@@ -34,3 +34,10 @@ reading the log. Yona had to ask what was taking so long. By then the process co
 call), which could have held an instrument until a reboot; this time `setup7Session` still connected. What changed:
 `CLAUDE.md` §8 now says to read the log of a hardware run as soon as it should be done, stop the run the moment its
 results are saved, and leave nothing of it running when reporting.
+
+<a id="W3"></a>
+## W3 A failing record check piped into `tail` did not stop the commit (2026-12-10)
+Putting the layout's record on `main`, Claude ran `py tools/check_refs.py | tail -1 && ... && git commit && git push`.
+The check failed (the report cited `notes/upstream.md` U6, which was only on the branch), but a pipeline's exit code
+is `tail`'s, so the chain went on and pushed a dangling reference; it was fixed in the next commit (`e3a03b6`). What
+changed: the record checks run on their own, unpiped, before any commit that depends on them.
