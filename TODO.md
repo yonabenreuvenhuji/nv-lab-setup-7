@@ -119,14 +119,14 @@ table; the Urgent block is generated.
 | 🧭 | **T010** | 2026-12-02 | Yona | Fill `CLAUDE.md` §9 pacing: which discussions are premature, and what must exist first | §9 |
 | 🧭 | **T011** | 2026-12-02 | Yona | Fill `CLAUDE.md` §10: gather the pre-commit checks into one command, or not | §10 |
 | 🧭 | **T013** | 2026-12-02 | Yona | Decide on hooks in `.claude/settings.json`: point a new session at the latest report, remind before compaction to write one | [`docs/decisions.md` §A4](docs/decisions.md#A4) |
-| 🧭 | **T039** | 2026-12-10 | Yona | Choose the layout for `Setup 7/functions/` and `experiments/_diagnostics/` (R8): the proposed tree, the folder names, graders under `tests/`, the `scanDebug` `.mat` moving with it. Then Claude moves it on a branch, golden bench and graders before and after, lab check before `main` | [`notes/code-layout.md` §C1](notes/code-layout.md#C1) |
+| 🧭 | **T040** | 2026-12-10 | Yona | On the lab PC, the new layout (A16): `git checkout reorg-layout`, then in a fresh MATLAB `setup7Session` (no "not on the path" errors), the zero-field ESR cell of `runScriptBasicExpAWG` and its fit, and `pastRun` on a saved run with its fit. Expected: all as on `main`. Then merge `reorg-layout` into `main`. If MATLAB warns at startup about `experiments\_diagnostics`, its saved path still lists it: `savepath` once clears it (a shared `pathdef.m`) | [`notes/code-layout.md` §C2](notes/code-layout.md#C2) |
 
 </details>
 
 ## Done
 
 <details>
-<summary>Done — 19</summary>
+<summary>Done — 20</summary>
 
 | | id | raised | owner | task | done → |
 |---|---|---|---|---|---|
@@ -149,6 +149,7 @@ table; the Urgent block is generated.
 | 🧪 | **T032** | 2026-12-07 | Yona | Decide whether to measure an AC sensitivity with the echo: a phase sweep on `AWGExpEcho` at a revival, with a rough white floor of 1.2 nT/√Hz (Hahn, 20 kHz) and 0.55 (XY8-8, 10 kHz). It is not the DC sensitivity of R7, and its positive control needs an AC coil driven in step with the sequence. The coils are DC only (E3632A); the routes are a virtual AC field by pulse phases (software) or a small coil on a free Pulse Streamer channel (hardware). 7 Dec: Yona chose the virtual field; it is built (T035) | 2026-12-10 → measured with the virtual field (T035): XY8-8 at 10 kHz η ≈ 0.37 nT/√Hz white, 0.54 short-term, 1.6 over 15 min (fitted κ, T038); the response needs the measured κ: [`notes/sensitivity.md` §S15](notes/sensitivity.md#S15) |
 | 🧪 | **T035** | 2026-12-07 | Yona | Lab run of `runScriptEchoVirtualAC` (the echo under a virtual AC field): cell 1, XY8-8 at τ = 24.61 µs over ±0.15 µT (~15 min), then the null control (cell 2). Expected: κ 0.97–1.00 of 44.1 rad/µT, a fringe of ~2.5e-3 on \|0>−\|1> even in B, η ≈ 0.55 nT/√Hz within ×2, and a flat null trace | 2026-12-10 → run 8 Dec: Hahn κ 1.0003 ± 0.0003 of the prediction; null flat; XY8-8 κ 0.821 ± 0.010 and b/a −0.37 (T036); η above; the light was in a quiet state (T037): [`notes/sensitivity.md` §S15](notes/sensitivity.md#S15) |
 | 🧪 | **T038** | 2026-12-10 | Claude | `virtualAcAnalysis` gives η with the predicted κ; when the fit gives less (XY8-8: 0.82) that understates η. Print η with the fitted κ beside it | 2026-12-10 → `virtualAcAnalysis` runs `ramseySensitivity` on θ = κfit·B too (`out.fit(k).sens`, table and figure); `testVirtualAc` 13/13 (6b); XY8-8 η corrected to 0.37 white, 0.54 short-term, 1.62 over the run: [`notes/sensitivity.md` §S15](notes/sensitivity.md#S15) |
+| 🧭 | **T039** | 2026-12-10 | Yona | Choose the layout for `Setup 7/functions/` and `experiments/_diagnostics/` (R8): the proposed tree, the folder names, graders under `tests/`, the `scanDebug` `.mat` moving with it. Then Claude moves it on a branch, golden bench and graders before and after, lab check before `main` | 2026-12-10 → Yona: "Yes, as proposed"; moved on branch `reorg-layout`, bench and graders the same before and after offline: [`notes/code-layout.md` §C2](notes/code-layout.md#C2); lab check is T040 |
 
 </details>
 
