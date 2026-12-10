@@ -92,3 +92,41 @@ is the map from old to new.
   moving with `scanDebug` (data, `CLAUDE.md` §1 rule 4); `CLAUDE.md` §4's map (a protected file).
 - *reversible:* `setup7Session` calling `setup7AddPath`; `setup7AddPath` finding subfolders and dropping missing
   entries.
+
+<a id="C2"></a>
+## C2 The layout is in, on branch `reorg-layout`; offline the same before and after (2026-12-10)
+
+**Ruling.** Yona, 10 Dec: "Yes, as proposed" ([`docs/decisions.md` §A16](../docs/decisions.md#A16)).
+
+**Done** (branch `reorg-layout`, `da438f7` and `3208078`; the state before is tagged `pre-reorg`, `253b092`):
+- 64 files moved with `git mv` into the tree of C1, exactly as listed there; the three entry points stay at the top of
+  `functions/`; `experiments/_diagnostics/` is gone.
+- `setup7AddPath` builds its list in `setup7Folders`: `functions/` and its subfolders first, then `experiments/`, the
+  subfolders of `diagnostics/`, `analysis/` and `tests/` (not `tests/awg/`), then the calibrations. It adds them in one
+  call in that order, so `functions/` is first on the path as its comment always said (adding one by one had put the
+  last, level 4, first; nothing collides, so nothing ran differently).
+- `setup7Session`, `awgTestSetup`, `helmholtzOfflineRig`, `testCoilMatrixFit`, `testHelmholtzOffline` and
+  `ramseyTauScanAnalysis` call `setup7AddPath`. `mainOffline`, `matlabUpgradeCheck` and `offlineSetupJson` find the
+  root one level further up. `setup7Paths` also gives `p.diagnostics` and `p.analysis`.
+- Not done, against C1: no pass dropping path entries that no longer exist. R2026b drops a folder that disappears from
+  the path by itself (a warning), and warns about one in a saved path rather than adding it.
+- Comments and one message in `src/` ([`notes/upstream.md` §U6](upstream.md#U6)); `CLAUDE.md` §4, the calibration
+  plan, the AWG guide and the notes' citations carry the new paths.
+
+**Expected before data:** every check the same before and after, since no code changed, only where MATLAB finds it.
+
+**Result, offline (personal PC), each in a fresh MATLAB, from worktrees of `pre-reorg` and of the branch:**
+- **Bench:** driver 11/11, engine 11/11, classes 19/19, goldens 11/12 (the known `t1`, T025), before and after. With
+  times masked, the logs are identical but for one new line, `setup7AddPath`'s "No shadowing".
+- **Graders:** the same verdict lines before and after, all passing: the five fit graders, `testFitPlots` (42),
+  `testFitOverlay`, `testRamseySensitivity`, `testVirtualAc`, `testWalkAudit`, `testContrastMetric`, `testT1Gate`,
+  `testWalkReduce`, `testWalkCompareMetrics`, and the nine calibration tests of levels 2 to 4. `matlabUpgradeCheck`
+  reports the same as before. Their FAIL lines are the refusals they test for, the same in both.
+- **Names:** all 111 `.m` files Setup 7 puts on the path resolve to themselves after `setup7AddPath` alone; no
+  shadowing.
+- `testFitPlots` crashed once in the after-run, before its first line ("Invalid message - buffer too small", with four
+  MATLABs running at once); alone, it passed.
+
+**Not shown offline:** the lab PC. Its saved path is assumed to hold `functions/` (every run script calls
+`setup7Session` first); after the move, `setup7Session` adds the rest. A saved entry for `experiments\_diagnostics`
+would only warn at startup. The lab check and the merge into `main` are T040.
